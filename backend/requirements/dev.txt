@@ -1,0 +1,3 @@
+# Dev lock = base.txt + dev tools (2026-12-12).
+-r base.txt
+ruff==0.17.7

@@ -1,0 +1,290 @@
+{
+  "appName": "Fine Touch Engagement Center",
+  "language": {
+    "label": "Language",
+    "ar": "العربية",
+    "en": "English"
+  },
+  "health": {
+    "title": "System status",
+    "backend": "Backend",
+    "database": "Database",
+    "redis": "Redis",
+    "version": "Version",
+    "serverTime": "Server time (Cairo)",
+    "checking": "Checking…",
+    "unreachable": "Cannot reach the backend",
+    "retry": "Retry",
+    "state": {
+      "ok": "Operational",
+      "degraded": "Degraded",
+      "unavailable": "Unavailable",
+      "not_configured": "Not configured"
+    },
+    "subtitle": "Availability of the application's services. Visible to Super Admins only.",
+    "services": "Services"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "back": "Back to home"
+  },
+  "common": {
+    "loading": "Loading…",
+    "working": "Please wait…",
+    "continue": "Continue",
+    "all": "All",
+    "previous": "Previous",
+    "next": "Next"
+  },
+  "errors": {
+    "generic": "The request could not be completed. Please try again.",
+    "network": "Cannot reach the server. Check your connection and try again.",
+    "throttled": "Too many attempts. Please wait a minute and try again.",
+    "authentication_failed": "The email or password is incorrect, or the account is unavailable.",
+    "invalid_link": "This link is invalid, has expired or has already been used. Ask your Super Admin for a new one.",
+    "mfa_failed": "The verification code is not valid.",
+    "login_step_expired": "Your sign-in attempt expired. Please sign in again.",
+    "last_super_admin": "The last active Super Admin cannot be suspended or demoted.",
+    "self_action_forbidden": "You cannot perform this action on your own account.",
+    "email_taken": "An account with this email address already exists.",
+    "weak_password": "The password does not meet the requirements.",
+    "invalid_current_password": "The current password is incorrect.",
+    "not_authenticated": "Please sign in.",
+    "permission_denied": "You are not allowed to perform this action.",
+    "forbidden": "You are not allowed to perform this action.",
+    "not_found": "The requested record does not exist.",
+    "conflict": "The record changed or is in a state that does not allow this action.",
+    "validation_error": "Some fields are invalid.",
+    "invitation_not_allowed": "Invitations can only be issued to accounts that have never been activated.",
+    "no_open_invitation": "There is no open invitation.",
+    "already_suspended": "The account is already suspended.",
+    "not_suspended": "Only suspended accounts can be reactivated.",
+    "account_not_active": "Password recovery is only available for active accounts.",
+    "mfa_not_enrolled": "Two-factor authentication is not set up.",
+    "mfa_not_started": "Start the authenticator setup first.",
+    "roles_missing": "Roles are not configured. Contact the system administrator.",
+    "invalid_role": "Unknown role.",
+    "server_error": "An unexpected error occurred.",
+    "privileged_recovery_forbidden": "Password and two-factor recovery for Super Admin accounts is not available in the application. It is handled through the audited emergency recovery procedure."
+  },
+  "auth": {
+    "signInTitle": "Sign in",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "forgotPassword": "Forgot your password? Ask your Super Admin for a password-recovery link.",
+    "goToSignIn": "Go to sign in"
+  },
+  "fields": {
+    "email": "Email address",
+    "password": "Password",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm password",
+    "currentPassword": "Current password",
+    "fullName": "Full name",
+    "role": "Role",
+    "status": "Status",
+    "mfa": "Two-factor authentication",
+    "lastLogin": "Last sign-in",
+    "language": "Language"
+  },
+  "validation": {
+    "email": "Enter a valid email address.",
+    "required": "This field is required.",
+    "passwordRules": "At least 12 characters; not common, not only numbers, not similar to your name or email.",
+    "passwordMismatch": "The passwords do not match."
+  },
+  "mfa": {
+    "verifyTitle": "Two-factor verification",
+    "verifyHelp": "Enter the 6-digit code from your authenticator app.",
+    "recoveryHelp": "Enter one of your unused recovery codes. Each code works once.",
+    "recoveryCode": "Recovery code",
+    "code": "Verification code",
+    "verify": "Verify",
+    "useAuthenticator": "Use the authenticator app instead",
+    "useRecovery": "Use a recovery code instead",
+    "setupTitle": "Set up two-factor authentication",
+    "setupRequired": "Two-factor authentication is required for Super Admin accounts. Complete the setup to continue.",
+    "step1": "Install an authenticator app on your phone, for example Microsoft Authenticator or Google Authenticator.",
+    "step2": "Scan the QR code with the app (Google Authenticator or Microsoft Authenticator), or add an account manually with the setup key below.",
+    "step3": "Enter the 6-digit code the app shows to confirm.",
+    "showKey": "Show QR code and setup key",
+    "keyLabel": "Setup key (keep it private; it is shown only now)",
+    "openInApp": "Open in an authenticator app on this device",
+    "confirm": "Confirm and continue",
+    "codesTitle": "Recovery codes",
+    "codesWarning": "Save these codes somewhere safe and private. Each can be used once if you lose your phone. They will not be shown again.",
+    "codesSaved": "I have saved my recovery codes",
+    "enabled": "Enabled",
+    "notEnabled": "Not enabled",
+    "regenerateHelp": "Replace all recovery codes. Your old codes stop working. Confirm with a current authenticator code.",
+    "regenerate": "Generate new recovery codes",
+    "qrAlt": "QR code for your authenticator app"
+  },
+  "links": {
+    "onceOnly": "Copy this link now and send it privately to the employee. It works once and will not be shown again.",
+    "copy": "Copy link",
+    "copied": "Copied",
+    "expires": "Expires: {{time}} (Cairo)",
+    "invitation": {
+      "title": "Activation link"
+    },
+    "password_reset": {
+      "title": "Password-recovery link"
+    },
+    "activate": {
+      "pageTitle": "Activate your account",
+      "intro": "Welcome, {{name}}. Choose a password for",
+      "submit": "Activate account",
+      "done": "Your account is active. You can now sign in."
+    },
+    "reset": {
+      "pageTitle": "Choose a new password",
+      "intro": "{{name}}, choose a new password for",
+      "submit": "Save new password",
+      "done": "Your password was changed and all sessions were signed out. You can now sign in."
+    }
+  },
+  "roles": {
+    "super_admin": "Super Admin",
+    "agent": "Agent",
+    "none": "No role"
+  },
+  "status": {
+    "active": "Active",
+    "invited": "Invited",
+    "invitation_expired": "Invitation expired",
+    "suspended": "Suspended"
+  },
+  "nav": {
+    "label": "Main navigation",
+    "users": "Employees",
+    "audit": "Audit log",
+    "agent": "Agent workspace",
+    "account": "My account",
+    "skipToContent": "Skip to main content",
+    "section": "Workspace",
+    "breadcrumb": "Breadcrumb"
+  },
+  "account": {
+    "details": "Account information",
+    "changePassword": "Change password",
+    "passwordChanged": "Your password was changed. Other sessions were signed out.",
+    "subtitle": "Your account details and sign-in security."
+  },
+  "agent": {
+    "title": "Welcome, {{name}}",
+    "intro": "Your workspace is ready. You can view your account details and change your password from My account."
+  },
+  "users": {
+    "title": "Employees",
+    "create": "Add employee",
+    "createSubmit": "Create account and generate activation link",
+    "createHelp": "The account stays inactive until the employee opens the activation link and sets their own password. Super Admins must set up two-factor authentication at first sign-in.",
+    "search": "Search by name or email",
+    "locked": "Locked",
+    "empty": "No employees match these filters.",
+    "created": "Account created for {{name}}",
+    "openAccount": "Open the account",
+    "backToList": "Back to employees",
+    "createdAt": "Created",
+    "session": "Active session",
+    "sessionActive": "Last activity {{time}}",
+    "invitationExpires": "Invitation expires",
+    "lockedUntil": "Locked until",
+    "actionsTitle": "Actions",
+    "changeRole": "Role",
+    "applyRole": "Change role",
+    "selfNote": "You cannot change the role of, suspend or reset your own account. Another Super Admin must do it.",
+    "actions": {
+      "reissue": "Generate new activation link",
+      "passwordReset": "Generate password-recovery link",
+      "unlock": "Unlock",
+      "revokeSessions": "Sign out everywhere",
+      "resetMfa": "Reset two-factor authentication",
+      "suspend": "Suspend account",
+      "reactivate": "Reactivate account",
+      "revokeInvitation": "Revoke activation link"
+    },
+    "confirm": {
+      "revokeSessions": "Sign this employee out of every session?",
+      "resetMfa": "Reset two-factor authentication? The employee must set it up again at the next sign-in.",
+      "suspend": "Suspend this account? The employee is signed out immediately and cannot sign in until reactivated.",
+      "revokeInvitation": "Revoke the open activation link?",
+      "role": "Change this employee's role? They will be signed out."
+    },
+    "done": {
+      "suspend": "The account was suspended.",
+      "reactivate": "The suspension was lifted. If the account was never activated, generate a new activation link.",
+      "unlock": "The account was unlocked.",
+      "sessions/revoke": "All sessions were signed out.",
+      "mfa/reset": "Two-factor authentication was reset.",
+      "invitationRevoked": "The activation link was revoked.",
+      "role": "The role was changed."
+    },
+    "privilegedRecovery": "This is a Super Admin account (or was one). Its password and two-factor authentication can be recovered only through the audited emergency recovery procedure, not from the application.",
+    "subtitle": "Manage employee accounts, roles and access.",
+    "createSubtitle": "The employee receives a single-use activation link and sets their own password."
+  },
+  "audit": {
+    "forUser": "Recent activity",
+    "empty": "No audit records.",
+    "time": "Time (Cairo)",
+    "action": "Event",
+    "actor": "By",
+    "outcome": "Outcome",
+    "category": "Category",
+    "groups": {
+      "all": "All",
+      "auth": "Sign-in and sessions",
+      "accounts": "Account management"
+    },
+    "outcomes": {
+      "success": "Success",
+      "failure": "Failed",
+      "denied": "Denied"
+    },
+    "actorType": {
+      "user": "User",
+      "system": "System",
+      "anonymous": "Anonymous"
+    },
+    "actions": {
+      "auth": {
+        "login": "Signed in",
+        "login_failed": "Failed sign-in",
+        "account_locked": "Account locked",
+        "password_verified": "Password accepted (awaiting 2FA)",
+        "mfa_failed": "Invalid 2FA code",
+        "mfa_enrollment_started": "2FA setup started",
+        "mfa_enrolled": "2FA enabled",
+        "mfa_recovery_code_used": "Recovery code used",
+        "mfa_recovery_codes_regenerated": "Recovery codes replaced",
+        "logout": "Signed out",
+        "session_expired": "Session expired"
+      },
+      "accounts": {
+        "user_created": "Account created",
+        "user_updated": "Account updated",
+        "invitation_issued": "Activation link issued",
+        "invitation_revoked": "Activation link revoked",
+        "invitation_accepted": "Activation link used",
+        "user_activated": "Account activated",
+        "role_changed": "Role changed",
+        "user_suspended": "Account suspended",
+        "user_reactivated": "Account reactivated",
+        "password_reset_issued": "Password-recovery link issued",
+        "password_reset_completed": "Password reset",
+        "password_changed": "Password changed",
+        "password_change_failed": "Password change failed",
+        "mfa_reset": "2FA reset",
+        "sessions_revoked": "Sessions signed out",
+        "user_unlocked": "Account unlocked",
+        "super_admin_recovered": "Super Admin recovered (emergency procedure)"
+      }
+    },
+    "subtitle": "A read-only record of sign-in and account events."
+  },
+  "brand": {
+    "logoAlt": "Kent Fine Touch"
+  }
+}

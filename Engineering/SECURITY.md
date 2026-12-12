@@ -1,0 +1,97 @@
+# Security
+
+Last updated: 2026-12-12. Governed by:
+- [T004](../TDR/T004-authentication-session-cookies-email-login-argon2.md) and [T005](../TDR/T005-authorization-and-roles.md) (Implemented 2026-12-12)
+- [T014](../TDR/T014-security-baseline.md) (Accepted 2026-12-12; partially implemented)
+- [T019](../TDR/T019-django-admin-and-break-glass-administration.md) (Implemented)
+- BRDs B011–B015 (approved and implemented in Phase 2)
+
+## 1. Principles
+- Server-side enforcement of authentication, authorization and validation. Frontend guards and Zod are UX only.
+- Least privilege for users, DB roles and service credentials.
+- No shared or default passwords (B011). No secrets in the repository.
+- Personal data minimised, access audited, retention bounded (B015, B025 open).
+- Independence: no LMS/KBC credentials, databases or infrastructure (B007).
+
+## 2. Implemented controls (Stage B foundation)
+| Control | Implementation | Evidence |
+|---|---|---|
+| Password hashing | Argon2id first in `PASSWORD_HASHERS` | test `test_password_is_hashed_with_argon2` |
+| Password policy | Django validators; minimum length 12 | test `test_password_policy_minimum_length_12` |
+| No default passwords | Users without a password get an unusable hash; superuser creation requires a password | tests `test_new_user_defaults`, `test_superuser_requires_password` |
+| Inactive by default | `is_active=False` until activation (B011); inactive users cannot authenticate | test `test_authenticate_requires_active_account` |
+| Case-insensitive unique email | `UNIQUE(email)` + `CHECK(email = lower(email))` | DB tests |
+| Sessions | DB-backed; `ftec_session` HttpOnly, SameSite=Lax; Secure by default (`DJANGO_SECURE_COOKIES`, default true) | settings test |
+| CSRF | Middleware on; `ftec_csrftoken` readable by the SPA, sent as `X-CSRFToken` on unsafe methods | frontend `http.test.ts` |
+| Deny-by-default API | DRF default `IsAuthenticated`; public endpoints opt out explicitly | settings test |
+| No Django admin, no self-registration | `django.contrib.admin` not installed; no register route | test `test_no_self_registration_or_admin_routes` |
+| WebSocket origin check | `AllowedHostsOriginValidator`; foreign origin rejected | test + live check |
+| Security headers | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin` | live response headers |
+| Health endpoint hygiene | Public probe `GET /api/v1/health/` returns only `{"status": "ok" \| "degraded"}`: no dependency names, versions or times; no cookies; no-store. Detailed diagnostics are restricted (§4) | `PublicHealthProbeTests` |
+| Secrets | `.env` git-ignored (server: secret store); `.env.example` has placeholders only; `SECRET_KEY` required (no default); configuration errors never echo URLs or passwords | `.gitignore`, `config/env.py`, `test_config.py` |
+| Database transport | Neon over TLS: `sslmode` must be `require`/`verify-ca`/`verify-full` (anything weaker refused) + `channel_binding=require`; client TLS verified (libpq 18.4). `verify-full` recommended on the Linux server (fails on Windows: no system CA store in libpq) | `config/env.py`, `.local` evidence |
+| Database target pinning | Host must be `*.neon.tech`; endpoint must equal `FTEC_DATABASE_NEON_ENDPOINT_ID`; `migrate` verifies project/branch/endpoint over SQL and requires direct (non-pooled) access | `database_target.py`, `migrate` override, tests |
+| No silent fallback | No default settings module, no local DB/Redis defaults; Celery refuses to publish or start without a broker | `test_config.py` |
+| Test isolation | `IsolatedTestRunner` refuses non-test settings; test DB must be a dedicated Neon branch/endpoint different from development (else DB tests BLOCKED); eager in-memory Celery | `config/test_runner.py`, `config/settings/test.py` |
+| Supply chain | Exact pins + lockfiles; `npm audit`: 0 vulnerabilities; `pip check` clean | DEPENDENCIES.md |
+
+`manage.py check --deploy` on development settings reports the expected HTTP-only warnings (HSTS, SSL redirect, secure cookies, DEBUG). There are no production settings yet (production blocked on B016). These must pass before any deployment (T014).
+
+## 3. Authentication controls (🟢 implemented in Phase 2, 2026-12-12)
+| Control | Implementation | Verified by |
+|---|---|---|
+| Sign-in | Email and password. Argon2id hashes. Generic error that never reveals whether an account exists, is locked or is inactive. The password is hashed on **every** path (unknown email, locked, not yet activated), so timing does not reveal account state (fix 2026-12-12). Django native superuser/staff accounts have no application role: they cannot sign in, keep a session or pass permission checks, and `create_superuser` is disabled (fix 2026-12-12). | offline regression tests; DB tests (blocked) |
+| CSRF | Enforced on **every** state-changing endpoint, including the anonymous sign-in, MFA and link endpoints (prevents login CSRF). | offline test `test_login_requires_csrf_token` |
+| Brute force | DB-backed lockout: 5 consecutive failures lock the account for 15 min (B013). **Wrong MFA codes count against the same per-account counter**, and a locked account ends every open MFA challenge, so parallel challenges cannot multiply guesses (fix S1, 2026-12-12). Per-IP throttle: 10/min on auth endpoints (in-process cache until server Redis exists), keyed on the trusted client IP (below). | offline regression tests; DB test (blocked) |
+| Client IP (B1, fixed 2026-12-12) | One rule for the audit log and throttling (`apps.core.request_context.client_ip`). `FTEC_TRUSTED_PROXY_COUNT=0` (default, local preview): `X-Forwarded-For` is ignored. On the server set it to the number of trusted proxies (1 for nginx appending with `$proxy_add_x_forwarded_for`); only that hop is used, and client-supplied entries to its left never are. DRF `NUM_PROXIES` is set to the same value. | offline spoofing tests |
+| Sessions | DB sessions, with the key rotated at each sign-in step. **One active session per user** (`accounts_usersession` partial unique; a newer sign-in revokes the older one). Idle limit: Super Admin 30 min, Agent 8 h. Absolute limit 12 h. Enforced per request by middleware. Super Admin can revoke a user's sessions. | policy unit tests; DB tests (blocked) |
+| MFA (Super Admin, mandatory, B014) | TOTP per RFC 6238 computed by **PyOTP** (owner-approved 2026-12-12; earlier: standard library, same parameters), ±1 step drift, replay protection (`last_used_counter`). Enrollment shows a **QR code rendered on the server** (`qrcode`, SVG, no external service) and the manual setup key. Secret encrypted at rest with Fernet (`FTEC_MFA_ENCRYPTION_KEY`; no fallback, system check `core.E002`). Enrollment is forced at first sign-in. 10 single-use recovery codes, stored as SHA-256 and shown once. Regenerating codes requires a current code. MFA reset and password recovery for Super Admin accounts (current or former) are **break-glass only** (`recover_super_admin`), never in the application (fix S2, 2026-12-12). The authenticated session is created only after the second factor. | RFC test vectors; crypto tests |
+| Activation and recovery links | 256-bit random tokens, stored only as SHA-256. Single use. Expiry: 48 h (invitation), 24 h (recovery). At most one open link per user (partial unique). The token is carried in the URL fragment, removed from the address bar on load and posted in the body only. Manual delivery (B012 C). | frontend test; DB tests (blocked) |
+| Passwords | Django validators (minimum length 12, common-password list, numeric-only, similarity to name or email). No default or shared passwords; new accounts have unusable passwords. A change or recovery revokes the other sessions. | unit/DB tests |
+| Bootstrap and recovery (T019) | `bootstrap_super_admin` creates an inactive account plus an activation link, and refuses when an active Super Admin exists. `recover_super_admin --confirm` revokes MFA and sessions and issues a recovery link. Neither ever takes or prints a password or MFA secret. Both are audited. | command tests |
+| Responses | `Cache-Control: no-store` on auth responses and all errors; error envelope without internals; `X-Request-ID`. | offline tests |
+
+## 4. Authorization: role and permission matrix (🟢 implemented, T005)
+| Capability | Permission | Super Admin | Agent |
+|---|---|---|---|
+| List, search and filter employees; create accounts; assign roles; reissue/revoke invitations; suspend/reactivate; issue recovery links; reset MFA; revoke sessions; unlock | `accounts.manage_users` | ✅ | ❌ |
+| View the audit log and per-user activity | `audit.view_auditevent` | ✅ | ❌ |
+| Agent workspace | `accounts.access_agent_workspace` | ❌ (own account page instead) | ✅ |
+| Own account: details, language, password; recovery codes (only with MFA enabled, i.e. Super Admins) | signed in | ✅ | ✅ (no MFA for Agents) |
+| System status: detailed diagnostics (`GET /api/v1/system/status/`, page `/status`) | role rule: Super Admin with an MFA-verified session (`IsMfaVerifiedSuperAdmin`) | ✅ | ❌ |
+
+**Privilege-escalation guards** (service layer):
+- A user cannot change their own role, or suspend or reset their own account.
+- The last active Super Admin cannot be suspended or demoted; this check locks every active Super Admin row.
+- Roles come only from the seeded set.
+- A role change revokes the target's sessions.
+- Promoting a user to Super Admin forces MFA at their next sign-in, because sessions without MFA are rejected for that role.
+- **No Super Admin takeover (S2, 2026-12-12):** the application refuses password-recovery links and MFA resets for *privileged* accounts: current Super Admins, and accounts that ever held the role (audit history) or ever had an MFA device. This closes "demote, recover, promote again". Refusals are audited (`accounts.privileged_recovery_denied`). Privileged accounts are recovered only with the audited `recover_super_admin` command. Creating new Super Admins in User Management is unchanged.
+- **Serialised privileged changes (2026-12-12):** role changes, suspension, reactivation, bootstrap and break-glass recovery take a transaction-scoped PostgreSQL advisory lock before any row lock, so concurrent administrators cannot deadlock each other.
+- **Reactivation (S3, 2026-12-12):** lifting the suspension of an account that was never activated returns it to the invitation state (inactive); a new activation link is then issued.
+
+**System status access (2026-12-12, owner request "Restrict System Status Access"):** technical diagnostics (dependency checks, version, server time) are served only to a signed-in Super Admin whose current session completed MFA. The rule is about the role itself, so it checks the role and the session's `mfa_verified` flag rather than a permission codename (no new permission or migration). The session middleware already rejects Super Admin sessions without MFA; the permission repeats the check at the view. Anonymous visitors and Agents are refused (403) and the frontend never requests the diagnostics for them. The public `GET /api/v1/health/` probe remains for monitoring and returns the overall state only. The WebSocket `/ws/health/` reveals only whether the caller is signed in. Regression tests: `apps/core/tests/test_health.py`, `SystemStatusAccessDbTests` (tag `cloud`, BLOCKED), `frontend/src/pages/HomePage.test.tsx`.
+
+The Supervisor role (B030) does not exist yet. Frontend route guards are UX only.
+
+## 5. Production hardening (Proposed, T014; not yet applicable)
+`DEBUG=False`; strict `ALLOWED_HOSTS`; `SECURE_SSL_REDIRECT`; HSTS; secure cookies; Content-Security-Policy using Django 6's built-in CSP support (self-only); TLS to every cloud service (Neon `verify-full`, Redis `rediss` with certificate verification); secrets from the server's secret store, distinct per environment; least-privilege Neon roles (`ftec_app` / `ftec_migrator` / `ftec_readonly`; required before go-live, owner decision 2026-12-12); `check --deploy` clean.
+
+## 6. Data protection
+Personal data: staff identities now; customer phone numbers and names, recordings and transcripts later. Regulated by Egypt PDPL (Law 151/2020). Legal review required (B016, B024, B026). No external AI calls and no recordings exist.
+
+## 7. Cloud development safety (B034)
+- Only the dedicated Fine Touch Neon project designated for development is used; connections to any other Neon project, LMS V2 / KBC resources or production are refused by endpoint pinning.
+- Synthetic data only; no real customer or employee data until B016/B025 are approved.
+- Automated tests never run against the shared development database.
+- The current Neon role is the project owner role (`neon_superuser` member), temporarily approved for development and authorised migrations (owner, 2026-12-12). Least-privilege roles are a production go-live requirement.
+- The superseded local Docker stack is stopped; its volumes are kept until the owner decides (Batch 2 #16).
+
+## 8. Known limitations and go-live requirements (Phase 2)
+- **Database roles:** the application uses the Neon owner account, temporarily approved by the owner on 2026-12-12. Least-privilege roles, including INSERT/SELECT-only access to the audit table, are required **before production go-live**.
+- **Throttling:** the per-IP throttle uses an in-process cache until the server's Redis exists. The account lockout, which is database-backed, is the authoritative control.
+- **Client IP:** ~~recorded from `REMOTE_ADDR` only~~. Fixed 2026-12-12 (B1, §3): set `FTEC_TRUSTED_PROXY_COUNT` on the server to match the reverse proxy, which must append to (not pass through) `X-Forwarded-For`.
+- **Local preview (owner-authorised exception, 2026-12-12):** the application may run on a workstation over plain HTTP against the primary Neon database, bound to loopback only. System check `core.E003` refuses insecure cookies unless every allowed host is a loopback name. See ENVIRONMENTS.md §5a.
+- **Production settings:** no `config.settings.production` module exists yet (HSTS, SSL redirect, `SECURE_PROXY_SSL_HEADER`, shared Redis cache for throttling). Required before deployment.
+- **Database tests:** the flows are not covered by automated database tests, because no isolated test database exists (owner decision). See TDR T015.
+- **Server hardening:** HSTS, CSP, TLS and `check --deploy` are pending deployment on the existing Linux server.

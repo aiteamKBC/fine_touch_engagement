@@ -1,0 +1,322 @@
+# Architecture
+
+Governed by:
+- [T002](../TDR/T002-modular-monolith-architecture.md) and [T003](../TDR/T003-layered-architecture-and-dependency-direction.md) (Accepted);
+- [B034](../BRDs/B034-cloud-first-infrastructure-and-collaboration-model.md) (cloud-first, Approved 2026-12-12);
+- [T016](../TDR/T016-deployment-environments-and-local-development.md), [T006](../TDR/T006-database-architecture-postgresql.md), [T015](../TDR/T015-testing-strategy.md) and [T018](../TDR/T018-same-origin-frontend-backend-topology.md) (revised 2026-12-12);
+- [T017](../TDR/T017-internationalisation-and-rtl.md) (Accepted);
+- [T009](../TDR/T009-real-time-communication-django-channels.md), [T010](../TDR/T010-background-processing-celery.md), [T011](../TDR/T011-telephony-integration-boundary-provider-neutral.md), [T013](../TDR/T013-ai-processing-boundary-speech-to-text-llm.md), [T014](../TDR/T014-security-baseline.md), [T019](../TDR/T019-django-admin-and-break-glass-administration.md) and [T020](../TDR/T020-transactional-integrity-idempotency-and-asynchronous-processing.md) (Proposed).
+
+Last updated: 2026-12-12.
+
+**Labels used in every diagram and table:** 🟢 **Implemented** (in code, verified) · 🔵 **Approved** (decided, not built) · 🟡 **Proposed** (awaiting approval) · 🔴 **Blocked** (waiting on an open BRD or a resource).
+
+**Implementation state:**
+- Phase 1 Stage B foundation implemented. Configuration is cloud-first.
+- The Neon development database is connected and migrated.
+- Cloud server, remote Redis, Celery workers, test branch and CI are **not provisioned yet**.
+
+Database design: [database.md](./database.md) and [schema/](./schema/INDEX.md). Environments and commands: [ENVIRONMENTS.md](./ENVIRONMENTS.md).
+
+## 1. Cloud infrastructure
+```mermaid
+flowchart LR
+  subgraph WS["Developer workstations 🟢"]
+    ED["Editor · Git · docs · review<br/>offline checks only"]
+  end
+  GH["GitHub 🔵<br/>repository, PRs<br/>CI 🟡 not configured"]
+  subgraph SRV["Existing Fine Touch Linux server 🔵 designated 2026-12-12; not deployed"]
+    RP["Reverse proxy + TLS 🟡<br/>serves built SPA, /api, /ws"]
+    DA["Daphne ASGI: Django 6.1 + DRF + Channels 🟢 code"]
+    CW["Celery worker + Beat on Linux 🟡"]
+  end
+  subgraph NEON["Neon — dedicated Fine Touch project"]
+    NP["development branch 🟢<br/>pooled endpoint (app)"]
+    ND["same branch 🟢<br/>direct endpoint (migrations)"]
+    NT["test branch 🔴 not created<br/>(Batch 2 #13)"]
+  end
+  RD[("Remote Redis, TLS 🔴<br/>provider Open (Batch 2 #10)")]
+  OS[("Recording object storage 🔴<br/>T012 / B024")]
+  subgraph EXT["External providers 🔴 none selected"]
+    TEL["Carrier / PBX (Orange, B018)"]
+    AIP["STT / LLM (B026)"]
+    MSG["WhatsApp · email · n8n"]
+  end
+  ED -- push / PR --> GH
+  GH -. "deploy pipeline 🟡" .-> SRV
+  GH -. "CI tests 🟡" .-> NT
+  U["Users' browsers"] -- HTTPS / WSS --> RP
+  RP --> DA
+  DA -- "TLS, pooled" --> NP
+  CW -- "TLS, pooled" --> NP
+  DA <-- rediss --> RD
+  CW <-- rediss --> RD
+  CW -.-> OS
+  CW -.-> AIP
+  DA -.-> TEL
+  CW -.-> MSG
+  ED -. "migration command only, direct, TLS 🟢" .-> ND
+```
+- Production is a separate environment whose hosting and residency are **undecided** (B016/B017). It is not shown.
+- Data in all environments is synthetic until B016/B025 are approved.
+
+## 2. Application architecture (modular monolith)
+```mermaid
+flowchart TB
+  subgraph FE["React 19 SPA 🟢 (Vite 8, React Router 8 SPA mode, TanStack Query, Zod, i18next)"]
+    PG["pages / components"] --> FAPI["features/*/api.ts · lib/http.ts"]
+  end
+  FAPI -- "JSON /api/v1 · WebSocket /ws (same origin)" --> API
+  subgraph BE["Django project (one deployable) 🟢"]
+    API["DRF views · Channels consumers"]
+    subgraph MOD["Modules (apps/)"]
+      CORE["core 🟢<br/>health · env checks · DB target guard"]
+      ACC["accounts 🟢 users, roles, invitations, recovery, sessions, MFA"]
+      AUD["audit 🟢"]
+      CUS["customers 🟡"]
+      TELM["telephony 🔴 port + adapters"]
+      CAL["calls 🟡"]
+      PRE["presence 🟡"]
+      REC["recordings 🔴"]
+      AII["ai_insights 🔴"]
+      OTH["messaging · followups · notifications · reporting 🟡/🔴"]
+    end
+    TASKS["Celery tasks 🟢 core.ping only"]
+  end
+  API --> MOD
+  MOD --> DB[("Neon PostgreSQL 🟢")]
+  TASKS --> MOD
+```
+- Modules call each other only through `services` / `selectors`. FK direction follows dependency direction ([database.md §4](./database.md#4-database-ownership-and-access-boundaries)).
+- Provider code lives only in `integrations/` adapters behind ports (T011, T013). None exist yet.
+
+| Module | Responsibility | State |
+|---|---|---|
+| core | Shared kernel: health, environment checks, Neon target verification, (future) business calendar | 🟢 health + guards · 🟡 calendar |
+| accounts | Identity and access: users, roles (Groups), invitations, password recovery, single active session, lockout, TOTP MFA, user management API, break-glass commands | 🟢 Implemented (Phase 2) |
+| audit | Append-only audit events, audit log API | 🟢 Implemented (Phase 2) |
+| customers | Customer profiles, phones, external references | 🟡 (B027) · 🔴 external refs |
+| telephony | Call-control port, provider adapters, queues, numbers | 🔴 (B018) |
+| calls | Calls, events, dispositions, callbacks | 🟡 · provider fields 🔴 |
+| presence | Agent presence | 🟡 (B022) |
+| recordings · ai_insights | Recording metadata, transcripts, analysis | 🔴 (T012, B024, B026) |
+| messaging · followups · notifications · reporting | WhatsApp, follow-ups, notifications, exports | 🟡/🔴 (B028, B029, B032, B031) |
+
+## 3. Layered architecture (T003, Accepted)
+```mermaid
+flowchart TB
+  P["Presentation — frontend/src/pages, components (React, Radix, Tailwind)"]
+  C["API client — features/*/api.ts, lib/http.ts (TanStack Query, Zod contract checks)"]
+  S["API / Server — apps/*/api (DRF views + serializers), consumers.py (Channels)"]
+  B["Business services — apps/*/services.py (use cases, transactions, T020)"]
+  D["Data access — apps/*/selectors.py, managers.py (Django ORM)"]
+  DB[("Database — Neon PostgreSQL 18 (migrations, constraints)")]
+  I["Integrations — apps/*/integrations (ports + adapters) 🔴 none yet"]
+  P --> C -->|"HTTPS JSON / WSS, same origin"| S --> B --> D --> DB
+  B --> I
+```
+| Layer | Responsibility | Must not |
+|---|---|---|
+| Presentation | Rendering, navigation, UX-only route guards, i18n/RTL | Hold business rules or call the DB |
+| API client | Typed requests, CSRF header, Zod validation of responses, caching | Trust its own validation as authoritative |
+| API / Server | Authentication, permission checks, input shape (serializers), HTTP/WebSocket mapping | Contain business logic or open transactions |
+| Business services | Use cases, authorization rules, state transitions, transaction boundaries, audit, `on_commit` publication | Take `request` / return `Response`; call providers inside a transaction |
+| Data access | Queries (selectors), managers | Change state across modules |
+| Database | Integrity: FKs, CHECK, UNIQUE (final authority, T007) | — |
+| Integrations | Provider adapters behind ports | Leak provider types into services |
+
+## 4. Database connectivity
+```mermaid
+flowchart LR
+  ENV[".env / server secrets<br/>FTEC_DATABASE_URL (pooled)<br/>FTEC_DATABASE_MIGRATION_URL (direct)<br/>FTEC_DATABASE_NEON_* (expected IDs)"]
+  SET["config.settings.development 🟢<br/>env.database_from_url()"]
+  G1{"Settings load:<br/>postgres scheme? *.neon.tech?<br/>endpoint = expected?<br/>sslmode ≥ require?<br/>allowed params only?"}
+  APP["Runtime (FTEC_DATABASE_ACCESS=app)<br/>pooled · CONN_MAX_AGE 0<br/>no server-side cursors"]
+  MIG["migrate (FTEC_DATABASE_ACCESS=migration)<br/>direct endpoint only"]
+  G2{"verify_target():<br/>neon.project_id / branch_id /<br/>endpoint_id = expected?"}
+  NP[("Neon pooled endpoint<br/>PgBouncer, transaction mode")]
+  ND[("Neon direct endpoint")]
+  X["ImproperlyConfigured — refuse<br/>(no fallback)"]
+  ENV --> SET --> G1
+  G1 -- no --> X
+  G1 -- "yes, access=app" --> APP -- "TLS + channel binding" --> NP
+  G1 -- "yes, access=migration" --> MIG --> G2
+  G2 -- no --> X
+  G2 -- yes --> ND
+  T["config.settings.test<br/>FTEC_TEST_DATABASE_URL<br/>branch/endpoint ≠ development"] -.->|"unset → DB tests BLOCKED"| X
+```
+- All implemented 🟢. The existing Neon account is used for both access modes (owner decision 2026-12-12). Least-privilege roles (`ftec_app`, `ftec_migrator`, `ftec_readonly`) are **required before production go-live**. No separate test database exists, so DB tests are blocked.
+- Today the single Neon owner role is used for both access modes, separated only by endpoint.
+
+## 5. Authentication and authorization lifecycle (🟢 implemented, Phase 2)
+```mermaid
+sequenceDiagram
+  autonumber
+  actor SA as Super Admin
+  actor AG as Agent
+  participant SPA as React SPA
+  participant API as DRF (accounts.api)
+  participant SVC as accounts.services
+  participant DB as Neon
+  participant Q as Celery (email, B012)
+  SA->>API: create user + role (session, CSRF)
+  API->>SVC: create_user_and_invite()
+  SVC->>DB: txn: user (inactive) + role + invitation(token_hash) + audit
+  SVC-->>Q: on_commit: deliver invitation
+  Q-->>AG: link with one-time token
+  AG->>SPA: open link, set password
+  SPA->>API: POST accept (token, password)
+  API->>SVC: accept_invitation()
+  SVC->>DB: txn: lock invitation, validate, activate, audit
+  AG->>API: POST login (email, password)
+  API->>SVC: authenticate (Argon2, lockout B013)
+  SVC->>DB: session row + UserSession + audit
+  API-->>SPA: ftec_session (HttpOnly) + ftec_csrftoken
+  SPA->>API: requests with cookie + X-CSRFToken
+  API->>API: IsAuthenticated (default) + role permission (T005)
+  SA->>API: suspend user
+  SVC->>DB: txn: deactivate, revoke sessions/invitations, audit
+```
+- 🟢 Implemented: custom User (UUIDv7, email login, inactive by default), Argon2, DB sessions, `ftec_session` / `ftec_csrftoken` cookies, CSRF, deny-by-default DRF permissions, WebSocket session auth and origin check. Workflow details: [schema/transactional-workflows.md](./schema/transactional-workflows.md).
+- 🟢 Implemented 2026-12-12 (Phase 2):
+  - invitation (manual single-use link), activation, sign-in, sign-out, Super Admin TOTP MFA with recovery codes;
+  - roles as Groups and permissions; DB-backed lockout; one active session per user with idle and absolute limits;
+  - suspension and reactivation; password change and Super Admin-issued recovery links;
+  - audited bootstrap and recovery commands.
+
+  The diagram shows the flow. The email delivery step (Celery) is not used; delivery is manual (B012 C).
+  Details: [schema/identity-access.md](./schema/identity-access.md), [API_CONTRACTS.md §3](./API_CONTRACTS.md).
+
+## 6. External integration boundaries (ports and adapters)
+```mermaid
+flowchart LR
+  subgraph CORE["Application core (provider-neutral)"]
+    SV["services"]
+    PT1["TelephonyPort 🟡"]
+    PT2["SpeechToTextPort / AnalysisPort 🟡"]
+    PT3["ObjectStoragePort 🟡"]
+    PT4["MessagingPort / EmailPort 🟡"]
+    PT5["CustomerSystemPort 🟡"]
+  end
+  SV --> PT1 & PT2 & PT3 & PT4 & PT5
+  PT1 --> A1["adapter 🔴 B018 (Orange / PBX)"]
+  PT2 --> A2["adapter 🔴 B026"]
+  PT3 --> A3["adapter 🔴 T012"]
+  PT4 --> A4["adapters 🔴 B028 / B012 / B029"]
+  PT5 --> A5["adapter 🔴 B027"]
+  WH["Inbound webhooks<br/>(signature verified in adapter)"] --> A1 & A4
+  FK["Fakes for tests 🟡"] -.-> PT1 & PT2 & PT3 & PT4 & PT5
+```
+- Provider identifiers are stored as opaque strings with a `provider` column. No Orange-specific schema or code exists, and none is allowed until B018 is decided.
+- Adapters are called **outside** database transactions (T020 R2).
+
+## 7. Transactional workflow pattern (T020 🟡)
+```mermaid
+sequenceDiagram
+  autonumber
+  participant IN as View / consumer / webhook
+  participant S as Service — transaction.atomic()
+  participant DB as Neon
+  participant R as Redis (broker, channel layer)
+  participant W as Celery worker
+  participant X as Provider
+  IN->>S: validated command or event
+  S->>DB: SELECT … FOR UPDATE · INSERT … ON CONFLICT DO NOTHING
+  S->>DB: state change + audit event
+  S->>DB: COMMIT
+  S-->>R: on_commit → task(id) · group_send(broadcast)
+  R->>W: task(id)
+  W->>DB: short txn: claim (SKIP LOCKED), mark processing
+  W->>X: external call (no open transaction)
+  W->>DB: short txn: result, completed, audit
+```
+Rules R1–R9 and the per-workflow designs are in [schema/transactional-workflows.md](./schema/transactional-workflows.md).
+
+## 8. Future telephony and AI processing (🔴 Blocked: B018, B024, B026, T012, T013)
+```mermaid
+flowchart LR
+  CAR["Carrier / PBX 🔴"] -- "call events (webhook)" --> TA["telephony adapter"]
+  TA --> CS["calls.services<br/>Call + CallEvent (idempotent)"]
+  CS -- on_commit --> WSB["Channels → agent / board 🟡"]
+  CS -- "on_commit (call ended)" --> RI["task: ingest recording"]
+  SPH["Browser softphone (WebRTC) 🔴"] <-. "media never via Django" .-> CAR
+  RI --> SA["storage adapter → object storage 🔴"]
+  RI --> RT["task: transcribe 🔴 (B026)"]
+  RT --> STT["STT adapter"]
+  RT --> AN["task: analyse 🔴"]
+  AN --> LLM["LLM adapter"]
+  AN --> RES["Transcript · CallAnalysis rows"]
+```
+No external AI API is called and no real call is placed until B018/B026 are approved and the owner authorises it.
+
+## 9. Background jobs
+| Item | State |
+|---|---|
+| Celery app (`config/celery.py`): JSON only, UTC, queue `ftec`, key prefix `ftec:` | 🟢 configured |
+| `acks_late`, bounded retries and idempotent task bodies (T020) | 🟡 |
+| `GuardedTask`: publishing without a broker raises `ImproperlyConfigured`; worker and Beat refuse to start without a broker (no AMQP-localhost default) | 🟢 |
+| Workers and Beat on Linux on the cloud server (systemd or container) | 🟡 / 🔴 server |
+| Remote TLS Redis broker | 🔴 not provisioned |
+| Jobs planned: invitation delivery, recording ingest, transcription, analysis, callback escalation, retention purges, stale-claim sweeps | 🟡 |
+
+## 10. Real-time communication
+- 🟢 Channels on the same origin, behind `AllowedHostsOriginValidator` and `AuthMiddlewareStack`. Only `/ws/health/` exists.
+- 🟢 The channel layer uses the remote Redis (prefix `ftec`). It is **disabled** while `FTEC_REDIS_URL` is unset: system check `core.W001` fires and health reports `not_configured`.
+- 🟡 Future groups: per-agent, supervisor board, call updates (T009 Proposed).
+
+## 11. Security architecture (detail: [SECURITY.md](./SECURITY.md))
+- TLS on every hop:
+  - browser ↔ reverse proxy (🟡 server);
+  - app ↔ Neon (🟢 `sslmode=require` + channel binding; `verify-full` on the server 🟡);
+  - app ↔ Redis (`rediss`, 🔴 not provisioned).
+- Secrets live only in `.env` (git-ignored) or the server's secret store. Error messages never echo connection strings 🟢.
+- Endpoint pinning and SQL identity verification prevent writes to unrelated Neon projects 🟢.
+- Deny-by-default API permissions 🟢. Role-based permissions (T005) 🟡.
+- Tests are isolated from shared data by the test runner 🟢.
+
+## 12. Implemented structure (Stage B + cloud-first)
+```
+/                         README.md, AGENTS.md, .env.example (placeholders), .env (git-ignored)
+docker-compose.yml        SUPERSEDED local stack (stopped; volumes preserved) — not used
+backend/
+  manage.py               loads .env; no default settings module
+  config/
+    env.py                .env loader, typed getters, Neon URL validation + endpoint pinning, Redis URL validation
+    settings/base.py      shared settings; DATABASES = {} until an environment module sets it; Redis optional
+    settings/development.py  shared cloud development (Neon development branch)
+    settings/test.py      isolated tests (dedicated Neon test branch or none → DB tests BLOCKED)
+    test_runner.py        IsolatedTestRunner (refuses non-test settings; BLOCKED message)
+    asgi.py · routing.py · urls.py · celery.py (GuardedTask, broker guard)
+  apps/core/              health service, API, WebSocket consumer, ping task,
+                          checks.py (core.E001/W001/W002), database_target.py,
+                          management/commands/migrate.py (guarded override), verify_database_target.py
+  apps/accounts/          models (User, Invitation, PasswordReset, UserSession, MfaDevice,
+                          MfaRecoveryCode), services.py (all identity use cases, T020),
+                          selectors.py, permissions.py, middleware.py (session policy),
+                          roles.py, policy.py, tokens.py, totp.py, crypto.py, api/,
+                          management/commands/bootstrap_super_admin.py, recover_super_admin.py,
+                          migrations 0001–0003
+  apps/audit/             AuditEvent (append-only), services.record(), selectors, api/ (audit log)
+  apps/core/              + errors.py (domain errors), api/exceptions.py (T008 envelope),
+                          request_context.py (request id, client context)
+frontend/                 React SPA; vite.config.ts (proxy only with explicit FTEC_DEV_BACKEND_URL)
+  src/app/                routes, RootLayout (public), AppLayout (signed-in shell), guards (UX only)
+  src/features/auth|users API clients + Zod contracts (session, MFA, links, users, audit)
+  src/pages/              auth/ (login, MFA verify/setup, activation, recovery), AccountPages
+                          (account, agent workspace), admin/ (users list/create/detail, audit log)
+```
+
+## 13. Internationalisation and time (T017, B009, B010)
+- **Backend:** `LANGUAGE_CODE='ar'`, `LANGUAGES=[ar, en]`, `TIME_ZONE='Africa/Cairo'`, `USE_TZ=True`. Storage is UTC.
+- **Frontend:** Arabic by default, with runtime `lang`/`dir` switching. Radix Direction, logical Tailwind utilities, Western digits.
+
+## 14. Error handling
+- Health probes log failures server-side and return only `ok` / `unavailable` / `not_configured`. The public probe returns only the overall state; the detailed report is served by `GET /api/v1/system/status/` to MFA-verified Super Admins (2026-12-12). Its view uses the accounts module's permission class, as the audit API does; the core services do not depend on accounts.
+- The error envelope is not yet standardised (T008 Proposed).
+
+## 15. Governing decisions
+- **Approved BRDs:** B001–B015 (B012, B013 and B015 implemented), B034.
+- **Accepted / Implemented TDRs:** T001–T010, T014–T020 (see TDR/INDEX.md for which are implemented).
+- **Proposed:** T011, T013. **Blocked:** T012.
+
+See [BRDs/INDEX.md](../BRDs/INDEX.md) and [TDR/INDEX.md](../TDR/INDEX.md).

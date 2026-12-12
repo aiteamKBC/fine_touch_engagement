@@ -1,0 +1,212 @@
+/*
+ * Fine Touch Engagement Center — design system (v2, 2026-12-12).
+ * Brand: Kent Fine Touch palette, logos and typefaces (source: the official brand repository,
+ * frontend/src/styles/tokens.css). Shape, depth and density are the Engagement Center's own
+ * enterprise rules, independent of the customer website (Engineering/BRAND.md §4).
+ *
+ * Every colour, radius, shadow and font used by components comes from this file. Components use
+ * the semantic utilities generated from @theme (bg-surface, text-fg-muted, border-line,
+ * shadow-card, rounded-card, …) or the `ui-*` classes below — never raw palette colours.
+ */
+
+/* Official brand interface fonts (self-hosted WOFF2 via Fontsource, OFL-1.1). */
+@import "@fontsource/noto-sans-arabic/400.css";
+@import "@fontsource/noto-sans-arabic/500.css";
+@import "@fontsource/noto-sans-arabic/600.css";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "tailwindcss";
+
+@theme {
+  /* Typefaces follow the language: Arabic → Noto Sans Arabic, English → Inter. */
+  --font-ar: "Noto Sans Arabic", "Inter", Tahoma, Arial, sans-serif;
+  --font-en: "Inter", "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--font-ar);
+
+  /* ---- Brand palette (Kent tokens.css, light theme) ---- */
+  --color-bg: #f7f2ec; /* page canvas (ivory) */
+  --color-surface: #ffffff; /* cards, header, tables, inputs */
+  --color-surface-2: #f1eae2; /* table headers, subtle fills, hover */
+  --color-surface-3: #ece3d9; /* avatars, selected, chips */
+  --color-fg: #2b211b; /* primary text */
+  --color-fg-muted: #6e6258; /* secondary text */
+  --color-line: rgb(43 33 27 / 0.1); /* card and divider hairlines */
+  --color-line-strong: rgb(43 33 27 / 0.2);
+  /* Form-control boundary: brand line colour at WCAG 1.4.11 strength (3:1). */
+  --color-line-input: rgb(43 33 27 / 0.5);
+  --color-gold: #bf9e6a; /* champagne accent: markers, icons, rules (never body text) */
+  --color-gold-soft: #d8c3a5;
+  --color-walnut: #533827; /* primary actions, links, focus ring */
+  --color-walnut-deep: #33261f; /* sidebar, brand panel, primary hover */
+  --color-olive: #454e36;
+  --color-olive-bg: #e6e5d7;
+  --color-success: #53583e;
+  --color-danger: #b3412f;
+
+  /* ---- Roles ---- */
+  --color-primary: var(--color-walnut);
+  --color-primary-hover: var(--color-walnut-deep);
+  --color-on-primary: #f7f2ec;
+  --color-focus: var(--color-walnut); /* 9.6:1 on ivory; gold is 2.3:1, too faint for focus */
+  --color-sidebar: var(--color-walnut-deep);
+  --color-sidebar-fg: #f3ece2;
+  --color-sidebar-muted: #cbbdad;
+  --color-sidebar-line: rgb(243 236 226 / 0.1);
+  --color-sidebar-hover: rgb(243 236 226 / 0.06);
+  --color-sidebar-active: rgb(243 236 226 / 0.12);
+
+  /* ---- Shape: soft but restrained (Engagement Center rule, not the website's 2px) ---- */
+  --radius-control: 0.5rem; /* 8px: buttons, inputs, selects, nav items */
+  --radius-card: 0.875rem; /* 14px: cards, tables, alerts */
+  --radius-panel: 1.25rem; /* 20px: sidebar and auth panels */
+
+  /* ---- Depth: one quiet elevation scale, warm-tinted with the brand text colour ---- */
+  --shadow-card: 0 1px 2px rgb(43 33 27 / 0.04), 0 1px 3px rgb(43 33 27 / 0.05);
+  --shadow-raised: 0 1px 2px rgb(43 33 27 / 0.05), 0 6px 16px -4px rgb(43 33 27 / 0.1);
+  --shadow-control: 0 1px 2px rgb(43 33 27 / 0.06);
+}
+
+@layer base {
+  html {
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-ar);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  html:lang(en) {
+    font-family: var(--font-en);
+  }
+  :where([lang="en"]) {
+    font-family: var(--font-en);
+  }
+  :where([lang="ar"]) {
+    font-family: var(--font-ar);
+  }
+  body {
+    line-height: 1.6;
+  }
+  html:lang(en) body {
+    line-height: 1.5;
+  }
+  html:lang(ar) {
+    letter-spacing: normal;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-gold-soft);
+    color: var(--color-fg);
+  }
+  :where(td, time, .tabular-nums) {
+    font-variant-numeric: tabular-nums;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* ---- Page structure ------------------------------------------------------------------ */
+  .ui-page-title {
+    @apply text-[1.625rem] leading-tight font-semibold tracking-tight text-fg;
+  }
+  html:lang(ar) .ui-page-title {
+    @apply tracking-normal;
+  }
+  .ui-page-subtitle {
+    @apply mt-1.5 max-w-2xl text-sm text-fg-muted;
+  }
+  .ui-section-title {
+    @apply text-[0.9375rem] font-semibold text-fg;
+  }
+  .ui-card {
+    @apply rounded-card border border-line bg-surface p-5 shadow-card sm:p-6;
+  }
+
+  /* ---- Buttons and links ---------------------------------------------------------------- */
+  .ui-btn-primary,
+  .ui-btn-secondary,
+  .ui-btn-danger {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-control border px-4 py-2 text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none;
+  }
+  .ui-btn-primary {
+    @apply border-primary bg-primary text-on-primary shadow-control hover:border-primary-hover hover:bg-primary-hover;
+  }
+  .ui-btn-secondary {
+    @apply border-line-strong bg-surface text-fg shadow-control hover:border-line-input hover:bg-surface-2/60;
+  }
+  .ui-btn-danger {
+    @apply border-danger/40 bg-surface text-danger shadow-control hover:border-danger hover:bg-danger hover:text-on-primary;
+  }
+  .ui-link {
+    @apply font-medium text-walnut underline decoration-gold decoration-1 underline-offset-4 transition-colors hover:decoration-walnut hover:decoration-2;
+  }
+
+  /* ---- Forms ----------------------------------------------------------------------------- */
+  .ui-label {
+    @apply block text-sm font-medium text-fg;
+  }
+  .ui-hint {
+    @apply text-xs leading-relaxed text-fg-muted;
+  }
+  .ui-input,
+  .ui-select {
+    @apply block min-h-10 w-full rounded-control border border-line-input bg-surface px-3 py-2 text-sm text-fg shadow-control transition-[border-color,box-shadow] duration-150 placeholder:text-fg-muted hover:border-walnut/70 focus:border-walnut focus:ring-3 focus:ring-gold-soft/70 focus:outline-none aria-invalid:border-danger aria-invalid:ring-danger/20;
+  }
+  .ui-select {
+    @apply h-10 w-auto min-w-44 cursor-pointer py-0 max-sm:w-full;
+  }
+
+  /* ---- Tables ---------------------------------------------------------------------------- */
+  .ui-table-wrap {
+    @apply overflow-x-auto rounded-card border border-line bg-surface;
+  }
+  .ui-table {
+    @apply w-full border-collapse text-sm;
+  }
+  .ui-table thead th {
+    @apply border-b border-line bg-surface-2/70 px-4 py-3 text-start text-xs font-medium whitespace-nowrap text-fg-muted first:ps-5 last:pe-5;
+  }
+  .ui-table tbody td {
+    @apply border-b border-line px-4 py-3.5 align-middle first:ps-5 last:pe-5;
+  }
+  .ui-table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  .ui-table tbody tr {
+    @apply transition-colors;
+  }
+  .ui-table tbody tr:hover {
+    @apply bg-surface-2/45;
+  }
+
+  /* ---- Description lists ----------------------------------------------------------------- */
+  .ui-dl {
+    @apply grid gap-x-8 gap-y-5 text-sm sm:grid-cols-2 xl:grid-cols-3;
+  }
+  .ui-dl dt {
+    @apply text-xs font-medium text-fg-muted;
+  }
+  .ui-dl dd {
+    @apply mt-1 font-medium text-fg;
+  }
+
+  /* ---- States ------------------------------------------------------------------------------ */
+  .ui-empty {
+    @apply flex flex-col items-center gap-3 px-4 py-12 text-center text-sm text-fg-muted;
+  }
+
+  /* ---- Avatar (initials) ------------------------------------------------------------------ */
+  .ui-avatar {
+    @apply inline-flex shrink-0 items-center justify-center rounded-full bg-surface-3 font-semibold text-walnut select-none;
+  }
+}

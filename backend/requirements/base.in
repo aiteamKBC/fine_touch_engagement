@@ -1,0 +1,15 @@
+# Top-level runtime dependencies (T001, accepted 2026-12-12). Exact pins; the full lock is base.txt.
+Django==6.1.4
+djangorestframework==3.18.3
+channels==4.3.2
+channels-redis==4.3.0
+daphne==4.2.3
+celery==5.7.0
+redis==8.2.0
+psycopg[binary]==3.3.10
+argon2-cffi==25.1.0
+# Already locked transitively (Twisted/daphne); used directly for MFA secret encryption (T001 rev. 2026-12-12).
+cryptography==51.0.1
+# MFA (owner-approved 2026-12-12, T001 revision): established TOTP implementation and local QR rendering (SVG, no Pillow).
+pyotp==2.12.5
+qrcode==8.2

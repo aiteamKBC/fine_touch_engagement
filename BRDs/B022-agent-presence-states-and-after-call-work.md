@@ -1,0 +1,58 @@
+# B022 — Agent presence states and after-call work
+
+| Field | Value |
+|---|---|
+| **ID** | B022 |
+| **Created** | 2026-12-12 |
+| **Last updated** | 2026-12-12 |
+| **Status** | **Open** |
+| **Priority** | P3 |
+| **Approval basis** | Not approved |
+
+## 1. Business context
+Presence drives routing and real-time monitoring.
+
+## 2. Problem statement
+Status names and rules are undecided.
+
+## 3. Business objective
+Give accurate availability for routing and monitoring.
+
+## 4. Open question requiring a decision
+Which presence states exist, and is after-call work (wrap-up) timed?
+
+## 5. Available options and trade-offs
+| Option | Advantages | Disadvantages |
+|---|---|---|
+| A. Offline, Available, On Call, Wrap-up (default 30 s, configurable), Break, Away; auto-Away after missed offer | Standard; supports KPIs | Some agent discipline needed |
+| B. Available / Busy / Offline only | Simple | Weak reporting |
+
+## 6. Agent recommendation
+Option A.
+
+## 7. Reasoning
+Supports routing fairness and operational analytics.
+
+## 8. Final owner-approved decision
+_Pending owner decision._
+
+## 9. Acceptance criteria
+- [ ] Presence changes are real-time and auditable.
+
+## 10. Dependencies and related BRDs
+- **Depends on:** None
+- **Related:** [B020](./B020-inbound-routing-queues-and-ivr-design.md)
+
+## 11. Related technical decisions
+[T009](../TDR/T009-real-time-communication-django-channels.md)
+
+## 12. Impact on existing requirements
+T009 real-time.
+
+## 13. Decision and revision history
+| Date | Change | Notes |
+|---|---|---|
+| 2026-12-12 | Created | Created during Phase 1 Stage A discovery. Awaiting owner decision. |
+
+## 14. Implementation and verification status
+Not started.

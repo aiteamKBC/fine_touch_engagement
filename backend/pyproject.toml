@@ -1,0 +1,26 @@
+[project]
+name = "finetouch-engagement-center-backend"
+version = "0.1.0"
+description = "Fine Touch Engagement Center — Django backend (modular monolith)."
+requires-python = ">=3.14,<3.15"
+# Dependencies are pinned in requirements/base.in (top level) and locked in requirements/base.txt.
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+extend-exclude = [".venv"]
+
+[tool.ruff.format]
+exclude = ["**/migrations/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ", "S", "SIM"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106"]
+"**/migrations/**" = ["E501", "I001"]
+"config/settings/*.py" = ["F403", "F405"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["apps", "config"]

@@ -1,0 +1,60 @@
+# B026 — AI transcription, summaries and QA: processing location and consent
+
+| Field | Value |
+|---|---|
+| **ID** | B026 |
+| **Created** | 2026-12-12 |
+| **Last updated** | 2026-12-12 |
+| **Status** | **Open** |
+| **Priority** | P3 |
+| **Approval basis** | Not approved |
+
+## 1. Business context
+The vision includes Arabic (including Egyptian Arabic) and English transcription, speaker identification, summaries, QA, sentiment and intent extraction. Egyptian Arabic dialect accuracy varies widely between engines.
+
+## 2. Problem statement
+Sending recordings to external AI vendors may count as a cross-border transfer. Self-hosting needs GPU capacity.
+
+## 3. Business objective
+Get accurate bilingual call intelligence while staying compliant.
+
+## 4. Open question requiring a decision
+May recordings and transcripts be processed by external AI services (and in which region)? What accuracy level is acceptable?
+
+## 5. Available options and trade-offs
+| Option | Advantages | Disadvantages |
+|---|---|---|
+| A. External cloud STT + LLM (vendor chosen by benchmark on Egyptian Arabic samples), under a data-processing agreement | Best accuracy, fastest delivery | Cross-border transfer; per-minute cost |
+| B. Self-hosted open models (e.g. Whisper-family STT + local LLM) | Data stays in-house | GPU cost; operational burden; dialect accuracy risk |
+| C. Hybrid: self-hosted STT, external LLM on de-identified transcripts | Less sensitive data leaves | More complex |
+
+## 6. Agent recommendation
+Decide after B016. Then run an offline benchmark with consented sample recordings before choosing a vendor. Do not commit to a vendor now.
+
+## 7. Reasoning
+Dialect accuracy must be measured, not assumed. Legal constraints may rule out option A.
+
+## 8. Final owner-approved decision
+_Pending owner decision. Depends on B016 and B024._
+
+## 9. Acceptance criteria
+- [ ] Benchmark report on file before vendor selection.
+- [ ] No external AI calls before approval.
+
+## 10. Dependencies and related BRDs
+- **Depends on:** [B016](./B016-hosting-location-data-residency-and-regulatory-compliance.md), [B024](./B024-call-recording-coverage-and-consent.md)
+- **Related:** [B017](./B017-infrastructure-budget-and-paid-service-approval.md)
+
+## 11. Related technical decisions
+[T013](../TDR/T013-ai-processing-boundary-speech-to-text-llm.md)
+
+## 12. Impact on existing requirements
+T013.
+
+## 13. Decision and revision history
+| Date | Change | Notes |
+|---|---|---|
+| 2026-12-12 | Created | Created during Phase 1 Stage A discovery. Awaiting owner decision. |
+
+## 14. Implementation and verification status
+Not started.

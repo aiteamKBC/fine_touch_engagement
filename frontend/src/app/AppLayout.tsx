@@ -1,0 +1,220 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleUserRound,
+  Headset,
+  LogOut,
+  type LucideIcon,
+  ScrollText,
+  Users,
+} from "lucide-react";
+import { type ReactNode, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+
+import { BrandLogo } from "../components/BrandLogo";
+import { LanguageSwitcher } from "../components/LanguageSwitcher";
+import { Avatar, Button } from "../components/ui";
+import { logout, SESSION_QUERY_KEY, setPreferredLanguage, useSession } from "../features/auth/api";
+import { RequireAuth } from "./guards";
+
+/**
+ * Signed-in shell (visual only: destinations, permissions and behaviour are unchanged).
+ * Desktop: an inset brand sidebar and a floating header. Small screens: a brand bar with
+ * horizontally scrolling navigation.
+ */
+export function AppLayout() {
+  return (
+    <RequireAuth>
+      <Shell />
+    </RequireAuth>
+  );
+}
+
+/** Existing destinations and their labels, used for the breadcrumb (no new routes). */
+const SECTIONS: [prefix: string, labelKey: string][] = [
+  ["/admin/users", "nav.users"],
+  ["/admin/audit", "nav.audit"],
+  ["/agent", "nav.agent"],
+  ["/account", "nav.account"],
+  ["/status", "health.title"],
+];
+
+function NavItem({
+  to,
+  icon: Icon,
+  children,
+}: {
+  to: string;
+  icon: LucideIcon;
+  children: ReactNode;
+}) {
+  return (
+    <NavLink
+      to={to}
+      className={({ isActive }) =>
+        `flex shrink-0 items-center gap-3 rounded-control px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-gold ${
+          isActive
+            ? "bg-sidebar-active text-sidebar-fg shadow-control"
+            : "text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-fg"
+        }`
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <Icon
+            aria-hidden
+            className={`size-[1.125rem] shrink-0 ${isActive ? "text-gold" : "text-gold/70"}`}
+          />
+          <span className="whitespace-nowrap">{children}</span>
+        </>
+      )}
+    </NavLink>
+  );
+}
+
+function Shell() {
+  const { t, i18n } = useTranslation();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const session = useSession();
+  const user = session.data?.user;
+
+  // Apply the account's saved language once after sign-in (B009).
+  useEffect(() => {
+    if (user && i18n.language !== user.preferred_language) {
+      void i18n.changeLanguage(user.preferred_language);
+    }
+    // Only when the account changes, not on every language toggle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  const signOut = useMutation({
+    mutationFn: logout,
+    onSettled: async () => {
+      queryClient.clear();
+      await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+      await navigate("/login", { replace: true });
+    },
+  });
+
+  const saveLanguage = useMutation({
+    mutationFn: setPreferredLanguage,
+    onSuccess: (updated) =>
+      queryClient.setQueryData(SESSION_QUERY_KEY, { state: "authenticated", user: updated }),
+  });
+
+  if (!user) return null;
+  const can = (permission: string) => user.permissions.includes(permission);
+  const section = SECTIONS.find(([prefix]) => pathname.startsWith(prefix));
+  const Separator = i18n.dir() === "rtl" ? ChevronLeft : ChevronRight;
+  const roleLabel = t(`roles.${user.role ?? "none"}`);
+
+  return (
+    <div className="min-h-dvh bg-bg text-fg lg:grid lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-3 lg:p-3">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-control bg-primary px-4 py-2 text-sm text-on-primary focus:not-sr-only focus:fixed focus:start-4 focus:top-4"
+      >
+        {t("nav.skipToContent")}
+      </a>
+
+      <aside className="bg-sidebar text-sidebar-fg lg:sticky lg:top-3 lg:flex lg:h-[calc(100dvh-1.5rem)] lg:flex-col lg:rounded-panel lg:shadow-raised">
+        <div className="flex items-center gap-3 px-5 py-4 lg:block lg:px-6 lg:pt-7 lg:pb-6">
+          <BrandLogo background="dark" height={64} className="max-lg:h-11 max-lg:w-auto" />
+          <p className="text-xs leading-snug font-medium text-gold-soft lg:mt-4">{t("appName")}</p>
+        </div>
+        <div className="mx-6 hidden h-px bg-sidebar-line lg:block" aria-hidden />
+        <p className="hidden px-6 pt-5 pb-2 text-[0.6875rem] font-semibold tracking-wider text-sidebar-muted/80 uppercase lg:block">
+          {t("nav.section")}
+        </p>
+        <nav
+          aria-label={t("nav.label")}
+          className="flex gap-1 overflow-x-auto border-t border-sidebar-line px-3 py-2 lg:flex-1 lg:flex-col lg:overflow-visible lg:border-t-0 lg:px-3 lg:py-0"
+        >
+          {can("accounts.manage_users") && (
+            <NavItem to="/admin/users" icon={Users}>
+              {t("nav.users")}
+            </NavItem>
+          )}
+          {can("audit.view_auditevent") && (
+            <NavItem to="/admin/audit" icon={ScrollText}>
+              {t("nav.audit")}
+            </NavItem>
+          )}
+          {can("accounts.access_agent_workspace") && (
+            <NavItem to="/agent" icon={Headset}>
+              {t("nav.agent")}
+            </NavItem>
+          )}
+          <NavItem to="/account" icon={CircleUserRound}>
+            {t("nav.account")}
+          </NavItem>
+        </nav>
+        <div className="mx-3 mb-3 hidden rounded-card bg-sidebar-hover p-3 lg:block">
+          <div className="flex items-center gap-3">
+            <Avatar name={user.full_name} />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-sidebar-fg">{user.full_name}</p>
+              <p className="truncate text-xs text-sidebar-muted">{roleLabel}</p>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-col lg:gap-3">
+        <header className="sticky top-0 z-10 border-b border-line bg-surface/95 backdrop-blur-sm lg:top-3 lg:rounded-card lg:border lg:shadow-card">
+          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-4 py-2.5 sm:px-5">
+            <nav aria-label={t("nav.breadcrumb")} className="hidden min-w-0 sm:block">
+              <ol className="flex items-center gap-1.5 text-sm">
+                <li className="truncate text-fg-muted">{t("appName")}</li>
+                {section && (
+                  <>
+                    <li aria-hidden>
+                      <Separator className="size-3.5 text-fg-muted/60" />
+                    </li>
+                    <li aria-current="page" className="truncate font-medium text-fg">
+                      {t(section[1])}
+                    </li>
+                  </>
+                )}
+              </ol>
+            </nav>
+            <div className="ms-auto flex flex-wrap items-center gap-x-4 gap-y-2">
+              <LanguageSwitcher onChange={(language) => saveLanguage.mutate(language)} />
+              <span className="hidden h-6 w-px bg-line-strong sm:block" aria-hidden />
+              <span className="flex items-center gap-2.5">
+                <span className="lg:hidden">
+                  <Avatar name={user.full_name} size="sm" />
+                </span>
+                <span className="text-sm max-sm:sr-only" data-testid="signed-in-user">
+                  <span className="font-medium text-fg">{user.full_name}</span>{" "}
+                  <span className="text-fg-muted">· {roleLabel}</span>
+                </span>
+              </span>
+              <Button
+                variant="secondary"
+                onClick={() => signOut.mutate()}
+                disabled={signOut.isPending}
+              >
+                <LogOut aria-hidden className="size-4 rtl:-scale-x-100" />
+                {t("auth.signOut")}
+              </Button>
+            </div>
+          </div>
+        </header>
+        <main
+          id="main"
+          tabIndex={-1}
+          className="flex-1 px-4 py-6 outline-none sm:px-6 lg:px-5 lg:pt-5 lg:pb-8"
+        >
+          <div className="mx-auto w-full max-w-[90rem]">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

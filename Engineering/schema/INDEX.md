@@ -1,0 +1,335 @@
+# Schema Index — Entity Inventory, Master ERD and Traceability
+
+Part of the database documentation. Conventions and governance: [../database.md](../database.md). Last updated: 2026-12-12.
+
+**Status:** 🟢 Implemented · 🔵 Approved requirement (business need approved; table design still a proposal) · 🟡 Proposed · 🔴 Blocked.
+Only 🟢 tables exist (foundation + Phase 2, applied to the Fine Touch Neon database on 2026-12-12). **No other table may be created until its governing BRD/TDR and its schema design are approved** in a later batch.
+
+## 1. Documents
+| Document | Domain | Entities | Phase |
+|---|---|---|---|
+| [foundation.md](./foundation.md) | Implemented foundation | User + Django framework tables | 🟢 Phase 1 |
+| [identity-access.md](./identity-access.md) | Roles, invitations, password recovery, sessions, MFA | Role (Group), Invitation, PasswordReset, UserSession, MfaDevice, MfaRecoveryCode | 🟢 Phase 2 |
+| [audit.md](./audit.md) | Audit trail | AuditEvent | 🟢 Phase 2 |
+| [business-calendar.md](./business-calendar.md) | Working hours and holidays | WorkingHours, Holiday | Phase 3 |
+| [customers.md](./customers.md) | Customers and CRM | Customer, CustomerPhone, ExternalReference | Phase 3+ |
+| [telephony-calls.md](./telephony-calls.md) | Queues, numbers, calls, callbacks | Queue, QueueMembership, PhoneNumber, Disposition, Call, CallEvent, CallLeg, CallbackTask | Phase 3 (pilot) |
+| [presence.md](./presence.md) | Agent presence | AgentPresence, PresenceEvent | Phase 3 |
+| [recordings-ai.md](./recordings-ai.md) | Recordings, transcription, AI analysis | Recording, Transcript, TranscriptSegment, CallAnalysis | Blocked |
+| [messaging.md](./messaging.md) | WhatsApp | Conversation, Message | Blocked |
+| [followups-notifications-reporting.md](./followups-notifications-reporting.md) | Follow-ups, notifications, exports | FollowUpTask, Notification, ExportJob | Later phases |
+| [transactional-workflows.md](./transactional-workflows.md) | Cross-domain transaction design | — | Design (T020) |
+
+## 2. Entity inventory
+**32 domain entities** (plus the implemented Django framework tables), counted one row per table:
+
+| Status | Count | Entities |
+|---|---|---|
+| 🟢 Implemented | 8 | User, Role, Invitation, PasswordReset, UserSession, MfaDevice, MfaRecoveryCode, AuditEvent |
+| 🟡 Proposed | 15 | WorkingHours, Holiday, Customer, CustomerPhone, Disposition, Queue, QueueMembership, Call (provider fields 🔴), CallEvent, CallbackTask, AgentPresence, PresenceEvent, FollowUpTask, Notification, ExportJob |
+| 🔴 Blocked | 9 | ExternalReference, PhoneNumber, CallLeg, Recording, Transcript, TranscriptSegment, CallAnalysis, Conversation, Message |
+
+**Count history and correction (2026-12-12).** The Stage B catalogue had 23 rows; some held two entities, giving 28; UserSession (B013) made 29. The review report of 2026-12-12 summarised them wrongly: it labelled the proposed group "16" while listing 18, and counted Call's blocked provider fields as a separate blocked entity ("10" instead of 9). The documents themselves listed 29 correctly. Phase 2 then implemented the 5 approved identity entities and added 3 required by approved decisions — PasswordReset (B012 manual recovery links), MfaDevice and MfaRecoveryCode (B014 mandatory Super Admin MFA) — giving 32. A mixed-status entity is counted once, under its table's status.
+
+| # | Entity | Table | Module | Status | Governing BRD / TDR | Blocking or open decision | Document |
+|---|---|---|---|---|---|---|---|
+| 1 | User | `accounts_user` | accounts | 🟢 Implemented | B002, B009, B011 · T004, T006 | — | [foundation](./foundation.md) |
+| 2 | Role (= Django Group, seeded) | `auth_group` (+ `auth_group_permissions`) | accounts | 🟢 Implemented | B002, B030 · T005 | — | [identity-access](./identity-access.md) |
+| 3 | Invitation | `accounts_invitation` | accounts | 🟢 Implemented | B011, B012 · T004 | — | [identity-access](./identity-access.md) |
+| 4 | PasswordReset | `accounts_passwordreset` | accounts | 🟢 Implemented | B012 · T004 | — | [identity-access](./identity-access.md) |
+| 5 | UserSession | `accounts_usersession` | accounts | 🟢 Implemented | B013 · T004 | — | [identity-access](./identity-access.md) |
+| 6 | MfaDevice | `accounts_mfadevice` | accounts | 🟢 Implemented | B014 · T004, T014 | — | [identity-access](./identity-access.md) |
+| 7 | MfaRecoveryCode | `accounts_mfarecoverycode` | accounts | 🟢 Implemented | B014 · T004 | — | [identity-access](./identity-access.md) |
+| 8 | AuditEvent | `audit_auditevent` | audit | 🟢 Implemented | B015, B025 · T014 | Retention (B025) | [audit](./audit.md) |
+| 9 | WorkingHours | `core_workinghours` | core | 🟡 Proposed | B033, B010 | Hours, Ramadan (B033) | [business-calendar](./business-calendar.md) |
+| 10 | Holiday | `core_holiday` | core | 🟡 Proposed | B033, B010 | Holiday list (B033) | [business-calendar](./business-calendar.md) |
+| 11 | Customer | `customers_customer` | customers | 🟡 Proposed | B027 | System of record (B027) | [customers](./customers.md) |
+| 12 | CustomerPhone | `customers_customerphone` | customers | 🟡 Proposed | B027 | Shared numbers (B027) | [customers](./customers.md) |
+| 13 | ExternalReference | `customers_externalreference` | customers | 🔴 Blocked | B027 | Which external systems exist | [customers](./customers.md) |
+| 14 | Disposition | `calls_disposition` | calls | 🟡 Proposed | B031 | Outcome list | [telephony-calls](./telephony-calls.md) |
+| 15 | Queue | `telephony_queue` | telephony | 🟡 Proposed | B020 · T011 | Routing/IVR (B020) | [telephony-calls](./telephony-calls.md) |
+| 16 | QueueMembership | `telephony_queuemembership` | telephony | 🟡 Proposed | B020 | Routing (B020) | [telephony-calls](./telephony-calls.md) |
+| 17 | PhoneNumber (DID) | `telephony_phonenumber` | telephony | 🔴 Blocked | B018, B019 · T011 | Orange product, numbers | [telephony-calls](./telephony-calls.md) |
+| 18 | Call | `calls_call` | calls | 🟡 Proposed (provider fields 🔴) | B001, B005, B018, B021 · T011 | Provider identifiers (B018) | [telephony-calls](./telephony-calls.md) |
+| 19 | CallEvent | `calls_callevent` | calls | 🟡 Proposed | B018 · T011, T020 | Event vocabulary (B018) | [telephony-calls](./telephony-calls.md) |
+| 20 | CallLeg | `calls_callleg` | calls | 🔴 Blocked | B018 · T011 | PBX/media model | [telephony-calls](./telephony-calls.md) |
+| 21 | CallbackTask | `calls_callbacktask` | calls | 🟡 Proposed | B023, B033 | Assignment, SLA (B023) | [telephony-calls](./telephony-calls.md) |
+| 22 | AgentPresence | `presence_agentpresence` | presence | 🟡 Proposed | B022 · T009 | Presence states (B022) | [presence](./presence.md) |
+| 23 | PresenceEvent | `presence_presenceevent` | presence | 🟡 Proposed | B022 | Same | [presence](./presence.md) |
+| 24 | Recording | `recordings_recording` | recordings | 🔴 Blocked | B024, B025, B016 · T012 | Consent, storage, retention | [recordings-ai](./recordings-ai.md) |
+| 25 | Transcript | `ai_insights_transcript` | ai_insights | 🔴 Blocked | B026, B016 · T013 | AI provider, location | [recordings-ai](./recordings-ai.md) |
+| 26 | TranscriptSegment | `ai_insights_transcriptsegment` | ai_insights | 🔴 Blocked | B026 · T013 | Same | [recordings-ai](./recordings-ai.md) |
+| 27 | CallAnalysis | `ai_insights_callanalysis` | ai_insights | 🔴 Blocked | B026 · T013 | Same | [recordings-ai](./recordings-ai.md) |
+| 28 | Conversation | `messaging_conversation` | messaging | 🔴 Blocked | B028, B017 | Scope, provider, budget | [messaging](./messaging.md) |
+| 29 | Message | `messaging_message` | messaging | 🔴 Blocked | B028 | Same | [messaging](./messaging.md) |
+| 30 | FollowUpTask | `followups_followuptask` | followups | 🟡 Proposed | B029 | Engine (B029) | [followups-notifications-reporting](./followups-notifications-reporting.md) |
+| 31 | Notification | `notifications_notification` | notifications | 🟡 Proposed | B032 · T009 | Channels (B032) | [followups-notifications-reporting](./followups-notifications-reporting.md) |
+| 32 | ExportJob | `reporting_exportjob` | reporting | 🟡 Proposed | B031 · T010 | KPIs/exports (B031) | [followups-notifications-reporting](./followups-notifications-reporting.md) |
+| — | Django framework | `auth_permission`, `auth_group_permissions`, `django_content_type`, `django_session`, `django_migrations`, `accounts_user_groups`, `accounts_user_user_permissions` | Django | 🟢 Implemented | T004, T006 | — | [foundation](./foundation.md) |
+
+## 3. Master ERD (implemented Phase 1–2 tables and the proposed future database)
+Relationship labels carry the status: `[IMPL]` implemented · `[REQ]` approved requirement · `[PROP]` proposed · `[BLOCKED]` blocked. Attributes are limited to keys and identity columns. Full columns are in the domain documents. Boxes are grouped by owning module in the comments.
+
+```mermaid
+erDiagram
+  %% accounts (identity)
+  USER ||--o{ USER_GROUP : "member [IMPL]"
+  ROLE_GROUP ||--o{ USER_GROUP : "role [IMPL T005]"
+  USER ||--o{ INVITATION : "invitee [IMPL B011]"
+  USER |o--o{ INVITATION : "created_by / revoked_by [IMPL]"
+  USER ||--o{ PASSWORD_RESET : "for / created_by [IMPL B012]"
+  USER ||--o{ USER_SESSION : "sessions [IMPL B013]"
+  USER ||--o{ MFA_DEVICE : "TOTP [IMPL B014]"
+  USER ||--o{ MFA_RECOVERY_CODE : "recovery [IMPL B014]"
+  %% audit
+  USER |o--o{ AUDIT_EVENT : "actor [IMPL B015]"
+  %% customers
+  CUSTOMER ||--o{ CUSTOMER_PHONE : "has [PROP B027]"
+  CUSTOMER ||--o{ EXTERNAL_REFERENCE : "linked [BLOCKED B027]"
+  %% telephony / calls
+  QUEUE ||--o{ QUEUE_MEMBERSHIP : "has [PROP B020]"
+  USER ||--o{ QUEUE_MEMBERSHIP : "serves [PROP B020]"
+  PHONE_NUMBER }o--o| QUEUE : "routes to [BLOCKED B018]"
+  CUSTOMER |o--o{ CALL : "party [PROP]"
+  USER |o--o{ CALL : "handled by [PROP]"
+  QUEUE |o--o{ CALL : "via [PROP]"
+  DISPOSITION |o--o{ CALL : "outcome [PROP B031]"
+  CALL ||--o{ CALL_EVENT : "lifecycle [PROP]"
+  CALL ||--o{ CALL_LEG : "legs [BLOCKED B018]"
+  CALL ||--o| CALLBACK_TASK : "missed -> [PROP B023]"
+  CALL |o--o{ CALLBACK_TASK : "resolving call [PROP B023]"
+  CUSTOMER |o--o{ CALLBACK_TASK : "for [PROP B023]"
+  USER |o--o{ CALLBACK_TASK : "assignee [PROP B023]"
+  PHONE_NUMBER |o--o{ CALL : "dialled/presented [BLOCKED B018]"
+  USER |o--o{ CALL_EVENT : "actor [PROP]"
+  USER |o--o{ CALL_LEG : "agent on leg [BLOCKED B018]"
+  USER |o--o{ CUSTOMER : "created_by [PROP B027]"
+  %% presence
+  USER ||--o| AGENT_PRESENCE : "current [PROP B022]"
+  USER ||--o{ PRESENCE_EVENT : "history [PROP B022]"
+  CALL |o--o{ AGENT_PRESENCE : "current call [PROP B022]"
+  CALL |o--o{ PRESENCE_EVENT : "caused by [PROP B022]"
+  %% recordings / ai_insights
+  CALL ||--o| RECORDING : "recorded [BLOCKED T012]"
+  RECORDING ||--o{ TRANSCRIPT : "transcribed [BLOCKED B026]"
+  TRANSCRIPT ||--|{ TRANSCRIPT_SEGMENT : "turns [BLOCKED B026]"
+  TRANSCRIPT ||--o| CALL_ANALYSIS : "analysed [BLOCKED B026]"
+  %% messaging
+  CUSTOMER ||--o{ CONVERSATION : "WhatsApp [BLOCKED B028]"
+  CONVERSATION ||--o{ MESSAGE : "contains [BLOCKED B028]"
+  %% followups / notifications / reporting
+  CUSTOMER ||--o{ FOLLOW_UP_TASK : "follow-up [PROP B029]"
+  USER ||--o{ FOLLOW_UP_TASK : "owner [PROP B029]"
+  CALL |o--o{ FOLLOW_UP_TASK : "origin [PROP B029]"
+  USER ||--o{ NOTIFICATION : "recipient [PROP B032]"
+  USER ||--o{ EXPORT_JOB : "requested [PROP B031]"
+  %% business calendar (core)
+  USER |o--o{ WORKING_HOURS : "updated_by [PROP B033]"
+  USER |o--o{ HOLIDAY : "updated_by [PROP B033]"
+
+  USER {
+    uuid id PK "accounts [IMPL]"
+    string email UK
+  }
+  ROLE_GROUP {
+    int id PK "auth_group"
+    string name UK
+  }
+  USER_GROUP {
+    bigint id PK
+    uuid user_id FK
+    int group_id FK
+  }
+  INVITATION {
+    uuid id PK
+    uuid user_id FK
+    uuid created_by_id FK
+    uuid revoked_by_id FK
+    string token_hash UK
+  }
+  PASSWORD_RESET {
+    uuid id PK
+    uuid user_id FK
+    string token_hash UK
+  }
+  USER_SESSION {
+    uuid id PK
+    uuid user_id FK
+    string session_key UK
+  }
+  MFA_DEVICE {
+    uuid id PK
+    uuid user_id FK
+    text secret_encrypted
+  }
+  MFA_RECOVERY_CODE {
+    uuid id PK
+    uuid user_id FK
+    string code_hash
+  }
+  AUDIT_EVENT {
+    uuid id PK
+    uuid actor_id FK
+    string action
+  }
+  WORKING_HOURS {
+    uuid id PK
+    smallint weekday
+  }
+  HOLIDAY {
+    uuid id PK
+    date holiday_date UK
+  }
+  CUSTOMER {
+    uuid id PK
+    string display_name
+  }
+  CUSTOMER_PHONE {
+    uuid id PK
+    uuid customer_id FK
+    string e164
+  }
+  EXTERNAL_REFERENCE {
+    uuid id PK
+    uuid customer_id FK
+    string external_id
+  }
+  QUEUE {
+    uuid id PK
+    string code UK
+  }
+  QUEUE_MEMBERSHIP {
+    uuid id PK
+    uuid queue_id FK
+    uuid user_id FK
+  }
+  PHONE_NUMBER {
+    uuid id PK
+    string e164 UK
+    uuid queue_id FK
+  }
+  DISPOSITION {
+    uuid id PK
+    string code UK
+  }
+  CALL {
+    uuid id PK
+    uuid customer_id FK
+    uuid agent_id FK
+    uuid queue_id FK
+    uuid phone_number_id FK
+    uuid disposition_id FK
+    string provider_call_id
+  }
+  CALL_EVENT {
+    uuid id PK
+    uuid call_id FK
+    string provider_event_id
+  }
+  CALL_LEG {
+    uuid id PK
+    uuid call_id FK
+    uuid agent_id FK
+  }
+  CALLBACK_TASK {
+    uuid id PK
+    uuid missed_call_id FK
+    uuid assignee_id FK
+  }
+  AGENT_PRESENCE {
+    uuid id PK
+    uuid user_id FK "UNIQUE"
+  }
+  PRESENCE_EVENT {
+    uuid id PK
+    uuid user_id FK
+  }
+  RECORDING {
+    uuid id PK
+    uuid call_id FK "UNIQUE"
+    string storage_key UK
+  }
+  TRANSCRIPT {
+    uuid id PK
+    uuid recording_id FK
+    string model_version
+  }
+  TRANSCRIPT_SEGMENT {
+    uuid id PK
+    uuid transcript_id FK
+    int sequence
+  }
+  CALL_ANALYSIS {
+    uuid id PK
+    uuid transcript_id FK "UNIQUE"
+  }
+  CONVERSATION {
+    uuid id PK
+    uuid customer_id FK
+  }
+  MESSAGE {
+    uuid id PK
+    uuid conversation_id FK
+    string provider_message_id
+  }
+  FOLLOW_UP_TASK {
+    uuid id PK
+    uuid customer_id FK
+    uuid owner_id FK
+    uuid call_id FK
+  }
+  NOTIFICATION {
+    uuid id PK
+    uuid recipient_id FK
+  }
+  EXPORT_JOB {
+    uuid id PK
+    uuid requested_by_id FK
+  }
+```
+
+**Ownership boundaries:**
+
+| Module | Owns |
+|---|---|
+| accounts | User, Role, Invitation, PasswordReset, UserSession, MfaDevice, MfaRecoveryCode |
+| audit | AuditEvent |
+| core | WorkingHours, Holiday |
+| customers | Customer, CustomerPhone, ExternalReference |
+| telephony | Queue, QueueMembership, PhoneNumber |
+| calls | Disposition, Call, CallEvent, CallLeg, CallbackTask |
+| presence | AgentPresence, PresenceEvent |
+| recordings | Recording |
+| ai_insights | Transcript, TranscriptSegment, CallAnalysis |
+| messaging | Conversation, Message |
+| followups | FollowUpTask |
+| notifications | Notification |
+| reporting | ExportJob |
+
+FKs always point from the dependent module to the more fundamental one ([database.md §4](../database.md#4-database-ownership-and-access-boundaries)).
+
+The **foundation ERD** (implemented) is in [foundation.md §2](./foundation.md#2-foundation-erd-implemented). The **Phase 2 ERD** (implemented 2026-12-12) is in [identity-access.md §1](./identity-access.md#1-phase-2-erd-as-implemented).
+
+## 4. Traceability matrix (BRD → TDR → entity → document → code)
+| BRD | TDR | Entities | Schema document | Django model / migration |
+|---|---|---|---|---|
+| B002 Roles, B030 Supervisor | T005 | Role (Group) | identity-access | `auth_group` 🟢; `accounts/0003_seed_roles` 🟢 |
+| B009 Language, B011 Provisioning | T004, T006 | User | foundation | `apps/accounts/models.py` · `accounts/0001_initial` 🟢 |
+| B011 Provisioning, B012 Delivery | T004, T019 | Invitation, PasswordReset | identity-access | `apps/accounts/models.py` · `accounts/0002_phase2_identity` 🟢 |
+| B013 Sessions | T004, T014 | UserSession, `django_session` | identity-access, foundation | `accounts/0002_phase2_identity` 🟢; `apps/accounts/middleware.py` |
+| B014 Remote access / MFA | T004, T014 | MfaDevice, MfaRecoveryCode | identity-access | `accounts/0002_phase2_identity` 🟢 |
+| B015 Audit, B025 Retention | T014, T020 | AuditEvent | audit | `apps/audit/models.py` · `audit/0001_initial` 🟢 |
+| B033 Working hours, B010 Time | — | WorkingHours, Holiday | business-calendar | — 🟡 |
+| B027 Customer data | — | Customer, CustomerPhone, ExternalReference | customers | — 🟡/🔴 |
+| B018 Orange, B019 Numbers, B020 Routing, B021 Outbound | T011, T009 | Queue, QueueMembership, PhoneNumber, Call, CallEvent, CallLeg | telephony-calls | — 🟡/🔴 |
+| B022 Presence | T009 | AgentPresence, PresenceEvent | presence | — 🟡 |
+| B023 Callbacks | T010 | CallbackTask | telephony-calls | — 🟡 |
+| B031 Reporting | T008, T010 | Disposition, ExportJob | telephony-calls, followups-notifications-reporting | — 🟡 |
+| B024 Recording, B025 Retention, B016 Hosting | T012 | Recording | recordings-ai | — 🔴 |
+| B026 AI | T013 | Transcript, TranscriptSegment, CallAnalysis | recordings-ai | — 🔴 |
+| B028 WhatsApp | — | Conversation, Message | messaging | — 🔴 |
+| B029 Follow-ups | T010 | FollowUpTask | followups-notifications-reporting | — 🟡 |
+| B032 Notifications | T009 | Notification | followups-notifications-reporting | — 🟡 |
+| B034 Cloud-first | T006, T015, T016 | (all; Neon hosting of the schema) | ../database.md | `config/settings/*`, `config/env.py` 🟢 |
+
+Reverse direction: each BRD/TDR lists its entities under "Impacted components", and each Django model docstring names its governing BRD/TDR (e.g. `apps/accounts/models.py`).

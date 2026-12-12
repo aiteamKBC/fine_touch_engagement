@@ -1,0 +1,48 @@
+# SUPERSEDED 2026-12-12 (T016 rev., cloud-first). Local-first Stage B services, kept only so the
+# existing project volumes stay accessible. Not part of the development workflow; Django no longer
+# reads POSTGRES_*/REDIS_*. Do not start for new work. Retirement (and volume deletion) needs owner approval.
+# Isolated compose project: its own network and volumes; ports bound to 127.0.0.1 only.
+name: finetouch-ec
+
+services:
+  postgres:
+    image: postgres:18.7
+    restart: "no"  # never auto-start with Docker Desktop; start explicitly
+    environment:
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set in .env}
+      POSTGRES_DB: postgres
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:?set in .env}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?set in .env}
+      POSTGRES_APP_DB: ${POSTGRES_DB:?set in .env}
+      TZ: UTC
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-54318}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8.12.2-alpine
+    restart: "no"  # never auto-start with Docker Desktop; start explicitly
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set in .env}", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-63790}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set in .env}
+
+volumes:
+  pgdata:
+  redisdata:
