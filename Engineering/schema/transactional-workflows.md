@@ -94,17 +94,42 @@ One transaction:
 
 on_commit: delete the Django session rows and close WebSockets through a channel-layer group message. Same last-Super-Admin guard as 3.3. Reactivation is the reverse, without restoring sessions.
 
-### 3.5 Agent availability (presence) · Phase 3 · B022
-One transaction per transition:
-1. Lock `presence_agentpresence`.
-2. Validate the transition.
-3. Update the state and increment `version`.
+### 3.5 Agent availability (presence) · 🟢 Implemented (Phase 3A, T021) · B022 Open for wrap-up/Away
+One transaction per transition (`presence.services`):
+1. `SELECT … FOR UPDATE` the `presence_agentpresence` row (created on first use).
+2. Validate with `presence.lifecycle`. During a call, a change is refused (`presence_on_call`). Choosing the same state is a no-op.
+3. Update `state`, `state_since` and `version`.
 4. Insert a `presence_presenceevent`.
 
-on_commit: broadcast to the supervisor/board group, and schedule the wrap-up expiry task with `(agent_id, version)`. The expiry task does nothing if the version moved on. Routing claims an available agent with `SKIP LOCKED` (see [presence.md](./presence.md)).
+The heartbeat (each workspace refresh) is a single conditional UPDATE of `last_heartbeat_at`, at most every 20 s, without a lock. **Lost connectivity**: no refresh for 150 s. The agent's next refresh, or the throttled sweep (at most every 15 s, triggered by workspace and overview refreshes), re-checks under the lock, ends any open call (3.6, reason `agent_disconnected`) and sets Offline (reason `connection_lost`), one agent per transaction. **Sign-out, session revocation, expiry and role change**: `accounts.signals.sessions_ended` → `calls.services.on_sessions_ended`, inside the sign-out transaction in a savepoint (a failure is logged and never blocks the sign-out; the sweep repairs it). It ends the call (`agent_signed_out`) and sets Offline (`sign_out`).
 
-### 3.6 Call state changes · Phase 3 · B018 Blocked
-Per provider event or agent action, one transaction:
+No on_commit work in Phase 3A: there is no WebSocket layer (T009, Redis not provisioned); screens poll. *Still proposed:* on_commit broadcast, a wrap-up expiry task keyed by `(agent_id, version)`, and routing that claims an available agent with `SKIP LOCKED` (B020/B022).
+
+### 3.6 Call state changes · 🟢 Implemented for agent actions and simulated provider events (Phase 3A, T021) · real provider B018 Blocked
+**Implemented (`calls.services`).** One transaction per use case:
+- *Place call:*
+  1. Lock presence.
+  2. If `(agent, request_key)` already exists, return that call (idempotent retry).
+  3. Check the agent is Available or Busy.
+  4. Insert a `ringing` outbound call in a savepoint. An IntegrityError on `calls_call_one_open_per_agent` returns `call_in_progress`.
+  5. Insert `initiated`; set presence On a call.
+  6. on_commit: `provider.originate` (no-op when simulated).
+- *Agent action* (answer, decline, hold, resume, mute, unmute, hang up):
+  1. Ownership check: not your call → 404.
+  2. Lock presence, then the call.
+  3. Plan with `calls.lifecycle`. A repeat is a no-op; an invalid action returns `invalid_call_state` or `call_ended`.
+  4. Insert the CallEvent and update the call.
+  5. When the call ends, return presence to its previous state in the same transaction.
+  6. on_commit: the provider command.
+- *Simulated incoming call* (Super Admin):
+  1. Lock the chosen agent's presence.
+  2. Map the request key to a deterministic `provider_call_id`. A repeat returns the same call.
+  3. Require the agent to be connected and Available (`agent_unavailable` otherwise).
+  4. Insert a `ringing` inbound call and a `ringing` event; set presence On a call.
+  5. Record the audit event (no phone number).
+- *Provider event* (simulated customer actions) → `apply_provider_event`, as in 3.7.
+
+*Proposed for the real provider*, per provider event or agent action, one transaction:
 1. Upsert the Call by `(provider, provider_call_id)`. This is `get_or_create`; the UNIQUE constraint makes concurrent creation safe.
 2. `SELECT … FOR UPDATE` the Call.
 3. Insert the CallEvent (3.7).
@@ -123,6 +148,14 @@ Webhook handler:
 3. Run the 3.6 transaction with `INSERT … ON CONFLICT (provider, provider_event_id) DO NOTHING`. If 0 rows were inserted, **return 200 and stop**, leaving the Call untouched.
 
 Retries from the provider are therefore harmless. If the provider supplies no event ID (B018 unknown), the fallback key is `sha256(provider_call_id + event_type + occurred_at)`.
+
+**Implemented (Phase 3A).** `calls.services.apply_provider_event(event)`:
+1. Look up the call by `(provider, provider_call_id)`.
+2. Lock presence, then the call.
+3. Insert the CallEvent in a savepoint. If UNIQUE `(provider, provider_event_id)` rejects it, return the call unchanged (duplicate).
+4. Plan with `plan_provider_event`. A late or out-of-order event is kept with `applied = false` and changes nothing.
+
+Simulated events use deterministic IDs, so a repeated simulation request is also absorbed. The webhook endpoint and signature verification are not built (B018).
 
 ### 3.8 Recording metadata · B024 and T012 (storage) Open
 1. **T1:** on call end, insert `recordings_recording` (`pending_upload`). UNIQUE `call_id`, so a duplicate is a no-op.

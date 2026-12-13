@@ -31,6 +31,7 @@
   "common": {
     "loading": "Loading…",
     "working": "Please wait…",
+    "slow": "This is taking longer than usual. Your request is still being processed; please wait.",
     "continue": "Continue",
     "all": "All",
     "previous": "Previous",
@@ -39,6 +40,7 @@
   "errors": {
     "generic": "The request could not be completed. Please try again.",
     "network": "Cannot reach the server. Check your connection and try again.",
+    "unexpected_response": "The server returned information that could not be displayed. Refresh the page; if the problem continues, contact your system administrator.",
     "throttled": "Too many attempts. Please wait a minute and try again.",
     "authentication_failed": "The email or password is incorrect, or the account is unavailable.",
     "invalid_link": "This link is invalid, has expired or has already been used. Ask your Super Admin for a new one.",
@@ -65,7 +67,15 @@
     "roles_missing": "Roles are not configured. Contact the system administrator.",
     "invalid_role": "Unknown role.",
     "server_error": "An unexpected error occurred.",
-    "privileged_recovery_forbidden": "Password and two-factor recovery for Super Admin accounts is not available in the application. It is handled through the audited emergency recovery procedure."
+    "privileged_recovery_forbidden": "Password and two-factor recovery for Super Admin accounts is not available in the application. It is handled through the audited emergency recovery procedure.",
+    "invalid_phone_number": "Enter a valid phone number in international format, for example +201001234567.",
+    "call_in_progress": "You already have a call in progress.",
+    "presence_on_call": "Your availability cannot be changed during a call.",
+    "presence_not_ready": "Set your availability to Available or Busy before placing a call.",
+    "agent_unavailable": "The selected agent is not available to receive calls.",
+    "invalid_call_state": "This action is not possible in the call's current state.",
+    "call_ended": "The call has already ended.",
+    "invalid_presence_state": "This availability state is not valid."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -163,7 +173,9 @@
     "account": "My account",
     "skipToContent": "Skip to main content",
     "section": "Workspace",
-    "breadcrumb": "Breadcrumb"
+    "breadcrumb": "Breadcrumb",
+    "operations": "Overview",
+    "callHistory": "Call history"
   },
   "account": {
     "details": "Account information",
@@ -236,7 +248,8 @@
     "groups": {
       "all": "All",
       "auth": "Sign-in and sessions",
-      "accounts": "Account management"
+      "accounts": "Account management",
+      "calls": "Calls"
     },
     "outcomes": {
       "success": "Success",
@@ -280,11 +293,197 @@
         "sessions_revoked": "Sessions signed out",
         "user_unlocked": "Account unlocked",
         "super_admin_recovered": "Super Admin recovered (emergency procedure)"
+      },
+      "calls": {
+        "simulated_incoming_call": "Simulated incoming call"
       }
     },
     "subtitle": "A read-only record of sign-in and account events."
   },
   "brand": {
     "logoAlt": "Kent Fine Touch"
+  },
+  "presence": {
+    "states": {
+      "offline": "Offline",
+      "available": "Available",
+      "busy": "Busy",
+      "break": "On break",
+      "on_call": "On a call"
+    }
+  },
+  "calls": {
+    "simulated": "Simulated",
+    "simulationNotice": "Simulation mode: calls in this workspace are simulated for training and testing. No real phone calls are placed or received.",
+    "direction": {
+      "inbound": "Incoming",
+      "outbound": "Outgoing"
+    },
+    "status": {
+      "ringing": "Ringing",
+      "in_progress": "Connected",
+      "completed": "Completed",
+      "missed": "Missed",
+      "declined": "Declined",
+      "no_answer": "No answer",
+      "cancelled": "Cancelled",
+      "failed": "Interrupted"
+    },
+    "endReason": {
+      "agent_hangup": "Ended by the agent",
+      "remote_hangup": "Ended by the customer",
+      "declined": "Declined by the agent",
+      "no_answer": "The customer did not answer",
+      "caller_abandoned": "The caller hung up before an answer",
+      "cancelled": "Cancelled before an answer",
+      "agent_signed_out": "The agent signed out",
+      "agent_disconnected": "The agent's connection was lost"
+    },
+    "events": {
+      "initiated": "Call started",
+      "ringing": "Ringing",
+      "answered": "Answered",
+      "declined": "Declined",
+      "held": "Placed on hold",
+      "resumed": "Resumed",
+      "muted": "Muted",
+      "unmuted": "Unmuted",
+      "hangup": "Call ended",
+      "no_answer": "No answer",
+      "abandoned": "Caller hung up",
+      "disconnected": "Agent connection lost",
+      "signed_out": "Agent signed out"
+    },
+    "source": {
+      "provider": "Phone line",
+      "agent": "Agent",
+      "system": "System"
+    },
+    "notApplied": "No change",
+    "talkTime": "Talk time",
+    "totalTime": "Total time",
+    "durationsNote": "Talk time runs from the answer to the end of the call. Total time runs from the start of the call to its end."
+  },
+  "workspace": {
+    "subtitle": "Manage your availability and handle your calls.",
+    "availability": "Availability",
+    "availabilityHelp": "Incoming calls are offered to you only while you are Available.",
+    "availabilityLocked": "Your availability returns to its previous state automatically when the call ends.",
+    "since": "Since {{time}}",
+    "dialer": "New call",
+    "number": "Phone number",
+    "numberHint": "International format, for example +201001234567",
+    "call": "Call",
+    "placing": "Placing call…",
+    "clear": "Clear",
+    "backspace": "Delete last digit",
+    "notReady": "Set your availability to Available or Busy to place a call.",
+    "inCall": "Finish the current call before placing another one.",
+    "incoming": "Incoming call",
+    "current": "Current call",
+    "noCall": "No call in progress",
+    "noCallHelp": "Incoming calls appear here while you are Available.",
+    "calling": "Calling…",
+    "connected": "Connected",
+    "onHold": "On hold",
+    "muted": "Muted",
+    "actions": {
+      "hold": "Hold",
+      "resume": "Resume",
+      "mute": "Mute",
+      "unmute": "Unmute",
+      "hangup": "End call",
+      "answer": "Answer",
+      "decline": "Decline"
+    },
+    "simulateTitle": "Simulate the customer",
+    "simulate": {
+      "answered": "Customer answers",
+      "no_answer": "Customer does not answer",
+      "hangup": "Customer hangs up",
+      "abandoned": "Caller hangs up"
+    },
+    "callEnded": "The call has ended: {{status}}.",
+    "recent": "Recent calls",
+    "noRecent": "You have no calls yet.",
+    "viewAll": "View all",
+    "connectionProblem": "The connection to the server was interrupted. Your availability shows as Offline if it is not restored within a few minutes."
+  },
+  "operations": {
+    "subtitle": "Live view of agent availability and today's calls.",
+    "updated": "Updated {{time}}",
+    "agentsTitle": "Agents",
+    "agentCounts": {
+      "total": "Active agents",
+      "available": "Available",
+      "busy": "Busy",
+      "on_call": "On a call",
+      "on_break": "On break",
+      "offline": "Offline"
+    },
+    "callsTitle": "Today's calls",
+    "callsToday": "Since {{time}} (Cairo time)",
+    "callCounts": {
+      "incoming": "Incoming",
+      "outgoing": "Outgoing",
+      "active": "In progress",
+      "completed": "Completed",
+      "missed": "Missed",
+      "average": "Average talk time"
+    },
+    "monitorTitle": "Agent monitoring",
+    "columns": {
+      "agent": "Agent",
+      "availability": "Availability",
+      "since": "Since",
+      "currentCall": "Current call",
+      "callsToday": "Calls today",
+      "lastCall": "Last call"
+    },
+    "connectionLost": "Connection lost",
+    "noAgents": "There are no active agents yet. Agents appear here once their accounts are activated.",
+    "liveTitle": "Calls in progress",
+    "noLive": "No calls are in progress.",
+    "recentTitle": "Recent activity",
+    "noRecent": "No calls yet. Activity appears here as agents place and receive calls.",
+    "simTitle": "Simulate an incoming call",
+    "simHelp": "Presents a simulated incoming call to an agent who is Available. No real call is placed.",
+    "simAgent": "Agent",
+    "simChoose": "Select an agent",
+    "simNumber": "Caller number",
+    "simSubmit": "Start simulated call",
+    "simNoAgents": "No agent is Available right now.",
+    "simStarted": "The simulated call is ringing for {{name}}.",
+    "callerHangsUp": "Caller hangs up",
+    "customerHangsUp": "Customer hangs up"
+  },
+  "history": {
+    "subtitleAll": "All calls handled in the Engagement Center.",
+    "subtitleOwn": "Calls you placed or received.",
+    "direction": "Direction",
+    "status": "Result",
+    "missedGroup": "Missed and declined",
+    "search": "Search by number",
+    "from": "From",
+    "to": "To",
+    "reset": "Clear filters",
+    "columns": {
+      "time": "Time (Cairo)",
+      "direction": "Direction",
+      "number": "Number",
+      "agent": "Agent",
+      "status": "Result"
+    },
+    "empty": "No calls match these filters.",
+    "none": "No calls yet.",
+    "details": "Call details",
+    "timeline": "Call timeline",
+    "initiatedBy": "Started by",
+    "startedAt": "Started",
+    "answeredAt": "Answered",
+    "endedAt": "Ended",
+    "endReason": "Outcome",
+    "back": "Back to call history",
+    "open": "View details"
   }
 }

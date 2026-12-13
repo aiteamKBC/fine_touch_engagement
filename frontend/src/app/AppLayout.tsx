@@ -4,6 +4,8 @@ import {
   ChevronRight,
   CircleUserRound,
   Headset,
+  History,
+  LayoutDashboard,
   LogOut,
   type LucideIcon,
   ScrollText,
@@ -32,8 +34,11 @@ export function AppLayout() {
   );
 }
 
-/** Existing destinations and their labels, used for the breadcrumb (no new routes). */
+/** Destinations and their labels for the breadcrumb (longer prefixes first). */
 const SECTIONS: [prefix: string, labelKey: string][] = [
+  ["/operations/calls", "nav.callHistory"],
+  ["/operations", "nav.operations"],
+  ["/agent/calls", "nav.callHistory"],
   ["/admin/users", "nav.users"],
   ["/admin/audit", "nav.audit"],
   ["/agent", "nav.agent"],
@@ -44,15 +49,19 @@ const SECTIONS: [prefix: string, labelKey: string][] = [
 function NavItem({
   to,
   icon: Icon,
+  end,
   children,
 }: {
   to: string;
   icon: LucideIcon;
+  /** Active only on this exact path, not on its sub-pages. */
+  end?: boolean;
   children: ReactNode;
 }) {
   return (
     <NavLink
       to={to}
+      end={end}
       className={({ isActive }) =>
         `flex shrink-0 items-center gap-3 rounded-control px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-gold ${
           isActive
@@ -134,6 +143,16 @@ function Shell() {
           aria-label={t("nav.label")}
           className="flex gap-1 overflow-x-auto border-t border-sidebar-line px-3 py-2 lg:flex-1 lg:flex-col lg:overflow-visible lg:border-t-0 lg:px-3 lg:py-0"
         >
+          {can("calls.view_operations") && (
+            <>
+              <NavItem to="/operations" icon={LayoutDashboard} end>
+                {t("nav.operations")}
+              </NavItem>
+              <NavItem to="/operations/calls" icon={History}>
+                {t("nav.callHistory")}
+              </NavItem>
+            </>
+          )}
           {can("accounts.manage_users") && (
             <NavItem to="/admin/users" icon={Users}>
               {t("nav.users")}
@@ -145,8 +164,13 @@ function Shell() {
             </NavItem>
           )}
           {can("accounts.access_agent_workspace") && (
-            <NavItem to="/agent" icon={Headset}>
+            <NavItem to="/agent" icon={Headset} end>
               {t("nav.agent")}
+            </NavItem>
+          )}
+          {can("calls.handle_calls") && (
+            <NavItem to="/agent/calls" icon={History}>
+              {t("nav.callHistory")}
             </NavItem>
           )}
           <NavItem to="/account" icon={CircleUserRound}>

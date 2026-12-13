@@ -74,9 +74,9 @@ flowchart TB
       ACC["accounts 🟢 users, roles, invitations, recovery, sessions, MFA"]
       AUD["audit 🟢"]
       CUS["customers 🟡"]
-      TELM["telephony 🔴 port + adapters"]
-      CAL["calls 🟡"]
-      PRE["presence 🟡"]
+      TELM["telephony 🟢 port + simulated adapter · 🔴 real adapter"]
+      CAL["calls 🟢 calls, events, operations API"]
+      PRE["presence 🟢 availability"]
       REC["recordings 🔴"]
       AII["ai_insights 🔴"]
       OTH["messaging · followups · notifications · reporting 🟡/🔴"]
@@ -88,7 +88,7 @@ flowchart TB
   TASKS --> MOD
 ```
 - Modules call each other only through `services` / `selectors`. FK direction follows dependency direction ([database.md §4](./database.md#4-database-ownership-and-access-boundaries)).
-- Provider code lives only in `integrations/` adapters behind ports (T011, T013). None exist yet.
+- Provider code lives only in adapters behind ports (T011, T013). The only adapter so far is the **simulated** telephony provider in `apps/telephony/` (T021). No real provider adapter exists.
 
 | Module | Responsibility | State |
 |---|---|---|
@@ -96,9 +96,9 @@ flowchart TB
 | accounts | Identity and access: users, roles (Groups), invitations, password recovery, single active session, lockout, TOTP MFA, user management API, break-glass commands | 🟢 Implemented (Phase 2) |
 | audit | Append-only audit events, audit log API | 🟢 Implemented (Phase 2) |
 | customers | Customer profiles, phones, external references | 🟡 (B027) · 🔴 external refs |
-| telephony | Call-control port, provider adapters, queues, numbers | 🔴 (B018) |
-| calls | Calls, events, dispositions, callbacks | 🟡 · provider fields 🔴 |
-| presence | Agent presence | 🟡 (B022) |
+| telephony | Call-control port (`ports.py`), provider registry, adapters; later queues and numbers | 🟢 port + simulated adapter (T021) · 🔴 real adapter, queues, numbers (B018–B020) |
+| calls | Calls and call events, lifecycle rules, agent and operations API, overview and history read models; later dispositions and callbacks | 🟢 Call, CallEvent (Phase 3A) · 🟡 dispositions, callbacks |
+| presence | Agent availability (Available, Busy, On a call, On break, Offline) and its history | 🟢 Phase 3A · 🟡 wrap-up/Away (B022) |
 | recordings · ai_insights | Recording metadata, transcripts, analysis | 🔴 (T012, B024, B026) |
 | messaging · followups · notifications · reporting | WhatsApp, follow-ups, notifications, exports | 🟡/🔴 (B028, B029, B032, B031) |
 
@@ -192,13 +192,14 @@ sequenceDiagram
 flowchart LR
   subgraph CORE["Application core (provider-neutral)"]
     SV["services"]
-    PT1["TelephonyPort 🟡"]
+    PT1["TelephonyPort 🟢 (T021)"]
     PT2["SpeechToTextPort / AnalysisPort 🟡"]
     PT3["ObjectStoragePort 🟡"]
     PT4["MessagingPort / EmailPort 🟡"]
     PT5["CustomerSystemPort 🟡"]
   end
   SV --> PT1 & PT2 & PT3 & PT4 & PT5
+  PT1 --> A0["SimulatedProvider 🟢 (no external traffic)"]
   PT1 --> A1["adapter 🔴 B018 (Orange / PBX)"]
   PT2 --> A2["adapter 🔴 B026"]
   PT3 --> A3["adapter 🔴 T012"]
@@ -262,7 +263,8 @@ No external AI API is called and no real call is placed until B018/B026 are appr
 ## 10. Real-time communication
 - 🟢 Channels on the same origin, behind `AllowedHostsOriginValidator` and `AuthMiddlewareStack`. Only `/ws/health/` exists.
 - 🟢 The channel layer uses the remote Redis (prefix `ftec`). It is **disabled** while `FTEC_REDIS_URL` is unset: system check `core.W001` fires and health reports `not_configured`.
-- 🟡 Future groups: per-agent, supervisor board, call updates (T009 Proposed).
+- 🟡 Future groups: per-agent, supervisor board, call updates (T009).
+- 🟢 **Phase 3A uses HTTP polling instead** (T021): the agent workspace polls `agent/workspace/` every 4 s, also in background tabs. That request is also the presence heartbeat. The operations overview polls every 10 s. No WebSocket is claimed for operations.
 
 ## 11. Security architecture (detail: [SECURITY.md](./SECURITY.md))
 - TLS on every hop:
@@ -297,13 +299,23 @@ backend/
                           management/commands/bootstrap_super_admin.py, recover_super_admin.py,
                           migrations 0001–0003
   apps/audit/             AuditEvent (append-only), services.record(), selectors, api/ (audit log)
+  apps/telephony/         Phase 3A: ports.py (TelephonyProvider, ProviderEvent), simulated.py
+                          (SimulatedProvider), registry.py (TELEPHONY_PROVIDER; no tables)
+  apps/calls/             Phase 3A: Call, CallEvent; lifecycle.py (pure transition rules),
+                          phone.py (E.164), services.py (use cases, T020), selectors.py
+                          (history, overview), permissions.py, api/; migrations 0001–0002
+  apps/presence/          Phase 3A: AgentPresence, PresenceEvent; lifecycle.py, services.py,
+                          selectors.py; migration 0001
+  apps/accounts/signals.py  sessions_ended (sign-out/expiry → calls ends the agent's activity)
   apps/core/              + errors.py (domain errors), api/exceptions.py (T008 envelope),
                           request_context.py (request id, client context)
 frontend/                 React SPA; vite.config.ts (proxy only with explicit FTEC_DEV_BACKEND_URL)
   src/app/                routes, RootLayout (public), AppLayout (signed-in shell), guards (UX only)
   src/features/auth|users API clients + Zod contracts (session, MFA, links, users, audit)
   src/pages/              auth/ (login, MFA verify/setup, activation, recovery), AccountPages
-                          (account, agent workspace), admin/ (users list/create/detail, audit log)
+                          (account), admin/ (users list/create/detail, audit log),
+                          agent/ (agent workspace), operations/ (overview), calls/ (call history)
+  src/features/calls/     Phase 3A API client + Zod contracts, shared call components
 ```
 
 ## 13. Internationalisation and time (T017, B009, B010)

@@ -3,7 +3,7 @@
 Part of the database documentation. Conventions and governance: [../database.md](../database.md). Last updated: 2026-12-12.
 
 **Status:** 🟢 Implemented · 🔵 Approved requirement (business need approved; table design still a proposal) · 🟡 Proposed · 🔴 Blocked.
-Only 🟢 tables exist (foundation + Phase 2, applied to the Fine Touch Neon database on 2026-12-12). **No other table may be created until its governing BRD/TDR and its schema design are approved** in a later batch.
+Only 🟢 tables exist (foundation, Phase 2 and Phase 3A, applied to the Fine Touch Neon database on 2026-12-12). **No other table may be created until its governing BRD/TDR and its schema design are approved** in a later batch.
 
 ## 1. Documents
 | Document | Domain | Entities | Phase |
@@ -13,8 +13,8 @@ Only 🟢 tables exist (foundation + Phase 2, applied to the Fine Touch Neon dat
 | [audit.md](./audit.md) | Audit trail | AuditEvent | 🟢 Phase 2 |
 | [business-calendar.md](./business-calendar.md) | Working hours and holidays | WorkingHours, Holiday | Phase 3 |
 | [customers.md](./customers.md) | Customers and CRM | Customer, CustomerPhone, ExternalReference | Phase 3+ |
-| [telephony-calls.md](./telephony-calls.md) | Queues, numbers, calls, callbacks | Queue, QueueMembership, PhoneNumber, Disposition, Call, CallEvent, CallLeg, CallbackTask | Phase 3 (pilot) |
-| [presence.md](./presence.md) | Agent presence | AgentPresence, PresenceEvent | Phase 3 |
+| [telephony-calls.md](./telephony-calls.md) | Queues, numbers, calls, callbacks | Queue, QueueMembership, PhoneNumber, Disposition, Call, CallEvent, CallLeg, CallbackTask | 🟢 Call, CallEvent (Phase 3A, simulated); rest Phase 3 pilot |
+| [presence.md](./presence.md) | Agent presence | AgentPresence, PresenceEvent | 🟢 Phase 3A |
 | [recordings-ai.md](./recordings-ai.md) | Recordings, transcription, AI analysis | Recording, Transcript, TranscriptSegment, CallAnalysis | Blocked |
 | [messaging.md](./messaging.md) | WhatsApp | Conversation, Message | Blocked |
 | [followups-notifications-reporting.md](./followups-notifications-reporting.md) | Follow-ups, notifications, exports | FollowUpTask, Notification, ExportJob | Later phases |
@@ -25,11 +25,11 @@ Only 🟢 tables exist (foundation + Phase 2, applied to the Fine Touch Neon dat
 
 | Status | Count | Entities |
 |---|---|---|
-| 🟢 Implemented | 8 | User, Role, Invitation, PasswordReset, UserSession, MfaDevice, MfaRecoveryCode, AuditEvent |
-| 🟡 Proposed | 15 | WorkingHours, Holiday, Customer, CustomerPhone, Disposition, Queue, QueueMembership, Call (provider fields 🔴), CallEvent, CallbackTask, AgentPresence, PresenceEvent, FollowUpTask, Notification, ExportJob |
+| 🟢 Implemented | 12 | User, Role, Invitation, PasswordReset, UserSession, MfaDevice, MfaRecoveryCode, AuditEvent, Call, CallEvent, AgentPresence, PresenceEvent |
+| 🟡 Proposed | 11 | WorkingHours, Holiday, Customer, CustomerPhone, Disposition, Queue, QueueMembership, CallbackTask, FollowUpTask, Notification, ExportJob |
 | 🔴 Blocked | 9 | ExternalReference, PhoneNumber, CallLeg, Recording, Transcript, TranscriptSegment, CallAnalysis, Conversation, Message |
 
-**Count history and correction (2026-12-12).** The Stage B catalogue had 23 rows; some held two entities, giving 28; UserSession (B013) made 29. The review report of 2026-12-12 summarised them wrongly: it labelled the proposed group "16" while listing 18, and counted Call's blocked provider fields as a separate blocked entity ("10" instead of 9). The documents themselves listed 29 correctly. Phase 2 then implemented the 5 approved identity entities and added 3 required by approved decisions — PasswordReset (B012 manual recovery links), MfaDevice and MfaRecoveryCode (B014 mandatory Super Admin MFA) — giving 32. A mixed-status entity is counted once, under its table's status.
+**Count history and correction (2026-12-12).** The Stage B catalogue had 23 rows; some held two entities, giving 28; UserSession (B013) made 29. The review report of 2026-12-12 summarised them wrongly: it labelled the proposed group "16" while listing 18, and counted Call's blocked provider fields as a separate blocked entity ("10" instead of 9). The documents themselves listed 29 correctly. Phase 2 then implemented the 5 approved identity entities and added 3 required by approved decisions — PasswordReset (B012 manual recovery links), MfaDevice and MfaRecoveryCode (B014 mandatory Super Admin MFA) — giving 32. A mixed-status entity is counted once, under its table's status. Phase 3A (2026-12-12, T021) implemented Call, CallEvent, AgentPresence and PresenceEvent: 12 implemented, 11 proposed, 9 blocked (total unchanged at 32).
 
 | # | Entity | Table | Module | Status | Governing BRD / TDR | Blocking or open decision | Document |
 |---|---|---|---|---|---|---|---|
@@ -50,12 +50,12 @@ Only 🟢 tables exist (foundation + Phase 2, applied to the Fine Touch Neon dat
 | 15 | Queue | `telephony_queue` | telephony | 🟡 Proposed | B020 · T011 | Routing/IVR (B020) | [telephony-calls](./telephony-calls.md) |
 | 16 | QueueMembership | `telephony_queuemembership` | telephony | 🟡 Proposed | B020 | Routing (B020) | [telephony-calls](./telephony-calls.md) |
 | 17 | PhoneNumber (DID) | `telephony_phonenumber` | telephony | 🔴 Blocked | B018, B019 · T011 | Orange product, numbers | [telephony-calls](./telephony-calls.md) |
-| 18 | Call | `calls_call` | calls | 🟡 Proposed (provider fields 🔴) | B001, B005, B018, B021 · T011 | Provider identifiers (B018) | [telephony-calls](./telephony-calls.md) |
-| 19 | CallEvent | `calls_callevent` | calls | 🟡 Proposed | B018 · T011, T020 | Event vocabulary (B018) | [telephony-calls](./telephony-calls.md) |
+| 18 | Call | `calls_call` | calls | 🟢 Implemented (simulated provider; real-provider fields 🔴) | B001, B005, B018, B021 · T011, T021 | Real provider identifiers (B018) | [telephony-calls](./telephony-calls.md) |
+| 19 | CallEvent | `calls_callevent` | calls | 🟢 Implemented | B018 · T011, T020, T021 | Real-provider vocabulary (B018) | [telephony-calls](./telephony-calls.md) |
 | 20 | CallLeg | `calls_callleg` | calls | 🔴 Blocked | B018 · T011 | PBX/media model | [telephony-calls](./telephony-calls.md) |
 | 21 | CallbackTask | `calls_callbacktask` | calls | 🟡 Proposed | B023, B033 | Assignment, SLA (B023) | [telephony-calls](./telephony-calls.md) |
-| 22 | AgentPresence | `presence_agentpresence` | presence | 🟡 Proposed | B022 · T009 | Presence states (B022) | [presence](./presence.md) |
-| 23 | PresenceEvent | `presence_presenceevent` | presence | 🟡 Proposed | B022 | Same | [presence](./presence.md) |
+| 22 | AgentPresence | `presence_agentpresence` | presence | 🟢 Implemented | B022 · T009, T021 | Wrap-up, Away (B022) | [presence](./presence.md) |
+| 23 | PresenceEvent | `presence_presenceevent` | presence | 🟢 Implemented | B022 · T021 | Retention (B025) | [presence](./presence.md) |
 | 24 | Recording | `recordings_recording` | recordings | 🔴 Blocked | B024, B025, B016 · T012 | Consent, storage, retention | [recordings-ai](./recordings-ai.md) |
 | 25 | Transcript | `ai_insights_transcript` | ai_insights | 🔴 Blocked | B026, B016 · T013 | AI provider, location | [recordings-ai](./recordings-ai.md) |
 | 26 | TranscriptSegment | `ai_insights_transcriptsegment` | ai_insights | 🔴 Blocked | B026 · T013 | Same | [recordings-ai](./recordings-ai.md) |
@@ -67,7 +67,7 @@ Only 🟢 tables exist (foundation + Phase 2, applied to the Fine Touch Neon dat
 | 32 | ExportJob | `reporting_exportjob` | reporting | 🟡 Proposed | B031 · T010 | KPIs/exports (B031) | [followups-notifications-reporting](./followups-notifications-reporting.md) |
 | — | Django framework | `auth_permission`, `auth_group_permissions`, `django_content_type`, `django_session`, `django_migrations`, `accounts_user_groups`, `accounts_user_user_permissions` | Django | 🟢 Implemented | T004, T006 | — | [foundation](./foundation.md) |
 
-## 3. Master ERD (implemented Phase 1–2 tables and the proposed future database)
+## 3. Master ERD (implemented Phase 1–2 and Phase 3A tables and the proposed future database)
 Relationship labels carry the status: `[IMPL]` implemented · `[REQ]` approved requirement · `[PROP]` proposed · `[BLOCKED]` blocked. Attributes are limited to keys and identity columns. Full columns are in the domain documents. Boxes are grouped by owning module in the comments.
 
 ```mermaid
@@ -91,24 +91,24 @@ erDiagram
   USER ||--o{ QUEUE_MEMBERSHIP : "serves [PROP B020]"
   PHONE_NUMBER }o--o| QUEUE : "routes to [BLOCKED B018]"
   CUSTOMER |o--o{ CALL : "party [PROP]"
-  USER |o--o{ CALL : "handled by [PROP]"
+  USER |o--o{ CALL : "handled by / initiated_by [IMPL T021]"
   QUEUE |o--o{ CALL : "via [PROP]"
   DISPOSITION |o--o{ CALL : "outcome [PROP B031]"
-  CALL ||--o{ CALL_EVENT : "lifecycle [PROP]"
+  CALL ||--o{ CALL_EVENT : "lifecycle [IMPL T021]"
   CALL ||--o{ CALL_LEG : "legs [BLOCKED B018]"
   CALL ||--o| CALLBACK_TASK : "missed -> [PROP B023]"
   CALL |o--o{ CALLBACK_TASK : "resolving call [PROP B023]"
   CUSTOMER |o--o{ CALLBACK_TASK : "for [PROP B023]"
   USER |o--o{ CALLBACK_TASK : "assignee [PROP B023]"
   PHONE_NUMBER |o--o{ CALL : "dialled/presented [BLOCKED B018]"
-  USER |o--o{ CALL_EVENT : "actor [PROP]"
+  USER |o--o{ CALL_EVENT : "actor [IMPL T021]"
   USER |o--o{ CALL_LEG : "agent on leg [BLOCKED B018]"
   USER |o--o{ CUSTOMER : "created_by [PROP B027]"
   %% presence
-  USER ||--o| AGENT_PRESENCE : "current [PROP B022]"
-  USER ||--o{ PRESENCE_EVENT : "history [PROP B022]"
-  CALL |o--o{ AGENT_PRESENCE : "current call [PROP B022]"
-  CALL |o--o{ PRESENCE_EVENT : "caused by [PROP B022]"
+  USER ||--o| AGENT_PRESENCE : "current [IMPL T021]"
+  USER ||--o{ PRESENCE_EVENT : "history [IMPL T021]"
+  CALL |o--o{ AGENT_PRESENCE : "current call [IMPL T021]"
+  CALL |o--o{ PRESENCE_EVENT : "caused by [IMPL T021]"
   %% recordings / ai_insights
   CALL ||--o| RECORDING : "recorded [BLOCKED T012]"
   RECORDING ||--o{ TRANSCRIPT : "transcribed [BLOCKED B026]"
@@ -213,17 +213,20 @@ erDiagram
     string code UK
   }
   CALL {
-    uuid id PK
-    uuid customer_id FK
-    uuid agent_id FK
-    uuid queue_id FK
-    uuid phone_number_id FK
-    uuid disposition_id FK
+    uuid id PK "calls [IMPL]"
+    uuid agent_id FK "IMPL"
+    uuid initiated_by_id FK "IMPL"
+    uuid customer_id FK "PROP"
+    uuid queue_id FK "PROP"
+    uuid phone_number_id FK "BLOCKED"
+    uuid disposition_id FK "PROP"
     string provider_call_id
+    uuid request_key "IMPL"
   }
   CALL_EVENT {
-    uuid id PK
+    uuid id PK "calls [IMPL]"
     uuid call_id FK
+    uuid actor_id FK
     string provider_event_id
   }
   CALL_LEG {
@@ -237,12 +240,14 @@ erDiagram
     uuid assignee_id FK
   }
   AGENT_PRESENCE {
-    uuid id PK
+    uuid id PK "presence [IMPL]"
     uuid user_id FK "UNIQUE"
+    uuid current_call_id FK
   }
   PRESENCE_EVENT {
-    uuid id PK
+    uuid id PK "presence [IMPL]"
     uuid user_id FK
+    uuid call_id FK
   }
   RECORDING {
     uuid id PK
@@ -321,8 +326,8 @@ The **foundation ERD** (implemented) is in [foundation.md §2](./foundation.md#2
 | B015 Audit, B025 Retention | T014, T020 | AuditEvent | audit | `apps/audit/models.py` · `audit/0001_initial` 🟢 |
 | B033 Working hours, B010 Time | — | WorkingHours, Holiday | business-calendar | — 🟡 |
 | B027 Customer data | — | Customer, CustomerPhone, ExternalReference | customers | — 🟡/🔴 |
-| B018 Orange, B019 Numbers, B020 Routing, B021 Outbound | T011, T009 | Queue, QueueMembership, PhoneNumber, Call, CallEvent, CallLeg | telephony-calls | — 🟡/🔴 |
-| B022 Presence | T009 | AgentPresence, PresenceEvent | presence | — 🟡 |
+| B018 Orange, B019 Numbers, B020 Routing, B021 Outbound | T011, T009, T021 | Call, CallEvent (🟢 simulated); Queue, QueueMembership, PhoneNumber, CallLeg | telephony-calls | `apps/calls/models.py` · `calls/0001_initial`, `calls/0002_seed_operational_permissions` 🟢; `apps/telephony/` (port + simulated adapter); others — 🟡/🔴 |
+| B022 Presence | T009, T021 | AgentPresence, PresenceEvent | presence | `apps/presence/models.py` · `presence/0001_initial` 🟢 |
 | B023 Callbacks | T010 | CallbackTask | telephony-calls | — 🟡 |
 | B031 Reporting | T008, T010 | Disposition, ExportJob | telephony-calls, followups-notifications-reporting | — 🟡 |
 | B024 Recording, B025 Retention, B016 Hosting | T012 | Recording | recordings-ai | — 🔴 |

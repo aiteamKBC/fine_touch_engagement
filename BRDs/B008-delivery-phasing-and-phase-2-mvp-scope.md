@@ -58,7 +58,8 @@ Sets the priority of every open BRD.
 |---|---|---|
 | 2026-12-12 | Created | Created during Phase 1 Stage A discovery. Awaiting owner decision. |
 | 2026-12-12 | Approved | Owner approved Option A for Phases 1–3 only. Later phases remain proposals. |
+| 2026-12-12 | Phase 3A defined by owner | Owner prompt "Phase 3A — Engagement Center Operations & Simulated Telephony": the operations overview, agent workspace, presence, call history and a **simulated** telephony provider, ahead of the Orange-dependent telephony pilot. Phase 3B and real telecom integration are not started. |
 
 ## 14. Implementation and verification status
-Approved. Phase 1 Stage B (foundation) completed 2026-12-12. Next: Phase 2 (identity and access) after Batch 2 approval.
+Approved. Phase 1 Stage B (foundation) completed 2026-12-12. Phase 2 (identity and access) implemented 2026-12-12. **Phase 3A (simulated operations and telephony) implemented 2026-12-12** ([T021](../TDR/T021-simulated-telephony-presence-and-call-operations.md)). The telephony pilot with real calls stays blocked on B018/B019.
 

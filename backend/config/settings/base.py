@@ -48,7 +48,15 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.accounts",
     "apps.audit",
+    # Phase 3A operations (T021): telephony boundary, calls, agent presence
+    "apps.telephony",
+    "apps.calls",
+    "apps.presence",
 ]
+
+# Telephony provider (T011/T021). Only the simulated provider exists until a real integration is
+# approved (B018); any other value is refused (apps.telephony.registry).
+TELEPHONY_PROVIDER = "simulated"
 # Django admin is intentionally NOT installed (B011; T019 option A, approved 2026-12-12):
 # users are managed in the application; break-glass access uses audited management commands.
 

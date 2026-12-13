@@ -36,6 +36,7 @@ from apps.accounts.models import (
     UserSession,
 )
 from apps.accounts.roles import ROLES, SUPER_ADMIN, requires_mfa, role_of
+from apps.accounts.signals import sessions_ended
 from apps.accounts.tokens import hash_token, new_token
 from apps.audit.models import Outcome
 from apps.audit.services import record
@@ -108,7 +109,11 @@ def _revoke_sessions(user, reason: str, *, except_key: str | None = None) -> int
     if not keys:
         return 0
     Session.objects.filter(session_key__in=keys).delete()
-    return active.update(revoked_at=now, revoked_reason=reason)
+    count = active.update(revoked_at=now, revoked_reason=reason)
+    if except_key is None and reason != RevokedReason.SUPERSEDED:
+        # No session remains (a superseding sign-in keeps the user signed in).
+        sessions_ended.send(sender=User, user=user, reason=reason)
+    return count
 
 
 def validate_active_session(user, session_key: str | None) -> UserSession | None:
@@ -132,6 +137,7 @@ def validate_active_session(user, session_key: str | None) -> UserSession | None
             UserSession.objects.filter(pk=session.pk, revoked_at__isnull=True).update(
                 revoked_at=now, revoked_reason=RevokedReason.ROLE_CHANGED
             )
+            sessions_ended.send(sender=User, user=user, reason=RevokedReason.ROLE_CHANGED)
         return None
     reason = policy.session_expiry_reason(
         policy.session_policy_for(role),
@@ -145,6 +151,7 @@ def validate_active_session(user, session_key: str | None) -> UserSession | None
                 revoked_at=now, revoked_reason=RevokedReason.EXPIRED
             )
             record("auth.session_expired", actor=user, target=user, system=False)
+            sessions_ended.send(sender=User, user=user, reason=RevokedReason.EXPIRED)
         return None
     if requires_mfa(role) and not session.mfa_verified:
         # e.g. promoted to Super Admin while signed in without MFA: force a new sign-in.
@@ -530,6 +537,7 @@ def logout(request) -> None:
                 session_key=request.session.session_key, revoked_at__isnull=True
             ).update(revoked_at=timezone.now(), revoked_reason=RevokedReason.LOGOUT)
             record("auth.logout", actor=user, target=user, context=context)
+            sessions_ended.send(sender=User, user=user, reason=RevokedReason.LOGOUT)
     django_logout(request)
 
 

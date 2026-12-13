@@ -59,6 +59,9 @@ Last updated: 2026-12-12. Governed by:
 | Agent workspace | `accounts.access_agent_workspace` | ❌ (own account page instead) | ✅ |
 | Own account: details, language, password; recovery codes (only with MFA enabled, i.e. Super Admins) | signed in | ✅ | ✅ (no MFA for Agents) |
 | System status: detailed diagnostics (`GET /api/v1/system/status/`, page `/status`) | role rule: Super Admin with an MFA-verified session (`IsMfaVerifiedSuperAdmin`) | ✅ | ❌ |
+| Set **own** availability; place, answer, decline, hold, resume, mute, unmute and end **own** calls; own call history and details; simulate the customer on own simulated calls (Phase 3A) | `calls.handle_calls` | ❌ | ✅ |
+| Operations overview (agent availability, today's figures, calls in progress), organisation-wide call history and details (Phase 3A) | `calls.view_operations` | ✅ | ❌ |
+| Start a simulated incoming call for an agent; simulate caller/customer behaviour on any simulated call (Phase 3A; only while the simulated provider is active) | `calls.run_simulation` (with `calls.view_operations`) | ✅ | ❌ |
 
 **Privilege-escalation guards** (service layer):
 - A user cannot change their own role, or suspend or reset their own account.
@@ -71,6 +74,17 @@ Last updated: 2026-12-12. Governed by:
 - **Reactivation (S3, 2026-12-12):** lifting the suspension of an account that was never activated returns it to the invitation state (inactive); a new activation link is then issued.
 
 **System status access (2026-12-12, owner request "Restrict System Status Access"):** technical diagnostics (dependency checks, version, server time) are served only to a signed-in Super Admin whose current session completed MFA. The rule is about the role itself, so it checks the role and the session's `mfa_verified` flag rather than a permission codename (no new permission or migration). The session middleware already rejects Super Admin sessions without MFA; the permission repeats the check at the view. Anonymous visitors and Agents are refused (403) and the frontend never requests the diagnostics for them. The public `GET /api/v1/health/` probe remains for monitoring and returns the overall state only. The WebSocket `/ws/health/` reveals only whether the caller is signed in. Regression tests: `apps/core/tests/test_health.py`, `SystemStatusAccessDbTests` (tag `cloud`, BLOCKED), `frontend/src/pages/HomePage.test.tsx`.
+
+**Operations data ownership (Phase 3A, 2026-12-12, [T021](../TDR/T021-simulated-telephony-presence-and-call-operations.md)):**
+- Agent endpoints always act on `request.user`. Another agent's call returns 404 (no existence leak), and no endpoint changes another agent's availability. Agents cannot reach the overview, organisation history or simulation-start endpoints (403).
+- Super Admins see every call and every agent's availability. They cannot act on an agent's call (answer, hold, end); they can only simulate the remote party on simulated calls.
+- Monitoring is read-only: no listening in, whispering or barging.
+- Simulation endpoints return 404 unless `TELEPHONY_PROVIDER = "simulated"`. Simulation controls apply only to calls whose `provider` is `simulated`.
+- Starting a simulated incoming call is audited (`calls.simulated_incoming_call`, agent id and `simulated: true`). Phone numbers are never written to the audit log or to call-event payloads.
+- Sign-out, session revocation, expiry and role change end the agent's open call and set them Offline (`accounts.signals.sessions_ended`). A lost connection (no workspace refresh for 150 s) does the same.
+- The permissions were seeded additively by migration `calls.0002`. MFA, CSRF, session policy and audit are unchanged.
+
+Regression tests: `apps/calls/tests/test_api_offline.py` (offline) and `apps/calls/tests/test_operations_db.py` (tag `cloud`, BLOCKED); frontend `src/pages/Operations.test.tsx`.
 
 The Supervisor role (B030) does not exist yet. Frontend route guards are UX only.
 
@@ -95,3 +109,4 @@ Personal data: staff identities now; customer phone numbers and names, recording
 - **Production settings:** no `config.settings.production` module exists yet (HSTS, SSL redirect, `SECURE_PROXY_SSL_HEADER`, shared Redis cache for throttling). Required before deployment.
 - **Database tests:** the flows are not covered by automated database tests, because no isolated test database exists (owner decision). See TDR T015.
 - **Server hardening:** HSTS, CSP, TLS and `check --deploy` are pending deployment on the existing Linux server.
+- **Operations (Phase 3A):** presence and call updates reach screens by polling (no WebSockets until cloud Redis exists). Lost-connection detection runs only when someone has the agent workspace or the overview open; the overview always shows the effective state. Call metadata retention is undecided (B025). Real telephony security (signed provider callbacks, SIP credentials, TLS/SRTP) applies only once B018 is decided.

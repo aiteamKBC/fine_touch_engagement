@@ -320,13 +320,22 @@ Full rationale: [T020](../TDR/T020-transactional-integrity-idempotency-and-async
 | Audit | AuditEvent | 🟢 Implemented 2026-12-12 (`audit.0001`) |
 | Business calendar | WorkingHours, Holiday | 🟡 B033 |
 | Customers | Customer, CustomerPhone · ExternalReference | 🟡 B027 · 🔴 B027 |
-| Telephony and calls | Queue, QueueMembership, Disposition, Call, CallEvent, CallbackTask · PhoneNumber, CallLeg | 🟡 · 🔴 B018/B019 |
-| Presence | AgentPresence, PresenceEvent | 🟡 B022 |
+| Telephony and calls | Call, CallEvent · Queue, QueueMembership, Disposition, CallbackTask · PhoneNumber, CallLeg | 🟢 Implemented 2026-12-12, Phase 3A, simulated provider (`calls.0001`, `calls.0002`) · 🟡 · 🔴 B018/B019 |
+| Presence | AgentPresence, PresenceEvent | 🟢 Implemented 2026-12-12, Phase 3A (`presence.0001`); wrap-up/Away still 🟡 B022 |
 | Recordings and AI | Recording, Transcript, TranscriptSegment, CallAnalysis | 🔴 T012/B024/B026 |
 | Messaging | Conversation, Message | 🔴 B028/B017 |
 | Follow-ups, notifications, reporting | FollowUpTask, Notification, ExportJob | 🟡 B029/B032/B031 |
 
-Totals: 32 domain entities, of which 8 are implemented, 15 proposed and 9 blocked. Full inventory: [schema/INDEX.md](./schema/INDEX.md).
+Totals: 32 domain entities, of which 12 are implemented, 11 proposed and 9 blocked.
+
+**Phase 3A migration record (2026-12-12).** Owner authorisation: the prompt "Phase 3A — Engagement Center Operations & Simulated Telephony", limited to the additive Phase 3A schema and its operational reference data. Procedure (ENVIRONMENTS.md §4):
+1. `verify_database_target` passed (development; project, branch and endpoint match; `neondb`; PostgreSQL 18.7; TLS).
+2. `migrate --plan` listed only `calls.0001_initial`, `calls.0002_seed_operational_permissions` and `presence.0001_initial`.
+3. `sqlmigrate` review: CREATE TABLE ×4, constraints and indexes on the new tables only; no DROP, DELETE, TRUNCATE or ALTER of existing tables.
+4. A read-only snapshot was taken before and after. Row counts of every existing table were unchanged, except `auth_permission` (+3), `django_content_type` (+4), `auth_group_permissions` (+3) and `django_migrations` (+3). The MD5 fingerprints of `accounts_user`, `auth_group`, `accounts_user_groups` and `audit_auditevent` were identical.
+5. `migrate --check` is clean.
+
+No call or presence rows were created. Evidence is in `.local/phase3a/` (git-ignored). Full inventory: [schema/INDEX.md](./schema/INDEX.md).
 
 ## 29. Links to the detailed schema documents
 - [schema/INDEX.md](./schema/INDEX.md): entity inventory, master ERD, traceability matrix
@@ -343,14 +352,15 @@ Totals: 32 domain entities, of which 8 are implemented, 15 proposed and 9 blocke
 - [schema/transactional-workflows.md](./schema/transactional-workflows.md): transaction boundaries per workflow
 
 ## 30. References to relevant BRDs and TDRs
-- **BRDs:**
-  - Approved: B002, B003, B007, B008, B009, B010, B011, B034.
-  - Open: B012, B013, B015, B020, B021, B022, B023, B025, B027, B029, B030, B031, B032, B033.
+- **BRDs** (statuses as in [BRDs/INDEX.md](../BRDs/INDEX.md), 2026-12-12):
+  - Approved: B002, B003, B007, B008, B009, B034.
+  - Implemented: B010, B011, B012, B013, B015.
+  - Open: B020, B021, B022 (interim Phase 3A states implemented), B023, B025, B027, B029, B030, B031, B032, B033.
   - Blocked: B018, B019.
   - Also relevant: B016, B017, B024, B026, B028.
-- **TDRs:**
-  - Accepted or implemented: T001, T002, T003, T004, T006, T007, T015, T016, T017, T018.
-  - Proposed: T005, T008, T009, T010, T011, T013, T014, T019, T020.
+- **TDRs** (statuses as in [TDR/INDEX.md](../TDR/INDEX.md)):
+  - Accepted or implemented: T001–T010, T014–T020, and T021 (Phase 3A, simulated telephony, presence and calls).
+  - Proposed: T011 (pattern in use with the simulated adapter), T013.
   - Blocked: T012.
 - See [BRDs/INDEX.md](../BRDs/INDEX.md) and [TDR/INDEX.md](../TDR/INDEX.md).
 

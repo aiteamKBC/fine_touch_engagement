@@ -16,7 +16,7 @@ Last index update: 2026-12-12
 | B005 | Browser-based calling without physical desk phones | Approved | P1 | B018 | B019, B020, B021 | T011 | 2026-12-12 | [B005](./B005-browser-based-calling-without-physical-desk-phones.md) |
 | B006 | Arabic and English user interface with RTL support | Approved | P1 | — | B009 | T017 | 2026-12-12 | [B006](./B006-arabic-and-english-user-interface-with-rtl-support.md) |
 | B007 | Independence from LMS V2 and KBC assets | Approved | P1 | — | — | T001, T006, T016 | 2026-12-12 | [B007](./B007-independence-from-lms-v2-and-kbc-assets.md) |
-| B008 | Delivery phasing and Phase 2 MVP scope | Approved | P1 | B001 | B011, B018 | T002 | 2026-12-12 | [B008](./B008-delivery-phasing-and-phase-2-mvp-scope.md) |
+| B008 | Delivery phasing and Phase 2 MVP scope | Approved | P1 | B001 | B011, B018 | T002, T021 | 2026-12-12 | [B008](./B008-delivery-phasing-and-phase-2-mvp-scope.md) |
 | B009 | Default UI language, locale and numeral style | Approved | P1 | B006 | — | T017 | 2026-12-12 | [B009](./B009-default-ui-language-locale-and-numeral-style.md) |
 | B010 | Business time zone, working hours and holiday calendar | Implemented | P1 | — | B020, B023 | T006 | 2026-12-12 | [B010](./B010-business-time-zone-working-hours-and-holiday-calendar.md) |
 | B011 | User account provisioning and onboarding | Implemented | P1 | B002 | B012, B013 | T004, T005 | 2026-12-12 | [B011](./B011-user-account-provisioning-and-onboarding.md) |
@@ -30,7 +30,7 @@ Last index update: 2026-12-12
 | B019 | Phone numbers, lines and concurrent-call capacity | Blocked | P3 | B018 | B003 | T011 | 2026-12-12 | [B019](./B019-phone-numbers-lines-and-concurrent-call-capacity.md) |
 | B020 | Inbound routing, queues and IVR design | Open | P3 | B018, B010 | B022, B023 | T011 | 2026-12-12 | [B020](./B020-inbound-routing-queues-and-ivr-design.md) |
 | B021 | Outbound dialing modes and compliance | Open | P3 | B018 | B005 | T011 | 2026-12-12 | [B021](./B021-outbound-dialing-modes-and-compliance.md) |
-| B022 | Agent presence states and after-call work | Open | P3 | — | B020 | T009 | 2026-12-12 | [B022](./B022-agent-presence-states-and-after-call-work.md) |
+| B022 | Agent presence states and after-call work | Open (interim states implemented for Phase 3A) | P3 | — | B020 | T009, T021 | 2026-12-12 | [B022](./B022-agent-presence-states-and-after-call-work.md) |
 | B023 | Missed-call and callback policy | Open | P3 | B020 | B029 | T010 | 2026-12-12 | [B023](./B023-missed-call-and-callback-policy.md) |
 | B024 | Call recording coverage and consent | Open | P2 | B016, B018 | B025, B026 | T012 | 2026-12-12 | [B024](./B024-call-recording-coverage-and-consent.md) |
 | B025 | Data retention and deletion periods | Open | P3 | B016 | B015, B024 | T006, T012 | 2026-12-12 | [B025](./B025-data-retention-and-deletion-periods.md) |

@@ -9,6 +9,7 @@ Last index update: 2026-12-12
 > Batch 1 approved by the project owner on 2026-12-12: T001, T002, T003, T004 (foundation scope), T006, T007, T015, T016, T017, T018.
 > Batch 2 decided on 2026-12-12 ("Final Owner Authorization: Execute Phase 2"): T004, T005, T008, T009, T010, T014, T019, T020 accepted; T006, T015, T016 revised (existing Neon database, no test database, existing Linux server). Phase 2 implemented.
 > Cloud-first owner decision on 2026-12-12 (B034): T006, T015, T016, T018 and T001 revised; cloud proposals added to T009, T010, T014, T019; T020 created (Proposed).
+> Phase 3A (owner prompt "Phase 3A — Engagement Center Operations & Simulated Telephony", 2026-12-12): T021 created and implemented (simulated telephony, presence and call operations). T011 stays Proposed; its boundary pattern is used with the simulated adapter.
 > Orange integration, production hosting, recording storage, telephony infrastructure and AI providers remain **undecided**.
 
 | ID | Title | Status | Related BRDs | Related TDRs | Last update | Document |
@@ -23,7 +24,7 @@ Last index update: 2026-12-12
 | T008 | API design conventions | Implemented | B031 | T003, T005, T007 | 2026-12-12 | [T008](./T008-api-design-conventions.md) |
 | T009 | Real-time communication (Django Channels) | Accepted | B022, B032, B034 | T004, T010 | 2026-12-12 | [T009](./T009-real-time-communication-django-channels.md) |
 | T010 | Background processing (Celery) | Accepted | B023, B025, B029, B034 | T009 | 2026-12-12 | [T010](./T010-background-processing-celery.md) |
-| T011 | Telephony integration boundary (provider-neutral) | Proposed | B004, B005, B018, B019, B020, B021 | T002, T009, T012 | 2026-12-12 | [T011](./T011-telephony-integration-boundary-provider-neutral.md) |
+| T011 | Telephony integration boundary (provider-neutral) | Proposed (pattern used by T021 with a simulated adapter) | B004, B005, B018, B019, B020, B021 | T002, T009, T012, T021 | 2026-12-12 | [T011](./T011-telephony-integration-boundary-provider-neutral.md) |
 | T012 | Call recording storage | Blocked | B016, B024, B025 | T011, T013 | 2026-12-12 | [T012](./T012-call-recording-storage.md) |
 | T013 | AI processing boundary (speech-to-text, LLM) | Proposed | B016, B024, B026 | T010, T012 | 2026-12-12 | [T013](./T013-ai-processing-boundary-speech-to-text-llm.md) |
 | T014 | Security baseline | Accepted | B004, B013, B014, B015, B034 | T004, T005, T018 | 2026-12-12 | [T014](./T014-security-baseline.md) |
@@ -33,5 +34,6 @@ Last index update: 2026-12-12
 | T018 | Same-origin frontend/backend topology | Implemented | B013, B014, B034 | T004, T009, T016 | 2026-12-12 | [T018](./T018-same-origin-frontend-backend-topology.md) |
 | T019 | Django admin and break-glass administration | Implemented | B011, B014, B015, B034 | T004, T005, T014 | 2026-12-12 | [T019](./T019-django-admin-and-break-glass-administration.md) |
 | T020 | Transactional integrity, idempotency and asynchronous processing | Implemented | B011, B015, B018, B022, B023, B024, B026, B027, B034 | T002, T003, T006, T009, T010, T011, T013 | 2026-12-12 | [T020](./T020-transactional-integrity-idempotency-and-asynchronous-processing.md) |
+| T021 | Simulated telephony, agent presence and call operations (Phase 3A) | Implemented (simulated provider only) | B003, B005, B008, B015, B018, B020, B021, B022, B030, B031 | T002, T003, T005, T008, T009, T010, T011, T020 | 2026-12-12 | [T021](./T021-simulated-telephony-presence-and-call-operations.md) |
 
-The next free ID is **T021**. Template: [_TEMPLATE.md](./_TEMPLATE.md).
+The next free ID is **T022**. Template: [_TEMPLATE.md](./_TEMPLATE.md).

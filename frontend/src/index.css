@@ -169,6 +169,9 @@
   /* ---- Tables ---------------------------------------------------------------------------- */
   .ui-table-wrap {
     @apply overflow-x-auto rounded-card border border-line bg-surface;
+    /* Keeps a wide table's right-to-left overflow inside the scroller: without it, mobile
+       browsers widen the whole page to fit the table in Arabic. */
+    contain: paint;
   }
   .ui-table {
     @apply w-full border-collapse text-sm;

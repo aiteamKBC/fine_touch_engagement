@@ -1,13 +1,22 @@
+import type { ReactNode } from "react";
 import type { RouteObject } from "react-router";
 
-import { AccountPage, AgentWorkspacePage } from "../pages/AccountPages";
+import { AccountPage } from "../pages/AccountPages";
+import { AgentWorkspacePage } from "../pages/agent/AgentWorkspacePage";
 import { AuditPage } from "../pages/admin/AuditPage";
+import {
+  AllCallHistoryPage,
+  AnyCallDetailPage,
+  OwnCallDetailPage,
+  OwnCallHistoryPage,
+} from "../pages/calls/CallHistoryPages";
 import { UserCreatePage, UserDetailPage, UsersPage } from "../pages/admin/UsersPages";
 import { ActivatePage, ResetPasswordPage } from "../pages/auth/LinkPages";
 import { LoginPage } from "../pages/auth/LoginPage";
 import { MfaSetupPage, MfaVerifyPage } from "../pages/auth/MfaPages";
 import { HomePage } from "../pages/HomePage";
 import { NotFoundPage } from "../pages/NotFoundPage";
+import { OverviewPage } from "../pages/operations/OverviewPage";
 import { AppLayout } from "./AppLayout";
 import { HomeRedirect, RequireAuth } from "./guards";
 import { RootLayout } from "./RootLayout";
@@ -15,6 +24,13 @@ import { RootLayout } from "./RootLayout";
 const MANAGE_USERS = "accounts.manage_users";
 const VIEW_AUDIT = "audit.view_auditevent";
 const AGENT_WORKSPACE = "accounts.access_agent_workspace";
+const HANDLE_CALLS = "calls.handle_calls";
+const VIEW_OPERATIONS = "calls.view_operations";
+
+const guarded = (path: string, permission: string, element: ReactNode): RouteObject => ({
+  path,
+  element: <RequireAuth permission={permission}>{element}</RequireAuth>,
+});
 
 /**
  * React Router 8 in SPA (data/declarative) mode — not framework mode (T001).
@@ -53,6 +69,11 @@ export const routes: RouteObject[] = [
           </RequireAuth>
         ),
       },
+      guarded("agent/calls", HANDLE_CALLS, <OwnCallHistoryPage />),
+      guarded("agent/calls/:callId", HANDLE_CALLS, <OwnCallDetailPage />),
+      guarded("operations", VIEW_OPERATIONS, <OverviewPage />),
+      guarded("operations/calls", VIEW_OPERATIONS, <AllCallHistoryPage />),
+      guarded("operations/calls/:callId", VIEW_OPERATIONS, <AnyCallDetailPage />),
       {
         path: "admin/users",
         element: (

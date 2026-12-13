@@ -53,6 +53,13 @@ T009 real-time.
 | Date | Change | Notes |
 |---|---|---|
 | 2026-12-12 | Created | Created during Phase 1 Stage A discovery. Awaiting owner decision. |
+| 2026-12-12 | Interim states specified for Phase 3A | The owner's Phase 3A prompt specified Available, Busy, On a call, On break and Offline for the simulated operations work (T021). This BRD stays **Open**: wrap-up (after-call work), its duration, an Away state and auto-away after a missed offer are not decided. |
 
 ## 14. Implementation and verification status
-Not started.
+**Partially implemented (interim, Phase 3A, 2026-12-12, [T021](../TDR/T021-simulated-telephony-presence-and-call-operations.md)):**
+- States: Available, Busy, On a call (system-set), On break and Offline.
+- Server-backed. Each change is a row-locked transaction with an append-only `PresenceEvent` history.
+- Sign-out, session expiry and lost connectivity (no workspace refresh for 150 s) set the agent Offline.
+- Updates reach screens by polling, not WebSockets.
+
+Not implemented (decision pending): wrap-up, Away, auto-away and real-time push. Acceptance criterion "presence changes are real-time and auditable": auditable yes (PresenceEvent); real-time only by polling (4 s on the agent workspace, 10 s on the overview).
