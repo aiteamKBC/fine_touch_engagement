@@ -4,8 +4,8 @@
 |---|---|
 | **ID** | B027 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
-| **Status** | **Open** |
+| **Last updated** | 2026-12-14 |
+| **Status** | **Open** — customer and sales ownership decided in [B038](./B038-e-commerce-platform-as-customer-and-sales-system-of-record.md) (2026-12-14): the e-commerce platform is authoritative; order, product, payment and inventory integration remain open |
 | **Priority** | P3 |
 | **Approval basis** | Not approved |
 
@@ -35,7 +35,9 @@ Answer the discovery question first. If an ERP exists, choose A. Otherwise choos
 Duplicate customer masters are a common and costly failure.
 
 ## 8. Final owner-approved decision
-_Pending owner input._
+**Customer master (decided 2026-12-13, recorded in B035):** one authoritative customer master in schema `crm` of the Engagement Center's Neon database, owned by the Engagement Center and shared with the e-commerce website through a least-privilege database role.
+
+**Still pending owner input:** which systems own orders, products, prices, inventory, payments, invoices and shipping (expected: the e-commerce application; its contracts are unknown and must not be invented), and how historical sales records are owned.
 
 ## 9. Acceptance criteria
 - [ ] System-of-record matrix documented.
@@ -45,7 +47,7 @@ _Pending owner input._
 - **Related:** [B029](./B029-automated-follow-ups-and-workflow-engine-n8n.md), [B031](./B031-reporting-kpis-and-export-requirements.md)
 
 ## 11. Related technical decisions
-[T002](../TDR/T002-modular-monolith-architecture.md)
+[T002](../TDR/T002-modular-monolith-architecture.md), [T022](../TDR/T022-shared-crm-schema-and-database-integration-contract.md)
 
 ## 12. Impact on existing requirements
 Customer module design.
@@ -54,6 +56,9 @@ Customer module design.
 | Date | Change | Notes |
 |---|---|---|
 | 2026-12-12 | Created | Created during Phase 1 Stage A discovery. Awaiting owner decision. |
+| 2026-12-13 | Customer-master part decided in B035 | Owner prompt "Phase 4A — Shared CRM Database Foundation". Status stays Open for order-system integration. |
+| 2026-12-13 | Guest-checkout identity decided in B036 | The website uses guest checkout and resolves the CRM Customer ID by phone number (`crm.resolve_customer_by_phone`). Purchase and repeat-purchase lifecycle stages wait for the order-confirmation integration, which stays open here with the order, product, payment and inventory contracts. |
+| 2026-12-14 | Customer and sales ownership decided by B038 | Owner prompt "Pre-Telecom Integration Implementation" (2026-12-14), §3. |
 
 ## 14. Implementation and verification status
-Not started.
+Customer master: database foundation implemented 2026-12-13 (B035, T022); guest-checkout resolution and lifecycle implemented 2026-12-13 (B036, T023). Order-system integration (including order confirmation for purchase stages): not started.

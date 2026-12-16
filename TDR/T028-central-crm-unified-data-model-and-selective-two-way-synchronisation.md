@@ -1,0 +1,124 @@
+# T028 — Central CRM multi-channel data model and selective two-way synchronisation
+
+| Field | Value |
+|---|---|
+| **ID** | T028 |
+| **Created** | 2026-12-15 |
+| **Last updated** | 2026-12-15 |
+| **Status** | **Accepted** 2026-12-15, revised the same day for trigger-based change capture (owner decisions D4, D5). Database foundation **implemented** (§15). |
+| **Approved by owner** | Yes: 2026-12-15, owner prompt "Phase 3 — Central CRM Database Implementation" |
+| **Supersedes / Superseded by** | — (refines T027 §7.5, which stays the direction record) |
+
+## 1. Technical context
+- **Three Neon databases** (PostgreSQL 18.7, separate endpoints, `wal_level=replica`, no publications, pooled connections): the central CRM, **Kent WNL** (3D storefront, `FTEC_ECOMMERCE_DATABASE_URL`) and **Kent Fine Touch** (2D storefront, `FTEC_PRODUCTS_DATABASE_URL`). Investigated read-only on 2026-12-15: [source-databases.md](../Engineering/integration/source-databases.md).
+- Both channels are permanent (owner, 2026-12-15); their catalogues partially overlap and share no identifiers.
+- Neither channel database has triggers or functions today; both are Django applications owning their schemas. Kent WNL has no customer entity; Kent Fine Touch has password accounts. Kent WNL deletes orders physically.
+- Small volumes: ≈4,440 rows in the tables to be mirrored.
+- Before contract 2.2.0 the CRM's `source_system` values were hard-coded CHECK lists (`engagement_center`, `ecommerce`, `historical_import`).
+
+## 2. Problem being addressed
+B040 requires one CRM for several sales channels: one Customer Directory, Customer 360 and Sales History; a locally stored catalogue of every channel with a Master Product Catalogue built by verified linking; a Global Channel Selector applied consistently; selective two-way customer synchronisation in near real time; and new channels without redesign, without modifying imported history or owning product administration.
+
+## 3. Architectural constraints
+- Modular monolith and layers (T002, T003); external systems only through adapters behind ports.
+- Channel databases change only with separate owner authorisation and the channel team; **triggers never connect to remote databases or make network requests** (owner, D4).
+- No new infrastructure or dependency without approval (AGENTS §2); cloud-first (B034).
+- History is immutable (B039/T027); one customer per phone (B036/T023).
+
+## 4. Alternatives
+| Area | Alternatives | Chosen |
+|---|---|---|
+| Multi-channel structure | separate CRM per channel · channel column only · **source-system registry + per-channel mirrors + `channel_code` in unified views** | Registry + mirrors + views |
+| Data model | unified physical tables · federated views (`postgres_fdw`) · **mirrors + canonical identity + unified views** | Mirrors + identity + views |
+| Product consolidation | auto-merge by name · no consolidation · **master product + suggested/confirmed channel links** | Master + verified links (non-blocking) |
+| Inbound capture | **trigger-written durable change log on the channel, read by the CRM** · hash-diff polling only · trigger push to the CRM · logical replication · `LISTEN/NOTIFY` only · `updated_at` watermark · external CDC | Trigger change log (D4) + NOTIFY as a wake-up hint + periodic hash reconciliation |
+| Outbound | **channel API** · team-owned `SECURITY DEFINER` function · direct table writes | Channel API; direct writes rejected |
+| Media | **references with kind/provider** · copy binaries | References |
+
+## 5. Solution
+1. **`crm.source_system` registry** (`kind` = internal / import / sales_channel / integration) replaces the five hard-coded CHECK lists with FKs; rows `kent_wnl`, `kent_fine_touch`, `engagement_center`, `historical_import`, legacy `ecommerce`. A new channel is a data row. *(Implemented, contract 2.2.0.)*
+2. **Per-channel mirror schemas** `src_kent_wnl` (17 tables) and `src_kent_fine_touch` (10 tables), generated from one spec that is also the column allow-list: full catalogue and commerce tables keyed by source PK, `sync_row_hash`, `sync_source_xid`, tombstones (`sync_deleted_at`); credentials, secrets and channel staff notes never mirrored. *(Implemented, empty.)*
+3. **Canonical identity and catalogue in `crm`:** `external_reference`, `identity_review` (D3), `master_product` (proposed/active/retired; optional unique product code, D15), `channel_product_link` (suggested/confirmed/rejected), `channel_status_map` (D6, D12), `confirmed_test_record` (D7); `leads_opportunity.channel_code` + `channel_reference` (one opportunity per quotation request). *(Implemented.)*
+4. **`unified` views** (14) with `channel_code` on every row (`channel_codes` on the master catalogue and directory); the **Global Channel Selector** is one validated `channel` parameter applied in selectors ([master model](../Engineering/schema/central-crm-master-model.md) §5). *(Implemented.)*
+5. **Change capture on each channel (D4):** schema `crm_sync` with `change_event (event_id, txid xid8, table_name, operation, row_pk, origin, captured_at)` written by AFTER INSERT/UPDATE/DELETE row triggers and AFTER TRUNCATE statement triggers in the same transaction as the change; `pg_notify` as a wake-up hint; retention purge with a recorded horizon; read-only role with column-level SELECT = the allow-list. *(Proposed installation SQL generated, not applied: [channel-change-capture](../Engineering/integration/channel-change-capture/README.md).)*
+6. **Near-real-time worker (D5):** per channel, wakes on NOTIFY (fallback poll every few seconds); reads events in **transaction-id windows** `[cursor, pg_snapshot_xmin)` so no committed change is skipped; records them idempotently in `sync.inbound_event`; re-reads the **current** source rows by key in one snapshot and applies them to the mirror (tombstone if gone), then identity resolution, quote → opportunity, link suggestions, and advances `sync.source.cursor_xid`, all in one CRM transaction. *(Not implemented.)*
+7. **Initial snapshot without gaps:** install capture first; copy every allow-listed table in one `REPEATABLE READ READ ONLY` snapshot; set the cursor to that snapshot's `xmin`; replay events from there (re-reading current rows makes overlaps harmless). **Reconciliation:** nightly hash comparison per table, and after any gap (retention horizon passed the cursor, TRUNCATE, or restore). *(Not implemented.)*
+8. **Outbound (D2)** via `sync.outbound_command` written in the same CRM transaction as the staff action (UUID = idempotency key, base row hash for optimistic concurrency): Kent Fine Touch account invitation/creation and contact updates through a team API that tags its transaction `crm_sync.origin = 'crm:<id>'`; no outbound target on Kent WNL. Inbound processing never creates outbound commands, and tagged events confirm commands instead of echoing (loop prevention). *(Table implemented; delivery not implemented.)*
+9. **Field ownership and conflicts** per the matrix in [central-crm-synchronization.md](../Engineering/integration/central-crm-synchronization.md) §2; disagreements on CRM-owned fields → `sync.conflict` (hashes only).
+
+## 6. Reasoning and trade-offs
+- **Triggers + durable log (D4):** a committed change always has its event (same transaction), deletions and tables without timestamps are captured, latency is seconds; costs one local insert per changed row and channel-team installation. Trigger push to the CRM was rejected: a network call inside a channel transaction would couple checkout to CRM availability (and is forbidden by D4).
+- **Transaction-id windows + re-read current row:** avoids the classic outbox gap (an earlier sequence number committing after a later one) and makes processing order-insensitive and idempotent.
+- **Registry over hard-coded lists:** channels become data.
+- **Mirrors + views** store each channel once and keep provenance; views can become materialised if reporting needs it.
+- **Verified product linking** avoids wrong merges given 0 shared identifiers; a shared product code (D15) makes it exact later.
+
+## 7. Approved technical decision
+**Accepted 2026-12-15** (owner prompt "Phase 3 — Central CRM Database Implementation"): §5 items 1–9, with trigger-based durable change capture as the primary mechanism (D4) and near-real-time synchronisation with periodic reconciliation (D5). Channel-side installation (item 5), the worker (6–7) and outbound delivery (8) need separate authorisation before they are built or installed.
+
+## 8. Security implications
+- Channel `.env` URLs use owner-level roles; they must be replaced by the read-only `crm_sync_reader` role (column grants = allow-list) before any synchronisation (E1).
+- Capture functions are `SECURITY DEFINER` with `search_path = pg_catalog, pg_temp`, EXECUTE revoked from PUBLIC; the reader cannot write `crm_sync`.
+- Credentials, tokens and payment secrets are never mirrored; the CRM never sets channel passwords.
+- New CRM schemas `sync`, `unified`, `src_*` grant nothing to PUBLIC; comprehensive views are Super Admin only (D13); the channel selector never widens role scope.
+
+## 9. Performance implications
+- One extra local insert per changed channel row; negligible at current volumes.
+- Near-real-time keeps each channel's Neon compute active while the worker listens or polls (B017 cost, D5); reconciliation reads ≈4,440 rows.
+
+## 10. Maintainability and scalability implications
+- New channel = registry row + mirror spec + generated mirror migration + generated capture SQL + adapter; engine, resolver, views pattern and selector unchanged.
+- The mirror spec is the single allow-list for mirror columns, reader grants and the worker.
+- Channel schema changes: a dropped or renamed column fails the reader's column grant loudly; new columns are ignored until added to the spec.
+
+## 11. Related BRDs
+B040, B039, B038, B036, B035, B027, B031, B016, B025, B017.
+
+## 12. Related TDRs
+T027 (direction; historical import), T022/T023 (crm contract, identity; `ecommerce` caller code), T020 (idempotency, transactions), T010 (Celery), T005 (authorisation), T006 (database).
+
+## 13. Impacted components
+- **New:** `apps/channel_mirror` (spec + generated mirror models), `apps/channel_sync` (sync state models, capture-SQL generator), `apps/unified` (views). Future: worker, channel adapters, identity resolver, product-link suggester, channel-aware selectors.
+- **Extended:** `apps/crm` (contract 2.2.0), `apps/leads` (`channel`, `channel_reference`, kind `quote_request`).
+
+## 14. Risks and limitations
+- **R1:** status vocabularies inferred from observed values (D6, E5); unmapped values report as `unknown`.
+- **R2:** no reader roles or capture objects exist on the channels yet (E1, E7).
+- **R3:** Kent WNL orders deleted before capture is installed cannot be recovered; afterwards deletions are captured as tombstones (E4 now recommended rather than blocking).
+- **R4:** Kent Fine Touch images depend on the Shopify CDN.
+- **R5:** database-backed tests BLOCKED (no isolated test database); verification by offline tests, rolled-back rehearsal and read-only checks.
+- **R6:** long-running channel transactions delay the `xmin` horizon (latency, never loss).
+- **R7:** product linking is manual review work until a shared product code exists (D15).
+- **R8:** an outage longer than the channel's event retention needs a full reconciliation (automatic, detected from `retention_state`).
+
+## 15. Implementation and verification status
+- **Implemented 2026-12-15** (central CRM database only, guarded procedure): M1 `crm.0006`, M2 `channel_sync.0001`, M3 `channel_mirror.0001`, M4 `channel_mirror.0002`, M5 `leads.0003`, M6 `unified.0001`. M7 (roles and grants): see the next item. The earlier "M8 (business modules)" is not a migration of this design and was removed from the sequence (master model §7).
+- **Implemented 2026-12-15 (owner prompt "Integrated CRM Implementation"):** M9 `crm.0007`, M10 `unified.0002`, M11 `business.0001`/`0002` (guarded procedure, rehearsed in rolled-back transactions); the engine `apps.channel_sync` (read-only source sessions that refuse owner credentials for recurring use, snapshot, reconcile, incremental consumption, mass-tombstone guard, identity resolution, product suggestions, transactional outbox, Celery tasks); the one-time initial snapshot (read-only; Kent Fine Touch 2,739 rows, Kent WNL 1,701); the business API and screens. The committed capture SQL was regenerated with the `to_jsonb(NEW) = to_jsonb(OLD)` no-op check. M7 roles: **deferred** (authorised "where safe"; no consumer yet; [database.md §27](../Engineering/database.md#27-database-access-and-least-privilege)).
+- **Verified:** rehearsals and read-only preservation fingerprints; offline tests (backend 508 passed, frontend 128 passed); live read-only API and real-browser checks. Database tests BLOCKED.
+- **Not installed or started:** change capture and reader roles on the channel databases (E1, E7, E9), recurring synchronisation (both sources `not_installed`, disabled), outbound delivery (E3). Record: [implementation checkpoint](../Engineering/integration/central-crm-integrated-implementation-checkpoint.md).
+
+- **Hardening 2026-12-16** (owner prompt "Synchronization and Data Quality Hardening", after the read-only pre-activation audit): engine serialisation, bounded windows, per-cycle capture/schema verification, failure back-off and pause, discrepancy evidence before repair, value history, latency, linked-identity conflicts, deleted-account unlinking, quotation → opportunity service (owner must be named), retention guard and the Super Admin monitoring panel. Migration M12 `channel_sync.0002_hardening` **prepared, not applied**. Offline tests: backend 551 passed (1 skipped), frontend 131 passed. Real-database reliability **not verified** (needs the isolated integration environment). Inbound and two-way synchronisation remain **not activated**. Record: [hardening checkpoint](../Engineering/integration/central-crm-sync-hardening-checkpoint.md).
+
+- **Financial data quality and readiness 2026-12-16** (owner prompt "Central CRM — Production-Grade Financial Data Quality and Synchronization Readiness"):
+  - The B040 §15 rules are implemented as one read-only rule module, `apps/business/finance.py` (per-sale `financial_class`, verified collected and receivable amounts, suspected-test flags, completeness flags). It is used by every business selector and by the synchronisation monitor.
+  - No migration is needed; `unified` views are unchanged.
+  - The Kent WNL payment amount is resolved: the order-derived payment row is the amount due (`amount_basis = order_total_due`), never collected. Collections need payment attempts in an owner-verified state (none verified).
+  - The isolated PostgreSQL integration suite (`test_integration_postgres`, tags `integration`/`cloud`) is written and BLOCKED until the environment is authorised.
+  - Record: [financial readiness checkpoint](../Engineering/integration/central-crm-financial-readiness-checkpoint.md).
+
+- **Controlled production synchronisation 2026-12-16** (owner prompt "Central CRM — Controlled Production Synchronization Implementation"):
+  - M12 applied (guarded procedure). Capture SQL installed on both channel databases from the reviewed files; `crm_sync_reader` created (Neon requires plaintext role passwords: sent over TLS, stored only in `.env`).
+  - Engine fix: a discrepancy is now stamped repaired after the repair, on the same clock as its detection (it was stamped with the run's start time).
+  - Not changed: the architecture. A continuous worker still needs cloud Redis and a Linux Celery host (T010).
+  - Record: [production synchronisation checkpoint](../Engineering/integration/central-crm-production-sync-checkpoint.md).
+
+## 16. Decision and revision history
+| Date | Change | Previous decision | New decision / status | Reason |
+|---|---|---|---|---|
+| 2026-12-15 | Created from the Phase 2 read-only investigation | — | Proposed | Owner prompt "Phase 2 — Central CRM Database Investigation, Unified Data Model & Master ERD" |
+| 2026-12-15 | Multi-channel alignment | Two sources `ecommerce`/`products` added as CHECK values; mirrors `src_ecommerce`/`src_products` (13/10 tables); optional `crm.product_link`; 7 views without channel dimension; outbound to "the storefront with accounts" | Channel registry; `src_kent_wnl`/`src_kent_fine_touch` (17/10 tables, full catalogue); `master_product` + `channel_product_link`; 11 views with `channel_code`; Global Channel Selector; per-channel outbound feasibility; trigger push evaluated and rejected — still Proposed | Owner prompt "Phase 2 — Final Architecture Alignment" |
+| 2026-12-15 | **Accepted and revised** | Stage 1 hash-diff polling through a read-only role (manifest query, ≈0.5 s per channel), Stage 2 trigger outbox optional and team-built; cadence 15 min/hourly; 11 views; migrations M1–M8 | Trigger-written durable change log as the primary mechanism, NOTIFY wake-up, transaction-id windows, near-real-time worker, nightly reconciliation; status map and test-record tables; 14 views; M1–M6 implemented, M7 deferred, M8 removed | Owner prompt "Phase 3 — Central CRM Database Implementation" (decisions D2–D16) |
+| 2026-12-15 | Implementation status updated | Engine, initial snapshot, API and screens listed as not implemented | Implemented and verified; M9–M11 applied; M7 deferred | Owner prompt "Integrated CRM Implementation"; decision unchanged |
+| 2026-12-16 | Implementation hardened | Audit findings C1–C3, H1–H7 open | Fixes implemented in code; M12 prepared, not applied; linked-identity changes are always recorded as conflicts, never applied automatically | Owner prompt "Synchronization and Data Quality Hardening"; decision otherwise unchanged |
+| 2026-12-16 | Production capture installed | Capture prepared, not installed; M12 not applied | M12 applied; capture and reader installed on both channels; channels live; no continuous worker | Owner prompt "Central CRM — Controlled Production Synchronization Implementation" |
+| 2026-12-16 | Financial reporting rules implemented | Reports took confirmed sales from the status map for historical sales too (540), counted ledger return entries as refunds, could count a Kent WNL order total as a collected payment, and assumed EGP in the UI | One rule module: Option A (channels), B039 (historical), separate collections/refunds/receivables, completeness flags, no inferred amounts or currencies; integration suite prepared (not run) | Owner prompt "Central CRM — Production-Grade Financial Data Quality and Synchronization Readiness" |

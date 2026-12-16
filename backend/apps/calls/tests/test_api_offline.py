@@ -60,6 +60,29 @@ def call_obj(**extra):
         "on_hold": False,
         "muted": True,
         "provider": "simulated",
+        "is_test": True,
+        "leg": lc.LEG_CUSTOMER,
+        "parent_call_id": None,
+        "transfer_mode": "",
+        "queued_at": None,
+        "offered_at": None,
+        "callback_id": None,
+        "follow_up_id": None,
+    }
+    values.update(extra)
+    return SimpleNamespace(**values)
+
+
+def presence_obj(**extra):
+    values = {
+        "state": "available",
+        "state_since": NOW,
+        "last_heartbeat_at": NOW,
+        "user_id": AGENT_ID,
+        "wrap_up_until": None,
+        "wrap_up_call_id": None,
+        "device_status": presence_lc.DEVICE_UNKNOWN,
+        "device_checked_at": None,
     }
     values.update(extra)
     return SimpleNamespace(**values)
@@ -150,9 +173,7 @@ class OperationalAuthorizationTests(SimpleTestCase):
 class OwnershipTests(SimpleTestCase):
     def test_availability_is_always_the_requesting_agents_own(self):
         agent = person(AGENT_PERMS)
-        presence = SimpleNamespace(
-            state="available", state_since=NOW, last_heartbeat_at=NOW, user_id=AGENT_ID
-        )
+        presence = presence_obj()
         with mock.patch.object(services, "set_availability", return_value=presence) as setter:
             response = call_view(
                 views.AvailabilityView,
@@ -239,12 +260,61 @@ class InputValidationTests(SimpleTestCase):
         response = call_view(views.AgentCallListView, person(AGENT_PERMS), "post", {})
         self.assertEqual(response.status_code, 400)
 
-    def test_simulated_incoming_call_requires_agent_number_and_key(self):
+    def test_simulated_incoming_call_requires_number_and_key(self):
+        # No agent is chosen: a test inbound call enters the queue and is routed like any call.
         response = call_view(views.SimulateIncomingView, person(ADMIN_PERMS), "post", {})
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(
-            set(response.data["error"]["fields"]), {"agent_id", "number", "request_key"}
+        self.assertEqual(set(response.data["error"]["fields"]), {"number", "request_key"})
+
+    def test_place_call_takes_exactly_one_number_source(self):
+        for body in (
+            {"number": "+201000000000", "callback_id": str(CALL_ID)},
+            {"callback_id": str(CALL_ID), "follow_up_id": str(CALL_ID)},
+        ):
+            with mock.patch.object(services, "place_call") as place:
+                response = call_view(views.AgentCallListView, person(AGENT_PERMS), "post", body)
+            self.assertEqual(response.status_code, 400, body)
+            place.assert_not_called()
+
+    def test_callback_dial_never_takes_the_number_from_the_client(self):
+        with mock.patch.object(services, "place_call", return_value=call_obj()) as place:
+            response = call_view(
+                views.AgentCallListView,
+                person(AGENT_PERMS),
+                "post",
+                {"callback_id": str(CALL_ID)},
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(place.call_args.args[1], "")
+        self.assertEqual(place.call_args.kwargs["callback_id"], CALL_ID)
+
+    def test_dtmf_digits_are_validated(self):
+        with mock.patch.object(services, "send_dtmf") as send:
+            response = call_view(
+                views.AgentCallDtmfView,
+                person(AGENT_PERMS),
+                "post",
+                {"digits": "1" * (lc.DTMF_MAX_DIGITS + 1)},
+                call_id=CALL_ID,
+            )
+        self.assertEqual(response.status_code, 400)
+        send.assert_not_called()
+
+    def test_transfer_mode_is_validated(self):
+        response = call_view(
+            views.AgentTransferView,
+            person(AGENT_PERMS),
+            "post",
+            {"target_agent_id": str(OTHER_ID), "mode": "conference"},
+            call_id=CALL_ID,
         )
+        self.assertEqual(response.status_code, 400)
+
+    def test_device_status_is_validated(self):
+        response = call_view(
+            views.DeviceStatusView, person(AGENT_PERMS), "put", {"status": "unknown"}
+        )
+        self.assertEqual(response.status_code, 400)
 
     def test_invalid_number_is_reported_on_the_field(self):
         response = call_view(
@@ -280,18 +350,19 @@ class SimulationGateTests(SimpleTestCase):
                 person(ADMIN_PERMS), CALL_ID, "ringing", own_calls_only=False
             )
 
-    def test_incoming_call_for_unknown_agent_is_refused(self):
-        with mock.patch.object(services, "active_users_with_permission") as agents:
-            agents.return_value.filter.return_value.first.return_value = None
-            with self.assertRaises(services.NotFound):
-                services.simulate_incoming_call(
-                    person(ADMIN_PERMS),
-                    agent_id=OTHER_ID,
-                    number="+201000000000",
-                    request_key=CALL_ID,
-                    context=RequestContext(),
-                )
-        agents.assert_called_once_with("calls", "handle_calls")
+    def test_test_incoming_call_is_refused_without_the_test_adapter(self):
+        with (
+            mock.patch.object(services, "simulation_enabled", return_value=False),
+            mock.patch.object(services.dispatch, "enqueue_inbound") as enqueue,
+            self.assertRaises(services.NotFound),
+        ):
+            services.simulate_incoming_call(
+                person(ADMIN_PERMS),
+                number="+201000000000",
+                request_key=CALL_ID,
+                context=RequestContext(),
+            )
+        enqueue.assert_not_called()
 
     def test_invalid_simulated_event_is_refused_not_recorded(self):
         manager = mock.MagicMock()
@@ -316,11 +387,24 @@ class PayloadTests(SimpleTestCase):
         self.assertIsNone(call_payload(call_obj(), NOW, include_agent=False)["agent"])
 
     def test_presence_payload_shows_offline_after_lost_connection(self):
-        stale = SimpleNamespace(
-            state="available", state_since=NOW, last_heartbeat_at=NOW - timedelta(minutes=10)
+        stale = presence_obj(last_heartbeat_at=NOW - timedelta(minutes=10))
+        for body in (presence_payload(stale, NOW), presence_payload(None, NOW)):
+            self.assertEqual((body["state"], body["since"]), ("offline", None))
+            self.assertIsNone(body["wrap_up_until"])
+
+    def test_presence_payload_shows_after_call_work(self):
+        until = NOW + timedelta(seconds=45)
+        body = presence_payload(
+            presence_obj(state="wrap_up", wrap_up_until=until, wrap_up_call_id=CALL_ID), NOW
         )
-        self.assertEqual(presence_payload(stale, NOW), {"state": "offline", "since": None})
-        self.assertEqual(presence_payload(None, NOW), {"state": "offline", "since": None})
+        self.assertEqual((body["state"], body["wrap_up_until"]), ("wrap_up", until))
+        self.assertEqual(body["wrap_up_call_id"], str(CALL_ID))
+
+    def test_event_details_never_include_numbers_or_digits(self):
+        from apps.calls.api.serializers import _event_details
+
+        details = _event_details({"digit_count": 3, "digits": "123", "from_e164": "+20100"})
+        self.assertEqual(details, {"digit_count": 3})
 
 
 class DashboardCalculationTests(SimpleTestCase):
@@ -352,7 +436,15 @@ class DashboardCalculationTests(SimpleTestCase):
         summary, agents = selectors.summarize_agents(rows, NOW)
         self.assertEqual(
             summary,
-            {"total": 6, "available": 1, "busy": 1, "on_call": 1, "on_break": 1, "offline": 2},
+            {
+                "total": 6,
+                "available": 1,
+                "busy": 1,
+                "on_call": 1,
+                "on_break": 1,
+                "wrap_up": 0,
+                "offline": 2,
+            },
         )
         lost = agents[1]
         self.assertEqual((lost["state"], lost["connection_lost"]), ("offline", True))

@@ -1,0 +1,125 @@
+"""Input validation for the business CRM API (the backend is authoritative, T003)."""
+
+from rest_framework import serializers
+
+from apps.business import finance, selectors
+from apps.crm import vocabulary as cv
+
+
+class ListQuery(serializers.Serializer):
+    channel = serializers.CharField(required=False, allow_blank=True, default="")
+    page = serializers.IntegerField(required=False, min_value=1, default=1)
+    page_size = serializers.IntegerField(required=False, min_value=1, max_value=100, default=25)
+    q = serializers.CharField(required=False, allow_blank=True, max_length=100, default="")
+    sort = serializers.CharField(required=False, allow_blank=True, max_length=30, default="")
+
+    def validate_channel(self, value):
+        return selectors.validate_channel(value)
+
+
+class SalesQuery(ListQuery):
+    source = serializers.ChoiceField(
+        choices=(selectors.SOURCE_ALL, selectors.SOURCE_HISTORICAL, selectors.SOURCE_CHANNELS),
+        required=False,
+        default=selectors.SOURCE_ALL,
+    )
+    date_from = serializers.DateField(required=False, allow_null=True, default=None)
+    date_to = serializers.DateField(required=False, allow_null=True, default=None)
+    order_status = serializers.ChoiceField(
+        choices=cv.UNIFIED_ORDER_STATUSES, required=False, allow_blank=True
+    )
+    payment_status = serializers.ChoiceField(
+        choices=cv.UNIFIED_PAYMENT_STATUSES, required=False, allow_blank=True
+    )
+    financial_class = serializers.ChoiceField(
+        choices=finance.FINANCIAL_CLASSES, required=False, allow_blank=True
+    )
+    include_test = serializers.BooleanField(required=False, default=False)
+    group = serializers.ChoiceField(
+        choices=("day", "week", "month", "year"), required=False, default="month"
+    )
+    kind = serializers.ChoiceField(choices=("payment", "refund"), required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        if (
+            attrs.get("date_from")
+            and attrs.get("date_to")
+            and attrs["date_from"] > attrs["date_to"]
+        ):
+            raise serializers.ValidationError({"date_to": ["date_range_invalid"]})
+        return attrs
+
+
+class CustomerQuery(ListQuery):
+    stage = serializers.ChoiceField(choices=cv.LIFECYCLE_STAGES, required=False, allow_blank=True)
+    status = serializers.ChoiceField(
+        choices=(cv.ACTIVE, cv.ARCHIVED), required=False, default=cv.ACTIVE
+    )
+
+
+class ProductQuery(ListQuery):
+    status = serializers.ChoiceField(
+        choices=("active", "hidden", "deleted", "all"), required=False, default="active"
+    )
+    product_type = serializers.CharField(
+        required=False, allow_blank=True, max_length=100, default=""
+    )
+    is_set = serializers.BooleanField(required=False, allow_null=True, default=None)
+    availability = serializers.ChoiceField(
+        choices=("in_stock", "out_of_stock", "not_tracked"), required=False, allow_blank=True
+    )
+    linked = serializers.BooleanField(required=False, allow_null=True, default=None)
+
+
+class CustomerCreate(serializers.Serializer):
+    idempotency_key = serializers.RegexField(r"^[A-Za-z0-9._:-]{8,100}$")
+    customer_type = serializers.ChoiceField(choices=cv.CUSTOMER_TYPES, default=cv.INDIVIDUAL)
+    full_name = serializers.CharField(max_length=200, allow_blank=True, default="")
+    organization_name = serializers.CharField(max_length=200, allow_blank=True, default="")
+    preferred_language = serializers.ChoiceField(choices=("", "ar", "en"), default="")
+    phone = serializers.CharField(max_length=30, allow_blank=True, required=False, default="")
+    email = serializers.CharField(max_length=254, allow_blank=True, required=False, default="")
+
+
+class CustomerUpdate(serializers.Serializer):
+    expected_version = serializers.IntegerField(min_value=1)
+    customer_type = serializers.ChoiceField(choices=cv.CUSTOMER_TYPES, required=False)
+    full_name = serializers.CharField(max_length=200, allow_blank=True, required=False)
+    organization_name = serializers.CharField(max_length=200, allow_blank=True, required=False)
+    preferred_language = serializers.ChoiceField(choices=("", "ar", "en"), required=False)
+
+
+class ContactCreate(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=(cv.PHONE, cv.EMAIL))
+    value = serializers.CharField(max_length=254)
+    make_primary = serializers.BooleanField(default=False)
+
+
+class ReviewLink(serializers.Serializer):
+    customer_id = serializers.UUIDField()
+
+
+class ReviewDismiss(serializers.Serializer):
+    mark_test = serializers.BooleanField(default=False)
+
+
+class Decision(serializers.Serializer):
+    confirm = serializers.BooleanField()
+
+
+class TestMark(serializers.Serializer):
+    channel = serializers.ChoiceField(choices=cv.SALES_CHANNELS)
+    entity = serializers.ChoiceField(choices=cv.TEST_RECORD_ENTITIES)
+    source_pk = serializers.CharField(max_length=200)
+    reason = serializers.CharField(max_length=300, allow_blank=True, default="")
+
+
+class NewMaster(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=cv.MASTER_KINDS, default="item")
+    name_ar = serializers.CharField(max_length=300, allow_blank=True, default="")
+    name_en = serializers.CharField(max_length=300, allow_blank=True, default="")
+    product_code = serializers.RegexField(cv.PRODUCT_CODE_PATTERN, required=False, allow_blank=True)
+
+
+class LinkToMaster(serializers.Serializer):
+    master_product_id = serializers.UUIDField()

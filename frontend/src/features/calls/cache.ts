@@ -7,7 +7,7 @@
 import { type QueryClient, type QueryKey, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
-import { type Call, isOpen, type Overview, type Workspace } from "./api";
+import { type ActiveCall, type Call, isOpen, type Overview, type Workspace } from "./api";
 
 /** Insert or replace by id, keeping the list ordered by start time (newest first). */
 function upsertNewestFirst(calls: Call[], call: Call): Call[] {
@@ -24,8 +24,21 @@ export function withCallInWorkspace(workspace: Workspace, call: Call): Workspace
     const presence =
       workspace.presence.state === "on_call"
         ? workspace.presence
-        : { state: "on_call" as const, since: call.started_at };
-    return { ...workspace, active_call: call, presence };
+        : {
+            ...workspace.presence,
+            state: "on_call" as const,
+            since: call.started_at,
+            wrap_up_until: null,
+            wrap_up_call_id: null,
+          };
+    // Transfer details are not part of a call response: keep the known ones for the same call.
+    const previous = workspace.active_call?.id === call.id ? workspace.active_call : null;
+    const active: ActiveCall = {
+      ...call,
+      transfer: previous?.transfer ?? null,
+      transferred_from: previous?.transferred_from ?? null,
+    };
+    return { ...workspace, active_call: active, presence };
   }
   return {
     ...workspace,

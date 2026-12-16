@@ -32,6 +32,7 @@ import { formatDateTime } from "../../lib/format";
 import {
   type Call,
   type CallDetail,
+  type CallEvent,
   type CallFilters,
   type CallPage,
   type CallStatus,
@@ -94,6 +95,7 @@ const PRESENCE_TONES: Record<PresenceState, Tone> = {
   available: "green",
   busy: "amber",
   on_call: "sky",
+  wrap_up: "sky",
   break: "amber",
   offline: "neutral",
 };
@@ -104,6 +106,7 @@ export function PresenceBadge({ state }: { state: PresenceState }) {
 }
 
 const STATUS_TONES: Record<CallStatus, Tone> = {
+  queued: "amber",
   ringing: "amber",
   in_progress: "sky",
   completed: "green",
@@ -415,14 +418,17 @@ export function CallHistoryView({
 }
 
 /** One call with its timeline. */
-export function CallDetailView({
+export function CallDetailView<T extends CallDetail>({
   queryKey,
   load,
   backTo,
+  extra,
 }: {
   queryKey: string;
-  load: () => Promise<CallDetail>;
+  load: () => Promise<T>;
   backTo: string;
+  /** Further panels for this call (operations staff: outcome, recordings, quality). */
+  extra?: (call: T) => ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const lang = useLang();
@@ -474,30 +480,54 @@ export function CallDetailView({
               <Item label={t("calls.totalTime")}>
                 <span className="tabular-nums">{formatDuration(call.data.total_seconds)}</span>
               </Item>
+              {call.data.leg !== "customer" && (
+                <Item label={t("calls.legLabel")}>{t(`calls.leg.${call.data.leg}`)}</Item>
+              )}
             </dl>
             <p className="ui-hint mt-4">{t("calls.durationsNote")}</p>
           </Card>
           <Card title={t("history.timeline")}>
-            <ol className="space-y-3">
-              {call.data.events.map((event) => (
-                <li key={event.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                  <span className="text-fg-muted tabular-nums">
-                    {formatDateTime(event.occurred_at, lang)}
-                  </span>
-                  <span className="font-medium text-fg">
-                    {t(`calls.events.${event.event_type}`, { defaultValue: event.event_type })}
-                  </span>
-                  <span className="text-fg-muted">
-                    · {event.actor?.full_name ?? t(`calls.source.${event.source}`)}
-                  </span>
-                  {!event.applied && <Badge>{t("calls.notApplied")}</Badge>}
-                </li>
-              ))}
-            </ol>
+            <CallTimeline events={call.data.events} />
           </Card>
+          {extra?.(call.data)}
         </>
       )}
     </div>
+  );
+}
+
+/** A call's events in order. Shows safe details only (counts, modes): never digits or numbers. */
+export function CallTimeline({ events }: { events: CallEvent[] }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  if (events.length === 0) return <p className="ui-hint">{t("history.noEvents")}</p>;
+  return (
+    <ol className="space-y-3" data-testid="call-timeline">
+      {events.map((event) => {
+        const digits = event.details.digit_count;
+        const mode = event.details.mode;
+        return (
+          <li key={event.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="text-fg-muted tabular-nums">
+              {formatDateTime(event.occurred_at, lang)}
+            </span>
+            <span className="font-medium text-fg">
+              {t(`calls.events.${event.event_type}`, { defaultValue: event.event_type })}
+            </span>
+            {typeof digits === "number" && (
+              <span className="text-fg-muted">· {t("calls.digitCount", { count: digits })}</span>
+            )}
+            {(mode === "blind" || mode === "attended") && (
+              <span className="text-fg-muted">· {t(`transfer.modes.${mode}`)}</span>
+            )}
+            <span className="text-fg-muted">
+              · {event.actor?.full_name ?? t(`calls.source.${event.source}`)}
+            </span>
+            {!event.applied && <Badge>{t("calls.notApplied")}</Badge>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

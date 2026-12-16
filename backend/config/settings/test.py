@@ -19,6 +19,10 @@ from .base import *  # noqa: F403
 from .base import configure_redis
 
 FTEC_ENVIRONMENT = "test"
+
+# Development and tests may run without a telephone network: the test adapter is the default
+# here only (never in production; apps.telephony.registry enforces it).
+TELEPHONY_PROVIDER = TELEPHONY_PROVIDER or "simulated"  # noqa: F405
 DEBUG = False
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
 SESSION_COOKIE_SECURE = False
@@ -38,6 +42,47 @@ if FTEC_TEST_DATABASE_CONFIGURED:
     DATABASES = {"default": _default}
 else:
     DATABASES = {}  # dummy backend: any database use fails loudly (runner reports BLOCKED)
+
+# --- Channel databases (synchronisation integration suite, tag `integration`) ----------------
+# Tests never use the shared channel databases: only disposable, isolated copies built for the
+# suite (one Neon test project or branch per channel, database `neondb`). Owner URL: creates the
+# synthetic channel schema and installs the capture SQL there; sync URL: the crm_sync_reader
+# login of that same isolated database. Unset → the integration tests are BLOCKED.
+_CHANNEL_ENV = {"kent_wnl": "KENT_WNL", "kent_fine_touch": "KENT_FINE_TOUCH"}
+FTEC_CHANNEL_SNAPSHOT_URLS = {
+    code: env_optional(f"FTEC_TEST_{name}_OWNER_URL") or "" for code, name in _CHANNEL_ENV.items()
+}
+FTEC_CHANNEL_SYNC_URLS = {
+    code: env_optional(f"FTEC_TEST_{name}_SYNC_URL") or "" for code, name in _CHANNEL_ENV.items()
+}
+
+
+def _endpoint(url: str) -> str:
+    from urllib.parse import urlsplit
+
+    return (urlsplit(url).hostname or "").replace("-pooler", "")
+
+
+_shared_endpoints = {
+    _endpoint(os.environ.get(key, ""))
+    for key in (
+        "FTEC_ECOMMERCE_DATABASE_URL",
+        "FTEC_PRODUCTS_DATABASE_URL",
+        "FTEC_KENT_WNL_SYNC_URL",
+        "FTEC_KENT_FINE_TOUCH_SYNC_URL",
+        "FTEC_DATABASE_URL",
+        "FTEC_DATABASE_MIGRATION_URL",
+    )
+} - {""}
+for _url in [*FTEC_CHANNEL_SNAPSHOT_URLS.values(), *FTEC_CHANNEL_SYNC_URLS.values()]:
+    if _url and _endpoint(_url) in _shared_endpoints:
+        raise ImproperlyConfigured(
+            "A test channel database must be an isolated copy, never a shared channel or CRM "
+            "database endpoint."
+        )
+FTEC_TEST_CHANNELS_CONFIGURED = all(FTEC_CHANNEL_SNAPSHOT_URLS.values()) and all(
+    FTEC_CHANNEL_SYNC_URLS.values()
+)
 
 REDIS_URL = redis_from_url(env_optional("FTEC_TEST_REDIS_URL"), variable="FTEC_TEST_REDIS_URL")
 _redis = configure_redis(REDIS_URL, "ftec-test")

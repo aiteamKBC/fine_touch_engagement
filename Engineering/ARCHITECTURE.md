@@ -73,7 +73,9 @@ flowchart TB
       CORE["core 🟢<br/>health · env checks · DB target guard"]
       ACC["accounts 🟢 users, roles, invitations, recovery, sessions, MFA"]
       AUD["audit 🟢"]
-      CUS["customers 🟡"]
+      CUS["crm 🟢 shared customer master (schema crm)"]
+      LEA["leads 🟢 opportunities (foundation)"]
+      HIS["sales_history 🟢 historical customers and sales + import"]
       TELM["telephony 🟢 port + simulated adapter · 🔴 real adapter"]
       CAL["calls 🟢 calls, events, operations API"]
       PRE["presence 🟢 availability"]
@@ -88,6 +90,7 @@ flowchart TB
   TASKS --> MOD
 ```
 - Modules call each other only through `services` / `selectors`. FK direction follows dependency direction ([database.md §4](./database.md#4-database-ownership-and-access-boundaries)).
+- **Shared CRM exception (B035/T022):** the Fine Touch e-commerce backend connects to the same Neon database, but only to execute the approved operations in schema `crm` (no table access, no access to `public`). Package: [integration/shared-crm/](./integration/shared-crm/README.md).
 - Provider code lives only in adapters behind ports (T011, T013). The only adapter so far is the **simulated** telephony provider in `apps/telephony/` (T021). No real provider adapter exists.
 
 | Module | Responsibility | State |
@@ -95,12 +98,18 @@ flowchart TB
 | core | Shared kernel: health, environment checks, Neon target verification, (future) business calendar | 🟢 health + guards · 🟡 calendar |
 | accounts | Identity and access: users, roles (Groups), invitations, password recovery, single active session, lockout, TOTP MFA, user management API, break-glass commands | 🟢 Implemented (Phase 2) |
 | audit | Append-only audit events, audit log API | 🟢 Implemented (Phase 2) |
-| customers | Customer profiles, phones, external references | 🟡 (B027) · 🔴 external refs |
+| crm | Shared customer master in PostgreSQL schema `crm` (B035/T022, B036/T023): customers (one per phone number), phones and e-mail, addresses, external identity links, commercial lifecycle and conversion history, idempotency, audit; SQL operations shared with the e-commerce backend (guest checkout: `resolve_customer_by_phone`) | 🟢 database foundation (2026-12-13) · e-commerce role 🟡 Proposed · CRM UI not started |
+| sales_history | Historical customers and sales from the owner's Excel workbooks (B039/T027; design from B037/T024), including the customer register: schema `sales_history` (import batches, source files, every source row with provenance, historical sales, reconciliation), stdlib .xlsx reader, dry-run/digest-bound import command. Not an order system; no live side effects | 🟢 implemented 2026-12-15 (B039/T027); migrations applied, import executed (555 sales, 524 customers) |
+| leads | Engagement Center private lead management (B036/T023): sales opportunities and enquiries of CRM customers (kind, source channel, product interest, responsible employee, origin call, requested follow-up) | 🟢 data foundation (2026-12-13) · screens, closing and follow-up tasks not started |
 | telephony | Call-control port (`ports.py`), provider registry, adapters; later queues and numbers | 🟢 port + simulated adapter (T021) · 🔴 real adapter, queues, numbers (B018–B020) |
 | calls | Calls and call events, lifecycle rules, agent and operations API, overview and history read models; later dispositions and callbacks | 🟢 Call, CallEvent (Phase 3A) · 🟡 dispositions, callbacks |
 | presence | Agent availability (Available, Busy, On a call, On break, Offline) and its history | 🟢 Phase 3A · 🟡 wrap-up/Away (B022) |
 | recordings · ai_insights | Recording metadata, transcripts, analysis | 🔴 (T012, B024, B026) |
 | messaging · followups · notifications · reporting | WhatsApp, follow-ups, notifications, exports | 🟡/🔴 (B028, B029, B032, B031) |
+
+> **Central CRM direction (2026-12-15, B039 §4a / T027 §7.5).** This database is the central CRM. It will consolidate historical, e-commerce and product-catalogue data into one business data model (unified search, filtering and reporting), with selective two-way synchronisation (notably customer creation and updates). Products stay administered in their source applications; CRM-owned data stays read and write. Directions, operations, ownership, conflict rules and triggers are Phase 2 decisions; nothing is implemented. See [integration/central-crm-synchronization.md](./integration/central-crm-synchronization.md).
+
+> **Central CRM multi-channel database (2026-12-15, B040 / T028, implemented).** Modules `apps.channel_mirror` (per-channel mirror tables generated from `spec.py`, the synchronisation allow-list), `apps.channel_sync` (schema `sync`: per-channel state, idempotent inbox, conflicts, outbound commands; channel-side capture SQL generator) and `apps.unified` (schema `unified`: read views with `channel_code` for the Global Channel Selector). Channel-side triggers write to a durable change log in each channel database; a CRM worker (not built) pulls it in transaction-id windows, re-reads rows by key and applies them idempotently, with periodic reconciliation. Triggers never contact remote systems. See [schema/central-crm-master-model.md](./schema/central-crm-master-model.md).
 
 ## 3. Layered architecture (T003, Accepted)
 ```mermaid
@@ -233,6 +242,28 @@ sequenceDiagram
 ```
 Rules R1–R9 and the per-workflow designs are in [schema/transactional-workflows.md](./schema/transactional-workflows.md).
 
+## 7a. Call-centre engine (🟢 implemented 2026-12-14, [T025](../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md), [T026](../TDR/T026-recording-processing-and-quality-evaluation-foundation.md))
+The same application runs before and after provider integration: provider work is limited to an adapter behind the port, network and media configuration, and acceptance tests.
+
+```mermaid
+flowchart LR
+  P["Provider adapter (port v2)<br/>today: test adapter or 'none'"] -- "normalised events (signed intake)" --> S["calls.services<br/>idempotent ingest"]
+  S --> Q["calls.dispatch<br/>FIFO queue · longest-idle agent · capacity lock"]
+  Q -- "offer (after commit)" --> P
+  A["Agent workspace"] -- "answer · decline · hold · mute · DTMF · transfer · hang up" --> S
+  S -- "commands after commit" --> P
+  S --> W["presence: on_call → wrap_up → ready"]
+  S --> CB["callbacks (missed calls)"]
+  A -- "outcome" --> O["outcomes → customer directory port<br/>(local_crm today, e-commerce later)"]
+  M["maintenance (requests · beat · command)"] --> Q
+  S -- "after commit" --> RT["/ws/live/ refresh hints<br/>(polling fallback)"]
+  P -. "recording_available" .-> R["recordings (switched off)"]
+```
+
+- **Modules:** `telephony` (port, registry, test and unconfigured adapters, webhook verification), `calls` (lifecycle, dispatch, transfers, callbacks, maintenance, realtime, analytics, diagnostics), `presence`, `leads`, `customer_directory` (port and `local_crm`/`none` adapters), `recordings` and `quality`.
+- **Media** never passes through Django. The browser has a provider-neutral media boundary (`frontend/src/features/media/session.ts`) that reports "not connected" until a provider SDK is integrated; the audio-device check is local.
+- **Test calls** follow exactly the same rules as real calls; they are only flagged and excluded from figures.
+
 ## 8. Future telephony and AI processing (🔴 Blocked: B018, B024, B026, T012, T013)
 ```mermaid
 flowchart LR
@@ -263,7 +294,8 @@ No external AI API is called and no real call is placed until B018/B026 are appr
 ## 10. Real-time communication
 - 🟢 Channels on the same origin, behind `AllowedHostsOriginValidator` and `AuthMiddlewareStack`. Only `/ws/health/` exists.
 - 🟢 The channel layer uses the remote Redis (prefix `ftec`). It is **disabled** while `FTEC_REDIS_URL` is unset: system check `core.W001` fires and health reports `not_configured`.
-- 🟡 Future groups: per-agent, supervisor board, call updates (T009).
+- 🟢 `/ws/live/` (2026-12-14, T025): per-agent and operations groups carry data-free refresh hints after commit. Without a channel layer the socket closes with 4503 and the UI keeps polling.
+- 🟡 Future groups: supervisor board (T009, B030).
 - 🟢 **Phase 3A uses HTTP polling instead** (T021): the agent workspace polls `agent/workspace/` every 4 s, also in background tabs. That request is also the presence heartbeat. The operations overview polls every 10 s. No WebSocket is claimed for operations.
 
 ## 11. Security architecture (detail: [SECURITY.md](./SECURITY.md))
@@ -304,6 +336,13 @@ backend/
   apps/calls/             Phase 3A: Call, CallEvent; lifecycle.py (pure transition rules),
                           phone.py (E.164), services.py (use cases, T020), selectors.py
                           (history, overview), permissions.py, api/; migrations 0001–0002
+                          B036: CallOutcome; dispositions.py (pure outcome rules),
+                          record_call_outcome, caller identification; migration 0003
+  apps/crm/               Shared customer master (schema crm): models, vocabulary,
+                          normalization, services/selectors (SQL operations); 0001–0004
+  apps/leads/             B036: Opportunity; services.open_opportunity, selectors; 0001
+  apps/sales_history/     B037: xlsx.py (stdlib reader), parsing.py, planning.py, services.py,
+                          management/commands/import_sales_history.py; migrations 0001, 0002 (B039)
   apps/presence/          Phase 3A: AgentPresence, PresenceEvent; lifecycle.py, services.py,
                           selectors.py; migration 0001
   apps/accounts/signals.py  sessions_ended (sign-out/expiry → calls ends the agent's activity)

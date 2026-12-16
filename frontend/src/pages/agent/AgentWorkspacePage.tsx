@@ -1,12 +1,18 @@
 /**
- * Agent workspace: availability, dial pad, the current call and recent calls.
+ * Agent workspace: availability, audio devices, dial pad, the current call (controls, keypad,
+ * transfer, caller, timeline), the call outcome with after-call work, callbacks, follow-ups and
+ * recent calls.
+ *
  * The workspace request doubles as the availability heartbeat, so it keeps polling while the tab
- * is in the background. Every rule (who may call, which action is valid now) is enforced by the
- * backend; the buttons only reflect the state it reports.
+ * is in the background; live updates (when the server offers them) only make changes appear
+ * sooner. Every rule (who may call, which action is valid now) is enforced by the backend; the
+ * buttons only reflect the state it reports.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowRightLeft,
   Delete,
+  Grid3x3,
   Headset,
   Mic,
   MicOff,
@@ -16,8 +22,11 @@ import {
   PhoneIncoming,
   PhoneOff,
   Play,
+  Radio,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
@@ -32,6 +41,7 @@ import {
 } from "../../components/ui";
 import { useSession } from "../../features/auth/api";
 import {
+  type ActiveCall,
   type AgentAction,
   allowedActions,
   allowedRemoteEvents,
@@ -51,6 +61,10 @@ import {
   type Workspace,
 } from "../../features/calls/api";
 import { useCallUpdates, withCallInWorkspace } from "../../features/calls/cache";
+import { type LiveStatus, useLiveUpdates } from "../../features/calls/live";
+import { AudioSetup } from "../../features/media/AudioSetup";
+import { playRingAlert } from "../../features/media/devices";
+import { providerMediaSession } from "../../features/media/session";
 import {
   ButtonSpinner,
   CallTable,
@@ -66,6 +80,10 @@ import {
 import { formatDateTime } from "../../lib/format";
 import { UnexpectedResponseError } from "../../lib/http";
 import { AgentWorkspacePage as AgentWelcome } from "../AccountPages";
+import { CallerPanel, Keypad, LiveTimeline, TransferPanel } from "./CallPanels";
+import { OutcomeCard, WrapUpBar } from "./OutcomePanel";
+import { MyEvaluationsPanel, PreviewDialer } from "./PreviewPanels";
+import { CallbacksPanel, FollowUpsPanel } from "./WorkQueues";
 
 export const WORKSPACE_POLL_MS = 4000;
 
@@ -106,10 +124,25 @@ function Workspace() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: WORKSPACE_QUERY_KEY });
   // Call requests answer with the call itself: show it at once, then refresh in the background.
   const updates = useCallUpdates<Workspace>(WORKSPACE_QUERY_KEY, withCallInWorkspace);
+  const live = useLiveUpdates();
+  // The last ended call whose outcome the agent may still record (until hidden or replaced).
+  const [dismissed, setDismissed] = useState<string | null>(null);
 
   if (workspace.isPending) return <Spinner />;
   if (!workspace.data) return <ErrorAlert error={workspace.error} />;
   const data = workspace.data;
+  const active = data.active_call;
+  const classifiable =
+    active && active.status === "in_progress" && active.leg !== "consult" ? active : null;
+  const afterCallId =
+    data.presence.state === "wrap_up" ? data.presence.wrap_up_call_id : (ended?.id ?? null);
+  const outcomeCallId = classifiable?.id ?? (active ? null : afterCallId);
+  const showOutcome =
+    outcomeCallId !== null && outcomeCallId !== dismissed && ended?.leg !== "consult";
+  const canDial =
+    data.telephony.available &&
+    !active &&
+    (data.presence.state === "available" || data.presence.state === "busy");
 
   return (
     <div className="space-y-6">
@@ -118,7 +151,23 @@ function Workspace() {
         description={t("workspace.subtitle")}
         actions={<PresenceBadge state={data.presence.state} />}
       />
+      <ConnectionIndicators data={data} live={live} />
       {data.simulation && <SimulationNotice />}
+      {!data.telephony.configured && (
+        <Alert tone="warning">
+          <span data-testid="telephony-not-configured">{t("telephony.notConfigured")}</span>
+        </Alert>
+      )}
+      {data.telephony.configured && !data.telephony.available && (
+        <Alert tone="error">
+          <span data-testid="telephony-unavailable">{t("telephony.unavailable")}</span>
+        </Alert>
+      )}
+      {data.presence.device_status !== "ready" && data.presence.state !== "offline" && (
+        <Alert tone="info">{t("audio.preShiftReminder")}</Alert>
+      )}
+      <WrapUpBar data={data} />
+      <IncomingAlert call={active} />
       {workspace.isError &&
         (workspace.error instanceof UnexpectedResponseError ? (
           <ErrorAlert error={workspace.error} />
@@ -135,6 +184,18 @@ function Workspace() {
             simulation={data.simulation}
             updates={updates}
           />
+          {showOutcome && outcomeCallId && (
+            <OutcomeCard
+              key={outcomeCallId}
+              callId={outcomeCallId}
+              duringCall={classifiable !== null}
+              onDismiss={
+                classifiable || data.presence.state === "wrap_up"
+                  ? undefined
+                  : () => setDismissed(outcomeCallId)
+              }
+            />
+          )}
           <Card
             title={t("workspace.recent")}
             actions={
@@ -153,7 +214,12 @@ function Workspace() {
         </div>
         <div className="space-y-6">
           <Availability data={data} onChanged={refresh} />
+          <AudioSetup serverStatus={data.presence.device_status} />
           <Dialer data={data} updates={updates} />
+          <PreviewDialer canDial={canDial} onPlaced={updates.applied} />
+          <CallbacksPanel canDial={canDial} onPlaced={updates.applied} />
+          <FollowUpsPanel canDial={canDial} onPlaced={updates.applied} />
+          <MyEvaluationsPanel />
         </div>
       </div>
     </div>
@@ -166,6 +232,7 @@ function Availability({ data, onChanged }: { data: Workspace; onChanged: () => u
   const change = useMutation({ mutationFn: setAvailability, onSettled: onChanged });
   const onCall = data.presence.state === "on_call";
   const current = data.presence.state;
+  const wrapUp = current === "wrap_up";
 
   return (
     <Card title={t("workspace.availability")}>
@@ -196,7 +263,11 @@ function Availability({ data, onChanged }: { data: Workspace; onChanged: () => u
         })}
       </div>
       <p className="ui-hint mt-3">
-        {onCall ? t("workspace.availabilityLocked") : t("workspace.availabilityHelp")}
+        {onCall
+          ? t("workspace.availabilityLocked")
+          : wrapUp
+            ? t("workspace.availabilityWrapUp")
+            : t("workspace.availabilityHelp")}
       </p>
       {data.presence.since && (
         <p className="ui-hint mt-1">
@@ -239,7 +310,17 @@ function Dialer({ data, updates }: { data: Workspace; updates: CallUpdates }) {
 
   const ready = data.presence.state === "available" || data.presence.state === "busy";
   const busy = data.active_call !== null;
-  const reason = busy ? t("workspace.inCall") : ready ? null : t("workspace.notReady");
+  const reason = !data.telephony.configured
+    ? t("telephony.dialUnavailable")
+    : !data.telephony.available
+      ? t("telephony.dialUnreachable")
+      : busy
+        ? t("workspace.inCall")
+        : data.presence.state === "wrap_up"
+          ? t("workspace.inWrapUp")
+          : ready
+            ? null
+            : t("workspace.notReady");
   const pending = call.isPending;
   // The number cannot change while a call is being placed: editing would start a new attempt.
   const locked = Boolean(reason) || pending;
@@ -253,7 +334,7 @@ function Dialer({ data, updates }: { data: Workspace; updates: CallUpdates }) {
 
   return (
     <Card title={t("workspace.dialer")}>
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} className="space-y-4" data-dialpad>
         <div className="space-y-1.5">
           <label htmlFor="dial-number" className="ui-label">
             {t("workspace.number")}
@@ -308,6 +389,7 @@ function Dialer({ data, updates }: { data: Workspace; updates: CallUpdates }) {
           {pending ? <ButtonSpinner /> : <Phone aria-hidden className="size-4" />}
           {pending ? t("workspace.placing") : t("workspace.call")}
         </Button>
+        <p className="ui-hint">{t("workspace.previewDialling")}</p>
         <SlowRequestNotice active={pending} />
       </form>
     </Card>
@@ -359,6 +441,7 @@ function CurrentCall({
     onSettled: release,
   });
   const pending = action.isPending || remote.isPending;
+  const [tool, setTool] = useState<"keypad" | "transfer" | null>(null);
   const once = (run: () => void) => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -383,14 +466,20 @@ function CurrentCall({
     );
   }
 
-  const incoming = call.direction === "inbound" && call.status === "ringing";
+  const presented = call.direction === "inbound" || call.leg !== "customer";
+  const incoming = presented && call.status === "ringing";
   const connected = call.status === "in_progress";
   const timerFrom = call.answered_at ?? call.started_at;
   const heading = incoming
-    ? t("workspace.incoming")
+    ? call.leg === "customer"
+      ? t("workspace.incoming")
+      : t(`workspace.incomingLeg.${call.leg}`, { name: call.transferred_from?.full_name ?? "—" })
     : connected
-      ? t("workspace.connected")
+      ? call.leg === "consult"
+        ? t("workspace.consulting", { name: call.transferred_from?.full_name ?? "—" })
+        : t("workspace.connected")
       : t("workspace.calling");
+  const media = providerMediaSession();
   const actions = allowedActions(call);
   const remoteEvents = simulation && call.simulated ? allowedRemoteEvents(call) : [];
 
@@ -431,6 +520,11 @@ function CurrentCall({
           </p>
         </div>
 
+        {!media.available && connected && !call.simulated && (
+          <p className="ui-hint mt-3" data-testid="media-not-connected">
+            {t("telephony.mediaNotConnected")}
+          </p>
+        )}
         <div className="mt-5 flex flex-wrap gap-2">
           {actions.map((name) => {
             const Icon = ACTION_ICONS[name];
@@ -449,7 +543,41 @@ function CurrentCall({
               </Button>
             );
           })}
+          {connected && call.leg !== "consult" && (
+            <>
+              <Button
+                variant="secondary"
+                aria-pressed={tool === "keypad"}
+                onClick={() => setTool(tool === "keypad" ? null : "keypad")}
+              >
+                <Grid3x3 aria-hidden className="size-4" />
+                {t("keypad.toggle")}
+              </Button>
+              <Button
+                variant="secondary"
+                aria-pressed={tool === "transfer" || call.transfer !== null}
+                onClick={() => setTool(tool === "transfer" ? null : "transfer")}
+              >
+                <ArrowRightLeft aria-hidden className="size-4" />
+                {t("transfer.toggle")}
+              </Button>
+            </>
+          )}
         </div>
+        {connected && (tool === "keypad" || tool === "transfer" || call.transfer) && (
+          <div className="mt-5 border-t border-line pt-4">
+            {tool === "keypad" && !call.transfer ? (
+              <Keypad call={call} />
+            ) : (
+              <TransferPanel call={call} />
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+        {call.leg !== "consult" && <CallerPanel callId={call.id} />}
+        <LiveTimeline callId={call.id} version={callVersion(call)} />
       </div>
 
       {remoteEvents.length > 0 && (
@@ -481,4 +609,77 @@ function CurrentCall({
       </div>
     </Card>
   );
+}
+
+/** Changes whenever the workspace reports a change to the call (status, controls, transfer). */
+function callVersion(call: ActiveCall): string {
+  return [
+    call.status,
+    call.on_hold,
+    call.muted,
+    call.transfer?.status ?? "",
+    call.ended_at ?? "",
+  ].join("|");
+}
+
+function ConnectionIndicators({ data, live }: { data: Workspace; live: LiveStatus }) {
+  const { t } = useTranslation();
+  const telephony = data.telephony.test_mode
+    ? "test"
+    : !data.telephony.configured
+      ? "not_configured"
+      : !data.telephony.available
+        ? "unavailable"
+        : data.telephony.state === "healthy"
+          ? "connected"
+          : "configured";
+  const media = providerMediaSession().available ? "available" : "not_connected";
+  return (
+    <ul
+      aria-label={t("telephony.indicators")}
+      className="flex flex-wrap gap-2 text-xs"
+      data-testid="connection-indicators"
+    >
+      <li className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1">
+        <Radio aria-hidden className="size-3.5 text-walnut" />
+        {t(`telephony.state.${telephony}`)}
+      </li>
+      <li className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1">
+        <Headset aria-hidden className="size-3.5 text-walnut" />
+        {t(`telephony.media.${media}`)}
+      </li>
+      <li className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1">
+        {live === "live" ? (
+          <Wifi aria-hidden className="size-3.5 text-walnut" />
+        ) : (
+          <WifiOff aria-hidden className="size-3.5 text-fg-muted" />
+        )}
+        {t(`telephony.live.${live}`)}
+      </li>
+    </ul>
+  );
+}
+
+const RING_INTERVAL_MS = 3000;
+
+/** Sound and tab-title alert while a call rings at this agent. */
+function IncomingAlert({ call }: { call: ActiveCall | null }) {
+  const { t } = useTranslation();
+  const ringing =
+    call !== null &&
+    call.status === "ringing" &&
+    (call.direction === "inbound" || call.leg !== "customer");
+  const label = t("workspace.incoming");
+  useEffect(() => {
+    if (!ringing) return;
+    const original = document.title;
+    document.title = `${label} · ${original}`;
+    playRingAlert();
+    const timer = window.setInterval(playRingAlert, RING_INTERVAL_MS);
+    return () => {
+      window.clearInterval(timer);
+      document.title = original;
+    };
+  }, [ringing, label]);
+  return null;
 }

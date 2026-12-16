@@ -4,8 +4,8 @@
 |---|---|
 | **ID** | T013 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
-| **Status** | **Proposed** |
+| **Last updated** | 2026-12-14 |
+| **Status** | **Proposed** · engine registry built in [T026](./T026-recording-processing-and-quality-evaluation-foundation.md) with only `disabled`; no engine approved |
 | **Approved by owner** | No |
 
 ## 1. Technical context
@@ -57,3 +57,4 @@ Benchmark report before selection.
 | Date | Change | Status |
 |---|---|---|
 | 2026-12-12 | Created in Phase 1 Stage A | Proposed |
+| 2026-12-14 | Engine registry and processing jobs built (T026); no external engine | Proposed |

@@ -66,7 +66,7 @@ Fields (**indicative**):
 | Column | PostgreSQL type | Null | Default | Key | Constraints / notes |
 |---|---|---|---|---|---|
 | id | uuid | no | `uuid7()` (app) | PK | — |
-| customer_id | uuid | yes | — | FK → `customers_customer.id` | `PROTECT`; NULL while the number is unmatched (B027) |
+| customer_id | uuid | yes | — | FK → `crm.customer.id` (schema `crm`, B035) | `PROTECT`; NULL while the number is unmatched (B027) |
 | channel | varchar(16) | no | `'whatsapp'` | — | CHECK IN (`whatsapp`). Provider-neutral column. |
 | customer_e164 | varchar(16) | no | — | — | E.164 CHECK (database.md §7) |
 | status | varchar(16) | no | `'open'` | — | CHECK IN (`open`,`closed`) |

@@ -9,7 +9,7 @@ Governed by:
 
 Replaces the former `LOCAL_DEVELOPMENT.md` (local-first; superseded 2026-12-12).
 
-Last updated: 2026-12-12
+Last updated: 2026-12-14 (production settings and VPS deployment preparation)
 
 > **Cloud-first.** Shared cloud services are the normal workflow. Developer machines are for editing, documentation, Git and review. They do not need to run PostgreSQL, Redis, Celery, Django or a frontend dev server.
 >
@@ -22,7 +22,7 @@ Last updated: 2026-12-12
 |---|---|---|---|---|---|
 | **Primary cloud database / shared development** | `config.settings.development` | The existing Fine Touch Neon database (pooled for the app, direct for migrations); existing account approved for development and authorised migrations (owner, 2026-12-12) | Redis on the existing Linux server (`FTEC_REDIS_URL`) | Existing Fine Touch Linux server (Daphne + Celery + reverse proxy) | 🟢 Database connected; foundation + Phase 2 migrated · 🔴 server deployment and Redis **not done** |
 | **Test (isolated)** | `config.settings.test` | **None.** The owner decided on 2026-12-12 not to create a separate test database or branch. The settings still accept `FTEC_TEST_DATABASE_URL` if one is approved later; it must differ from the primary database. | Optional `FTEC_TEST_REDIS_URL`; Celery eager, in-memory | Workstation or CI | Offline tests run · 🔴 database tests **BLOCKED** (never run against the primary database) |
-| **Production** | not created | Undecided (B016) | Undecided | Undecided | 🔴 Blocked (B016/B017) |
+| **Production** | `config.settings.production` (2026-12-14) | The existing Fine Touch Neon database (B034), same `FTEC_DATABASE_*` variables | Redis on the VPS (loopback); Celery worker + beat and Channels on the VPS | Existing VPS (nginx + Daphne + Celery), handover in [deploy/README.md](../deploy/README.md) | 🟡 Configuration prepared and verified locally · 🔴 **not deployed** (deployment engineer) |
 | *Workstation* | none required | none | none | — | Editing, docs, Git, review, offline checks |
 
 The environment is always explicit. `manage.py`, ASGI and Celery read `.env` (git-ignored) at the repository root, or real environment variables on the server. There is **no default** `DJANGO_SETTINGS_MODULE`.
@@ -32,7 +32,7 @@ Template with placeholders: [`.env.example`](../.env.example). Real values live 
 
 | Variable | Required in | Secret | Purpose / rules |
 |---|---|---|---|
-| `DJANGO_SETTINGS_MODULE` | all | no | `config.settings.development` or `config.settings.test`. Any other value fails system check `core.E001`. |
+| `DJANGO_SETTINGS_MODULE` | all | no | `config.settings.production`, `config.settings.development` or `config.settings.test`. Any other value fails system check `core.E001`. |
 | `DJANGO_SECRET_KEY` | all | **yes** | No default. A distinct value per environment. |
 | `DJANGO_DEBUG` | all | no | `false` except deliberate debugging. |
 | `DJANGO_ALLOWED_HOSTS` | all | no | Comma-separated server host names. |
@@ -48,9 +48,41 @@ Template with placeholders: [`.env.example`](../.env.example). Real values live 
 | `FTEC_REDIS_URL` | development (when provisioned) | **yes** | `rediss://…?ssl_cert_reqs=required`. If unset, Channels and Celery are disabled (warning `core.W001`); a non-TLS URL raises `core.W002`. |
 | `FTEC_TEST_DATABASE_URL` + `FTEC_TEST_DATABASE_NEON_*` | test | **yes** | Dedicated test branch. Branch and endpoint must differ from development's. |
 | `FTEC_TEST_REDIS_URL` | test (optional) | **yes** | Enables the Redis round-trip tests. |
+| `FTEC_TEST_KENT_WNL_OWNER_URL`, `FTEC_TEST_KENT_WNL_SYNC_URL`, `FTEC_TEST_KENT_FINE_TOUCH_OWNER_URL`, `FTEC_TEST_KENT_FINE_TOUCH_SYNC_URL` | test (integration suite) | **yes** | Isolated channel test databases (database `neondb`) for `apps.channel_sync.tests.test_integration_postgres` (tag `integration`). Owner URL builds the synthetic channel and installs the capture SQL; sync URL is that database's `crm_sync_reader`. Refused if an endpoint equals a shared channel or CRM endpoint. In tests the channel URLs come only from these variables. Not provisioned ([checkpoint §6](./integration/central-crm-financial-readiness-checkpoint.md#6-isolated-postgresql-integration-testing-plan)). |
 | `FTEC_DEV_BACKEND_URL` | optional (workstation) | no | Target for the optional Vite dev-server proxy. With no default, the dev server refuses to start without it. |
 
 **Accepted URL parameters** for the Neon URLs are `sslmode` (`require`, `verify-ca` or `verify-full`), `channel_binding`, `sslrootcert` and `connect_timeout`. Anything else is rejected. On the Linux server use `sslmode=verify-full&sslrootcert=system`. That setting fails on the Windows workstation, whose libpq does not use the Windows certificate store.
+
+**Call-centre, telephony, directory and recording variables (2026-12-14, [T025](../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md), [T026](../TDR/T026-recording-processing-and-quality-evaluation-foundation.md)).** All optional, with the defaults shown; none is a secret except the webhook secret.
+
+| Variable | Default | Allowed values / rules |
+|---|---|---|
+| `FTEC_TELEPHONY_PROVIDER` | development/test: `simulated`; **production: `none`** | `simulated` (test adapter: no telephone network; calls are test calls, excluded from figures) — **development and test only**; production refuses it even when selected explicitly (system check `telephony.E001`). `none` (not configured: telephony reports "Not configured", call commands fail with `503 telephony_not_configured`, everything else works) — allowed everywhere and the production default (owner revision 2026-12-14, "Final Pre-Deployment Preparation"; replaces the same-day rule that production must not start without a real provider). A real provider needs its adapter and approval (B018). |
+| `FTEC_TELEPHONY_WEBHOOK_SECRET` | unset | **Secret.** Enables signed provider-event intake only when the active adapter supports webhooks. Unset = endpoint returns 404. |
+| `FTEC_TELEPHONY_WEBHOOK_RATE` | `600/min` | DRF throttle rate for the event endpoint. |
+| `FTEC_CC_MAX_CONCURRENT_CALLS` | 3 | simultaneous customer calls (queued, ringing or connected); align with the provider contract (B019) |
+| `FTEC_CC_QUEUE_MAX_LENGTH` | 20 | callers waiting |
+| `FTEC_CC_QUEUE_MAX_WAIT_SECONDS` | 300 | then missed (`queue_timeout`) with a callback |
+| `FTEC_CC_OFFER_TIMEOUT_SECONDS` | 30 | ring time per agent before the call returns to the queue |
+| `FTEC_CC_WRAP_UP_SECONDS` | 60 | after-call work; 0 disables it |
+| `FTEC_CC_WRAP_UP_AFTER_UNANSWERED` | false | after-call work also after unanswered calls |
+| `FTEC_CC_WRAP_UP_ENDS_ON_OUTCOME` | true | saving the outcome ends after-call work |
+| `FTEC_CC_ROUTING_REQUIRES_READY_DEVICE` | false | route only to agents whose audio check passed |
+| `FTEC_CC_CALLBACK_AUTO_CREATE` | true | missed inbound calls create callbacks |
+| `FTEC_CC_CALLBACK_RESERVATION_SECONDS` | 300 | how long an agent holds a callback |
+| `FTEC_CC_DIALING_MODE` | `preview` | only `preview` is accepted |
+| `FTEC_CUSTOMER_DIRECTORY` | `local_crm` | `local_crm` (interim, schema `crm`) or `none` (leads kept as `pending`) ([B038](../BRDs/B038-e-commerce-platform-as-customer-and-sales-system-of-record.md)) |
+| `FTEC_RECORDING_POLICY` | `off` | only `off` is accepted (B024 open) |
+| `FTEC_RECORDING_STORAGE` | `disabled` | `disabled` or `filesystem` (needs `FTEC_RECORDING_STORAGE_DIR`, an absolute path on the application server; B016 open) |
+| `FTEC_TRANSCRIPTION_ENGINE`, `FTEC_SUMMARY_ENGINE` | `disabled` | only `disabled` is accepted (B026 open) |
+| `FTEC_KENT_WNL_SYNC_URL`, `FTEC_KENT_FINE_TOUCH_SYNC_URL` | unset | **Secret.** Read-only reader login (`crm_sync_reader`, E1) of each channel database for recurring synchronisation ([T028](../TDR/T028-central-crm-unified-data-model-and-selective-two-way-synchronisation.md)). Unset = the channel cannot go live. Owner credentials are refused for recurring synchronisation. **Set on 2026-12-16** in the workstation `.env` (pooled endpoint, role created that day); the server's secret store needs the same values when the worker is deployed. |
+| `FTEC_ECOMMERCE_DATABASE_URL` (Kent WNL), `FTEC_PRODUCTS_DATABASE_URL` (Kent Fine Touch) | unset | **Secret.** Existing owner connections of the channel databases. Used only by the explicitly confirmed one-time snapshot (`channel_sync snapshot --one-time-existing-connection --confirm`, authorised 2026-12-15) inside READ ONLY transactions; never written to. Replace with the reader logins above. |
+
+**Central CRM synchronisation (2026-12-15).** `manage.py channel_sync status|snapshot|identities|suggest-products|run|reconcile|enable|disable` ([central-crm-synchronization.md §10a](./integration/central-crm-synchronization.md)). Read-only on the channel databases; the worker tasks need cloud Redis and a Linux Celery host (T010). **2026-12-16:** capture installed on both channels; both channels `live` with verified capture and starting positions set; no continuous worker runs (cloud Redis and a Linux Celery host are still missing), so consumption happens only when an operator runs `channel_sync run --once` or a bounded `--interval` session ([checkpoint](./integration/central-crm-production-sync-checkpoint.md)).
+
+**Production checks (2026-12-14).** With `config.settings.production`, DEBUG is off and cookies are HTTPS-only regardless of variables. System checks add: `core.E004` (explicit `DJANGO_ALLOWED_HOSTS`), `core.E005` (`https://` CSRF origins), `core.E006` (recording storage must stay `disabled` until B016), `core.W003` (`FTEC_TRUSTED_PROXY_COUNT` 0 behind nginx); `core.E002` (MFA key) applies as in development; `core.W002` no longer warns for a Redis on loopback. With Redis configured, the Django cache moves to Redis so throttling, telephony status and maintenance locks are shared by Daphne, the worker and beat.
+
+**Call-centre maintenance.** The maintenance cycle (lost connections, after-call work expiry, offer and queue timeouts, callback reservations, dispatch) runs on throttled requests. When cloud Redis exists it also runs from Celery beat (`calls.run_maintenance`). On the Linux server it can run as a service: `python manage.py run_call_center_maintenance --interval 5` (or `--once`). It must **not** run against the shared database from a workstation except as part of authorised acceptance testing.
 
 **Obsolete (local-first) variables:** `POSTGRES_*` and `REDIS_HOST/PORT/PASSWORD`. Django no longer reads them. They remain, commented, only for the stopped local containers (appendix A).
 
@@ -170,7 +202,7 @@ cd frontend && npm ci
 Do **not** run `celery worker` on Windows (unsupported, T010). Workers run on the Linux server.
 
 ## 7. Server prerequisites (not yet available)
-The following are needed before the shared development environment can run (Batch 2 decisions 10 and 14). Until then, nothing is deployed.
+Deployment configuration for the existing VPS (nginx, systemd units for Daphne, the Celery worker and beat, Redis settings, environment template, read-only pre-flight and smoke scripts) is in [deploy/](../deploy/README.md) (2026-12-14). The following are needed before the environment can run (Batch 2 decisions 10 and 14). Until then, nothing is deployed.
 - A designated Linux server with Python 3.14 and Node 24 (for the build), or Docker.
 - A reverse proxy with TLS serving the built SPA and forwarding `/api` and `/ws` to Daphne (T018).
 - Remote TLS Redis.

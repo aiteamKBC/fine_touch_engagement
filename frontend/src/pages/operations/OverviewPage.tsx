@@ -18,6 +18,9 @@ import {
   CircleCheck,
   Ban,
   PhoneOff,
+  ListOrdered,
+  NotebookPen,
+  PhoneForwarded,
 } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -45,6 +48,8 @@ import {
   simulateIncomingCall,
 } from "../../features/calls/api";
 import { useCallUpdates, withCallInOverview } from "../../features/calls/cache";
+import { useLiveUpdates } from "../../features/calls/live";
+import { DeviceStatusBadge } from "../../features/media/AudioSetup";
 import {
   ButtonSpinner,
   CallStatusBadge,
@@ -78,6 +83,7 @@ export function OverviewPage() {
   const offset = overview.data?.clock_offset_ms ?? 0;
   // Simulation requests answer with the call: show it at once; the figures follow on refresh.
   const updates = useCallUpdates<Overview>(OVERVIEW_QUERY_KEY, withCallInOverview);
+  const live = useLiveUpdates();
 
   if (overview.isPending) return <Spinner />;
   if (!overview.data) return <ErrorAlert error={overview.error} />;
@@ -93,17 +99,27 @@ export function OverviewPage() {
         actions={
           <span className="text-xs text-fg-muted" aria-live="polite">
             {t("operations.updated", { time: formatDateTime(data.server_time, lang) })}
+            {" · "}
+            {t(`telephony.live.${live}`)}
           </span>
         }
       />
       {data.simulation && <SimulationNotice />}
+      {!data.telephony.configured && (
+        <Alert tone="warning">{t("telephony.notConfiguredOperations")}</Alert>
+      )}
+      {data.telephony.configured && !data.telephony.available && (
+        <Alert tone="error">
+          <span data-testid="telephony-unavailable">{t("telephony.unavailableOperations")}</span>
+        </Alert>
+      )}
       <ErrorAlert error={overview.error} />
 
       <section aria-labelledby="agents-title" className="space-y-3">
         <h2 id="agents-title" className="ui-section-title">
           {t("operations.agentsTitle")}
         </h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
           <Stat
             label={t("operations.agentCounts.total")}
             value={n(data.agents.total)}
@@ -129,6 +145,12 @@ export function OverviewPage() {
             testId="agents-on-call"
           />
           <Stat
+            label={t("operations.agentCounts.wrap_up")}
+            value={n(data.agents.wrap_up)}
+            icon={NotebookPen}
+            testId="agents-wrap-up"
+          />
+          <Stat
             label={t("operations.agentCounts.on_break")}
             value={n(data.agents.on_break)}
             icon={Coffee}
@@ -152,7 +174,7 @@ export function OverviewPage() {
             {t("operations.callsToday", { time: formatDateTime(data.day_start, lang) })}
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
           <Stat
             label={t("operations.callCounts.incoming")}
             value={n(data.calls.incoming)}
@@ -170,6 +192,12 @@ export function OverviewPage() {
             value={n(data.calls.active)}
             icon={Activity}
             testId="calls-active"
+          />
+          <Stat
+            label={t("operations.callCounts.queued")}
+            value={n(data.calls.queued)}
+            icon={ListOrdered}
+            testId="calls-queued"
           />
           <Stat
             label={t("operations.callCounts.completed")}
@@ -193,14 +221,31 @@ export function OverviewPage() {
             icon={Clock}
             testId="calls-average"
           />
+          <Stat
+            label={t("operations.callCounts.callbacks")}
+            value={n(data.calls.open_callbacks)}
+            icon={PhoneForwarded}
+            testId="calls-callbacks"
+          />
         </div>
+        <p className="ui-hint">
+          {t("operations.capacity", {
+            lines: n(data.settings.max_concurrent_calls),
+            queue: n(data.settings.queue_max_length),
+          })}
+          {data.calls.test_calls_today > 0 &&
+            ` · ${t("operations.testCallsExcluded", { count: data.calls.test_calls_today })}`}
+        </p>
       </section>
 
       <AgentMonitor data={data} offset={offset} />
 
       <div className="grid grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,1fr)_26rem]">
-        <LiveCalls data={data} offset={offset} canSimulate={canSimulate} updates={updates} />
-        {canSimulate && <SimulateIncoming data={data} updates={updates} />}
+        <div className="min-w-0 space-y-6">
+          <QueuedCalls data={data} offset={offset} />
+          <LiveCalls data={data} offset={offset} canSimulate={canSimulate} updates={updates} />
+        </div>
+        {canSimulate && <SimulateIncoming updates={updates} />}
       </div>
 
       <Card
@@ -238,6 +283,7 @@ function AgentMonitor({ data, offset }: { data: Overview; offset: number }) {
                 <th>{t("operations.columns.agent")}</th>
                 <th>{t("operations.columns.availability")}</th>
                 <th>{t("operations.columns.since")}</th>
+                <th>{t("operations.columns.devices")}</th>
                 <th>{t("operations.columns.currentCall")}</th>
                 <th>{t("operations.columns.callsToday")}</th>
                 <th>{t("operations.columns.lastCall")}</th>
@@ -261,6 +307,9 @@ function AgentMonitor({ data, offset }: { data: Overview; offset: number }) {
                     {row.state_since
                       ? formatDuration(elapsedSeconds(row.state_since, now, offset))
                       : "—"}
+                  </td>
+                  <td>
+                    <DeviceStatusBadge status={row.device_status} />
                   </td>
                   <td>
                     {row.current_call ? (
@@ -390,22 +439,20 @@ function LiveCalls({
   );
 }
 
-function SimulateIncoming({ data, updates }: { data: Overview; updates: OverviewUpdates }) {
+/** A test inbound call: it enters the queue and is routed to the longest-idle available agent. */
+function SimulateIncoming({ updates }: { updates: OverviewUpdates }) {
   const { t } = useTranslation();
-  const available = data.agent_rows.filter((row) => row.state === "available");
-  const [agentId, setAgentId] = useState("");
   const [number, setNumber] = useState("");
-  const [started, setStarted] = useState<string | null>(null);
+  const [started, setStarted] = useState<Call | null>(null);
   const requestKey = useRef(newRequestKey());
   // Set before the request starts, so a second click in the same instant is ignored too.
   const inFlight = useRef(false);
   const start = useMutation({
-    mutationFn: () => simulateIncomingCall(agentId, number.trim(), requestKey.current),
+    mutationFn: () => simulateIncomingCall(number.trim(), requestKey.current),
     onSuccess: (call) => {
       requestKey.current = newRequestKey();
-      setStarted(call.agent?.full_name ?? "");
+      setStarted(call);
       setNumber("");
-      setAgentId("");
       return updates.applied(call);
     },
     onError: updates.failed,
@@ -414,17 +461,17 @@ function SimulateIncoming({ data, updates }: { data: Overview; updates: Overview
     },
   });
   const pending = start.isPending;
-  const edit = (apply: () => void) => {
+  const edit = (value: string) => {
     // The form is locked while a request runs: editing would start a new attempt.
     if (pending) return;
     requestKey.current = newRequestKey();
     setStarted(null);
     start.reset();
-    apply();
+    setNumber(value);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (pending || inFlight.current || !agentId || !number.trim()) return;
+    if (pending || inFlight.current || !number.trim()) return;
     inFlight.current = true;
     start.mutate();
   };
@@ -434,58 +481,74 @@ function SimulateIncoming({ data, updates }: { data: Overview; updates: Overview
       <p className="ui-hint mb-4">{t("operations.simHelp")}</p>
       {started !== null && (
         <div className="mb-4">
-          <Alert tone="success">{t("operations.simStarted", { name: started })}</Alert>
+          <Alert tone="success">
+            {started.status === "missed"
+              ? t("operations.simRejected")
+              : started.agent
+                ? t("operations.simStarted", { name: started.agent.full_name })
+                : t("operations.simQueued")}
+          </Alert>
         </div>
       )}
-      {available.length === 0 ? (
-        <EmptyState icon={Headset}>{t("operations.simNoAgents")}</EmptyState>
-      ) : (
-        <form onSubmit={submit} className="max-w-xl space-y-4">
-          <label className="block space-y-1.5">
-            <span className="ui-label">{t("operations.simAgent")}</span>
-            <select
-              value={agentId}
-              onChange={(event) => edit(() => setAgentId(event.target.value))}
-              className="ui-select w-full"
-              required
-            >
-              <option value="">{t("operations.simChoose")}</option>
-              {available.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.full_name}
-                </option>
-              ))}
-            </select>
+      <form onSubmit={submit} className="max-w-xl space-y-4">
+        <div className="space-y-1.5">
+          <label htmlFor="sim-number" className="ui-label">
+            {t("operations.simNumber")}
           </label>
-          <div className="space-y-1.5">
-            <label htmlFor="sim-number" className="ui-label">
-              {t("operations.simNumber")}
-            </label>
-            <input
-              id="sim-number"
-              type="tel"
-              dir="ltr"
-              inputMode="tel"
-              autoComplete="off"
-              maxLength={32}
-              value={number}
-              required
-              onChange={(event) => edit(() => setNumber(event.target.value))}
-              className="ui-input"
-            />
-            <p className="ui-hint">{t("workspace.numberHint")}</p>
-          </div>
-          <ErrorAlert error={start.error} />
-          <Button
-            type="submit"
-            disabled={pending || !agentId || !number.trim()}
-            aria-busy={pending}
-          >
-            {pending ? <ButtonSpinner /> : <PhoneIncoming aria-hidden className="size-4" />}
-            {pending ? t("common.working") : t("operations.simSubmit")}
-          </Button>
-          <SlowRequestNotice active={pending} />
-        </form>
+          <input
+            id="sim-number"
+            type="tel"
+            dir="ltr"
+            inputMode="tel"
+            autoComplete="off"
+            maxLength={32}
+            value={number}
+            required
+            onChange={(event) => edit(event.target.value)}
+            className="ui-input"
+          />
+          <p className="ui-hint">{t("workspace.numberHint")}</p>
+        </div>
+        <ErrorAlert error={start.error} />
+        <Button type="submit" disabled={pending || !number.trim()} aria-busy={pending}>
+          {pending ? <ButtonSpinner /> : <PhoneIncoming aria-hidden className="size-4" />}
+          {pending ? t("common.working") : t("operations.simSubmit")}
+        </Button>
+        <SlowRequestNotice active={pending} />
+      </form>
+    </Card>
+  );
+}
+
+function QueuedCalls({ data, offset }: { data: Overview; offset: number }) {
+  const { t } = useTranslation();
+  const now = useNow();
+  return (
+    <Card title={t("operations.queueTitle")}>
+      {data.queued_calls.length === 0 ? (
+        <EmptyState icon={ListOrdered}>{t("operations.noQueue")}</EmptyState>
+      ) : (
+        <ol className="space-y-2" data-testid="queued-calls">
+          {data.queued_calls.map((call, index) => (
+            <li
+              key={call.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line px-3 py-2 text-sm"
+            >
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold tabular-nums">{index + 1}</span>
+                <PhoneNumber value={call.remote_number} />
+                {call.simulated && <SimulatedBadge />}
+              </span>
+              <span className="text-fg-muted tabular-nums">
+                {t("operations.waiting", {
+                  time: formatDuration(
+                    elapsedSeconds(call.queued_at ?? call.started_at, now, offset),
+                  ),
+                })}
+              </span>
+            </li>
+          ))}
+        </ol>
       )}
     </Card>
   );

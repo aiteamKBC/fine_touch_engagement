@@ -1,0 +1,23 @@
+[Unit]
+Description=Fine Touch Engagement Center - Celery worker (maintenance and background jobs)
+After=network-online.target redis-server.service
+Wants=network-online.target
+Requires=redis-server.service
+
+[Service]
+User=finetouch
+Group=finetouch
+WorkingDirectory=/opt/finetouch-ec/backend
+EnvironmentFile=/etc/finetouch-ec/production.env
+ExecStart=/opt/finetouch-ec/backend/.venv/bin/celery -A config worker -Q ftec --concurrency=2 --loglevel=INFO
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

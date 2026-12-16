@@ -7,6 +7,7 @@ import { useParams } from "react-router";
 
 import { getAnyCall, getOwnCall, listAllCalls, listOwnCalls } from "../../features/calls/api";
 import { CallDetailView, CallHistoryView } from "../../features/calls/components";
+import { CallReviewPanels } from "../../features/operations/CallReviewPanels";
 
 export function OwnCallHistoryPage() {
   const { t } = useTranslation();
@@ -54,6 +55,7 @@ export function AnyCallDetailPage() {
       queryKey={`all-${callId}`}
       load={() => getAnyCall(callId)}
       backTo="/operations/calls"
+      extra={(call) => <CallReviewPanels call={call} />}
     />
   );
 }

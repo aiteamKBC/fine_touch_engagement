@@ -4,8 +4,8 @@
 |---|---|
 | **ID** | T011 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
-| **Status** | **Proposed** (pattern in use with the simulated adapter, see T021) |
+| **Last updated** | 2026-12-14 |
+| **Status** | **Proposed** · boundary v2 implemented ([T025](./T025-pre-telecom-operations-provider-boundary-and-customer-directory.md)) with a test adapter and an unconfigured adapter; no real provider adapter exists |
 | **Approved by owner** | No |
 
 ## 1. Technical context
@@ -66,3 +66,4 @@ This TDR stays **Proposed**: the real provider, the PBX or media model, the soft
 |---|---|---|
 | 2026-12-12 | Created in Phase 1 Stage A | Proposed |
 | 2026-12-12 | Boundary pattern used with a simulated adapter by T021 (Phase 3A). Real provider still blocked on B018 | Proposed (owner acceptance outstanding) |
+| 2026-12-14 | Boundary v2: full command set, normalised events, health, signed event intake, failure handling | Proposed (pattern implemented, T025) |

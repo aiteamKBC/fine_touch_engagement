@@ -1,18 +1,21 @@
-"""Agent presence rules (T021 Phase 3A state model; B022 remains Open for wrap-up/auto-away).
+"""Agent presence rules (T021; after-call work and device readiness added by T025).
 
 States
     offline    signed out, disconnected, or chose Offline
-    available  ready to place calls and to receive incoming calls
-    busy       working but not receiving incoming calls (may still place calls)
+    available  ready to place calls and to receive routed calls
+    busy       working but not receiving routed calls (may still place calls)
     break      on a break: no calls
-    on_call    controlled by call activity only: a call is ringing or connected
+    on_call    controlled by call activity only: a call is ringing at the agent or connected
+    wrap_up    after-call work: set by the system when a connected call ends; no routed calls and
+               no new calls until it ends (timer, Ready, saved outcome or a manual change)
 
 Manual transitions (by the agent, own presence only):
-    offline | available | busy | break  →  offline | available | busy | break
+    offline | available | busy | break | wrap_up  →  offline | available | busy | break
     Not allowed while on a call.
-Call-controlled transitions (by `calls.services`, same transaction as the call change):
-    available → on_call (place or receive a call)      busy → on_call (place a call)
-    on_call  → the state held before the call (available or busy) when the call ends
+Call-controlled transitions (by `calls`, same transaction as the call change):
+    available → on_call (offered or placed call)      busy → on_call (placed call)
+    on_call  → wrap_up, or the state held before the call (available or busy)
+    wrap_up  → the state held before the call
 System transitions:
     any → offline on sign-out, session end or lost connection (heartbeat timeout)
 
@@ -31,7 +34,8 @@ AVAILABLE = "available"
 BUSY = "busy"
 BREAK = "break"
 ON_CALL = "on_call"
-STATES = (OFFLINE, AVAILABLE, BUSY, BREAK, ON_CALL)
+WRAP_UP = "wrap_up"
+STATES = (OFFLINE, AVAILABLE, BUSY, BREAK, ON_CALL, WRAP_UP)
 MANUAL_STATES = (OFFLINE, AVAILABLE, BUSY, BREAK)
 RETURN_STATES = (AVAILABLE, BUSY)  # states a call can start from and return to
 
@@ -40,7 +44,33 @@ REASON_AGENT = "agent"
 REASON_CALL = "call"
 REASON_SIGN_OUT = "sign_out"
 REASON_CONNECTION_LOST = "connection_lost"
-REASONS = (REASON_AGENT, REASON_CALL, REASON_SIGN_OUT, REASON_CONNECTION_LOST)
+REASON_WRAP_UP_DONE = "wrap_up_done"  # the agent chose Ready, or saved the call outcome
+REASON_WRAP_UP_EXPIRED = "wrap_up_expired"
+REASONS = (
+    REASON_AGENT,
+    REASON_CALL,
+    REASON_SIGN_OUT,
+    REASON_CONNECTION_LOST,
+    REASON_WRAP_UP_DONE,
+    REASON_WRAP_UP_EXPIRED,
+)
+
+# Audio-device readiness reported by the agent's browser (pre-shift device check).
+DEVICE_UNKNOWN = "unknown"
+DEVICE_READY = "ready"
+DEVICE_NO_PERMISSION = "no_permission"
+DEVICE_NO_MICROPHONE = "no_microphone"
+DEVICE_UNSUPPORTED = "unsupported"
+DEVICE_ERROR = "error"
+DEVICE_STATUSES = (
+    DEVICE_UNKNOWN,
+    DEVICE_READY,
+    DEVICE_NO_PERMISSION,
+    DEVICE_NO_MICROPHONE,
+    DEVICE_UNSUPPORTED,
+    DEVICE_ERROR,
+)
+REPORTABLE_DEVICE_STATUSES = DEVICE_STATUSES[1:]
 
 # Heartbeat policy (server-backed refresh; T009 real-time awaits cloud Redis).
 HEARTBEAT_WRITE_INTERVAL = timedelta(seconds=20)  # at most one heartbeat write per 20 s
@@ -62,9 +92,19 @@ class CannotPlaceCall(Conflict):
     default_message = "Set your availability to Available or Busy to place a call."
 
 
+class WrapUpInProgress(Conflict):
+    code = "wrap_up_in_progress"
+    default_message = "Finish your after-call work before starting another call."
+
+
 class AgentUnavailable(Conflict):
     code = "agent_unavailable"
     default_message = "The agent is not available to receive a call."
+
+
+class NotInWrapUp(Conflict):
+    code = "not_in_wrap_up"
+    default_message = "There is no after-call work to finish."
 
 
 def check_manual_change(current: str, target: str) -> bool:
@@ -77,6 +117,8 @@ def check_manual_change(current: str, target: str) -> bool:
 
 
 def check_can_place_call(state: str) -> None:
+    if state == WRAP_UP:
+        raise WrapUpInProgress()
     if state not in RETURN_STATES:
         raise CannotPlaceCall()
 
@@ -96,3 +138,37 @@ def is_connected(state: str, last_heartbeat_at: datetime | None, now: datetime) 
 def effective_state(state: str, last_heartbeat_at: datetime | None, now: datetime) -> str:
     """The state to show and to route on: offline once the heartbeat has timed out."""
     return state if is_connected(state, last_heartbeat_at, now) else OFFLINE
+
+
+def wrap_up_target(*, answered: bool, wrap_up_seconds: int, after_unanswered: bool) -> bool:
+    """Whether an ended call puts the agent into after-call work."""
+    return wrap_up_seconds > 0 and (answered or after_unanswered)
+
+
+def wrap_up_expired(state: str, wrap_up_until: datetime | None, now: datetime) -> bool:
+    return state == WRAP_UP and wrap_up_until is not None and wrap_up_until <= now
+
+
+def routable(
+    *,
+    state: str,
+    last_heartbeat_at: datetime | None,
+    has_call: bool,
+    device_status: str,
+    requires_ready_device: bool,
+    wrap_up_until: datetime | None,
+    return_state: str,
+    now: datetime,
+) -> bool:
+    """Whether routing may offer a call to this agent now.
+
+    An agent whose after-call work has expired (but not yet been recorded) counts as the state
+    they return to; the dispatcher records the change under the row lock before offering.
+    """
+    if has_call or not is_connected(state, last_heartbeat_at, now):
+        return False
+    if requires_ready_device and device_status != DEVICE_READY:
+        return False
+    if state == AVAILABLE:
+        return True
+    return wrap_up_expired(state, wrap_up_until, now) and return_state == AVAILABLE

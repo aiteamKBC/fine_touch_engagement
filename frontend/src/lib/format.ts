@@ -28,3 +28,57 @@ export function formatDateTime(value: Date | string, language: AppLanguage): str
 export function formatNumber(value: number, language: AppLanguage): string {
   return new Intl.NumberFormat(LOCALES[language]).format(value);
 }
+
+/** An amount in Egyptian pounds (or the given currency), Western digits, no fractional noise. */
+/**
+ * An amount. The currency symbol appears only when the source recorded the currency: an
+ * unrecorded currency is never assumed (financial rules, API_CONTRACTS §6.1).
+ */
+export function formatMoney(
+  value: number | null | undefined,
+  language: AppLanguage,
+  currency: string | null = null,
+): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "—";
+  return new Intl.NumberFormat(LOCALES[language], {
+    ...(currency ? { style: "currency" as const, currency } : {}),
+    maximumFractionDigits: 2,
+    minimumFractionDigits: 0,
+  }).format(value);
+}
+
+/** A calendar date (YYYY-MM-DD from the API, or a timestamp shown in Cairo time). */
+export function formatDate(value: Date | string, language: AppLanguage): string {
+  const date =
+    typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+      ? new Date(`${value}T12:00:00Z`)
+      : new Date(value);
+  return new Intl.DateTimeFormat(LOCALES[language], {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
+
+/**
+ * Text from a channel field that may contain HTML (product descriptions). Tags become plain text
+ * with line breaks; the result is always rendered as text, never as HTML. DOMParser builds an
+ * inert document: scripts do not run and nothing is fetched.
+ */
+export function plainText(value: string | null | undefined): string {
+  if (!value) return "";
+  if (!/[<&]/.test(value)) return value.trim();
+  const marked = value
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/?(p|div|h[1-6]|tr)(\s[^>]*)?>/gi, "\n")
+    .replace(/<\/li\s*>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "• ");
+  const text = new DOMParser().parseFromString(marked, "text/html").body.textContent ?? "";
+  return text
+    .split("\n")
+    .map((line) => line.replace(/[^\S\n]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}

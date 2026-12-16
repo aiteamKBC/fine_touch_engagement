@@ -19,9 +19,9 @@ from rest_framework.test import APIClient
 from apps.accounts.roles import AGENT, SUPER_ADMIN
 from apps.accounts.tests.test_phase2_db import STRONG, make_user
 from apps.audit.models import AuditEvent
+from apps.calls import dispatch, services
 from apps.calls import lifecycle as lc
-from apps.calls import selectors, services
-from apps.calls.models import Call, CallEvent
+from apps.calls.models import Call, Callback, CallEvent
 from apps.core.request_context import RequestContext
 from apps.presence import lifecycle as presence_lc
 from apps.presence.models import AgentPresence, PresenceEvent
@@ -207,18 +207,19 @@ class InboundAndOwnershipTests(TestCase):
         self.client = signed_in_client("agent@example.com")
         self.client.put(reverse("calls:presence"), {"state": "available"}, format="json")
 
-    def incoming(self, agent=None, key=None):
-        return services.simulate_incoming_call(
-            self.admin,
-            agent_id=(agent or self.agent).pk,
-            number=NUMBER,
-            request_key=key or uuid.uuid4(),
-            context=RequestContext(),
+    def incoming(self, key=None):
+        """A test inbound call enters the queue; routing runs after commit in production, so the
+        test (inside one transaction) routes explicitly."""
+        call = services.simulate_incoming_call(
+            self.admin, number=NUMBER, request_key=key or uuid.uuid4(), context=RequestContext()
         )
+        dispatch.dispatch()
+        return Call.objects.get(pk=call.pk)
 
     def test_answer_an_incoming_call(self):
         call = self.incoming()
         self.assertEqual((call.direction, call.status), ("inbound", "ringing"))
+        self.assertEqual(call.agent_id, self.agent.pk)  # the only available agent
         response = self.client.post(
             reverse("calls:agent-call-action", kwargs={"call_id": call.pk, "action": "answer"})
         )
@@ -227,24 +228,26 @@ class InboundAndOwnershipTests(TestCase):
         self.assertEqual(audit.actor, self.admin)
         self.assertNotIn(NUMBER, str(audit.metadata), "phone numbers stay out of the audit log")
 
-    def test_decline_and_caller_abandon_are_missed(self):
-        declined = self.incoming()
+    def test_declined_call_returns_to_the_queue_and_abandon_is_missed(self):
+        call = self.incoming()
         self.client.post(
-            reverse("calls:agent-call-action", kwargs={"call_id": declined.pk, "action": "decline"})
+            reverse("calls:agent-call-action", kwargs={"call_id": call.pk, "action": "decline"})
         )
-        abandoned = self.incoming()
-        services.simulate_remote_event(self.admin, abandoned.pk, "abandoned", own_calls_only=False)
-        self.assertEqual(Call.objects.get(pk=declined.pk).status, "declined")
-        self.assertEqual(Call.objects.get(pk=abandoned.pk).status, "missed")
+        dispatch.dispatch()
+        call.refresh_from_db()
+        # Not offered again to the agent who declined it; the caller keeps waiting.
+        self.assertEqual((call.status, call.agent_id), ("queued", None))
+        services.simulate_remote_event(self.admin, call.pk, "abandoned", own_calls_only=False)
+        call.refresh_from_db()
+        self.assertEqual((call.status, call.end_reason), ("missed", "caller_abandoned"))
         self.assertEqual(AgentPresence.objects.get(user=self.agent).state, "available")
-        self.assertEqual(selectors.overview(timezone.now())["calls"]["missed"], 2)
+        callback = Callback.objects.get(number_e164=NUMBER, status="open")
+        self.assertTrue(callback.is_test)  # test calls never enter real callback figures
 
     def test_only_available_connected_agents_receive_calls(self):
-        with self.assertRaises(presence_lc.AgentUnavailable):
-            self.incoming(agent=self.other)  # never opened the workspace: offline
         self.client.put(reverse("calls:presence"), {"state": "busy"}, format="json")
-        with self.assertRaises(presence_lc.AgentUnavailable):
-            self.incoming()
+        call = self.incoming()  # `other` never opened the workspace: offline
+        self.assertEqual((call.status, call.agent_id), ("queued", None))
 
     def test_same_simulation_request_creates_one_call(self):
         key = uuid.uuid4()

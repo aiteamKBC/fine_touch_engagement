@@ -4,6 +4,18 @@ import {
   ChevronRight,
   CircleUserRound,
   Headset,
+  BarChart3,
+  ClipboardCheck,
+  CreditCard,
+  FileQuestion,
+  Gauge,
+  LineChart,
+  Package,
+  Receipt,
+  SearchCheck,
+  Target,
+  UsersRound,
+  FileAudio,
   History,
   LayoutDashboard,
   LogOut,
@@ -13,7 +25,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { BrandLogo } from "../components/BrandLogo";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
@@ -36,7 +48,20 @@ export function AppLayout() {
 
 /** Destinations and their labels for the breadcrumb (longer prefixes first). */
 const SECTIONS: [prefix: string, labelKey: string][] = [
+  ["/crm/customers", "crm.nav.customers"],
+  ["/crm/products", "crm.nav.products"],
+  ["/crm/catalogue", "crm.nav.catalogue"],
+  ["/crm/sales", "crm.nav.sales"],
+  ["/crm/payments", "crm.nav.payments"],
+  ["/crm/reports", "crm.nav.reports"],
+  ["/crm/quotes", "crm.nav.quotes"],
+  ["/crm/opportunities", "crm.nav.opportunities"],
+  ["/crm/review", "crm.nav.review"],
+  ["/crm", "crm.nav.dashboard"],
   ["/operations/calls", "nav.callHistory"],
+  ["/operations/performance", "nav.performance"],
+  ["/operations/quality", "nav.quality"],
+  ["/operations/recordings", "nav.recordings"],
   ["/operations", "nav.operations"],
   ["/agent/calls", "nav.callHistory"],
   ["/admin/users", "nav.users"],
@@ -50,35 +75,47 @@ function NavItem({
   to,
   icon: Icon,
   end,
+  section,
   children,
 }: {
   to: string;
   icon: LucideIcon;
   /** Active only on this exact path, not on its sub-pages. */
   end?: boolean;
+  /** Active anywhere under these paths (an item that opens the first of several tabs, or a
+   * screen reached from it). */
+  section?: string | string[];
   children: ReactNode;
 }) {
+  const { pathname } = useLocation();
+  const classes = (active: boolean) =>
+    `flex shrink-0 items-center gap-3 rounded-control px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-gold ${
+      active
+        ? "bg-sidebar-active text-sidebar-fg shadow-control"
+        : "text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-fg"
+    }`;
+  const content = (active: boolean) => (
+    <>
+      <Icon
+        aria-hidden
+        className={`size-[1.125rem] shrink-0 ${active ? "text-gold" : "text-gold/70"}`}
+      />
+      <span className="whitespace-nowrap">{children}</span>
+    </>
+  );
+  if (section !== undefined) {
+    const active = (Array.isArray(section) ? section : [section]).some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+    );
+    return (
+      <Link to={to} aria-current={active ? "page" : undefined} className={classes(active)}>
+        {content(active)}
+      </Link>
+    );
+  }
   return (
-    <NavLink
-      to={to}
-      end={end}
-      className={({ isActive }) =>
-        `flex shrink-0 items-center gap-3 rounded-control px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-gold ${
-          isActive
-            ? "bg-sidebar-active text-sidebar-fg shadow-control"
-            : "text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-fg"
-        }`
-      }
-    >
-      {({ isActive }) => (
-        <>
-          <Icon
-            aria-hidden
-            className={`size-[1.125rem] shrink-0 ${isActive ? "text-gold" : "text-gold/70"}`}
-          />
-          <span className="whitespace-nowrap">{children}</span>
-        </>
-      )}
+    <NavLink to={to} end={end} className={({ isActive }) => classes(isActive)}>
+      {({ isActive }) => content(isActive)}
     </NavLink>
   );
 }
@@ -141,7 +178,7 @@ function Shell() {
         </p>
         <nav
           aria-label={t("nav.label")}
-          className="flex gap-1 overflow-x-auto border-t border-sidebar-line px-3 py-2 lg:flex-1 lg:flex-col lg:overflow-visible lg:border-t-0 lg:px-3 lg:py-0"
+          className="flex gap-1 overflow-x-auto border-t border-sidebar-line px-3 py-2 lg:min-h-0 lg:flex-1 lg:flex-col lg:overflow-y-auto lg:border-t-0 lg:px-3 lg:py-0"
         >
           {can("calls.view_operations") && (
             <>
@@ -150,6 +187,15 @@ function Shell() {
               </NavItem>
               <NavItem to="/operations/calls" icon={History}>
                 {t("nav.callHistory")}
+              </NavItem>
+              <NavItem to="/operations/performance" icon={BarChart3}>
+                {t("nav.performance")}
+              </NavItem>
+              <NavItem to="/operations/quality" icon={ClipboardCheck}>
+                {t("nav.quality")}
+              </NavItem>
+              <NavItem to="/operations/recordings" icon={FileAudio}>
+                {t("nav.recordings")}
               </NavItem>
             </>
           )}
@@ -171,6 +217,60 @@ function Shell() {
           {can("calls.handle_calls") && (
             <NavItem to="/agent/calls" icon={History}>
               {t("nav.callHistory")}
+            </NavItem>
+          )}
+          {can("business.view_customers") && (
+            <p className="hidden px-3 pt-4 pb-1 text-[0.6875rem] font-semibold tracking-wider text-sidebar-muted/80 uppercase lg:block">
+              {t("crm.nav.section")}
+            </p>
+          )}
+          {can("business.view_reports") && (
+            <NavItem to="/crm" icon={Gauge} end>
+              {t("crm.nav.dashboard")}
+            </NavItem>
+          )}
+          {can("business.view_customers") && (
+            <NavItem to="/crm/customers" icon={UsersRound}>
+              {t("crm.nav.customers")}
+            </NavItem>
+          )}
+          {can("business.view_catalogue") && (
+            <NavItem
+              to="/crm/products"
+              icon={Package}
+              section={["/crm/products", "/crm/catalogue"]}
+            >
+              {t("crm.nav.products")}
+            </NavItem>
+          )}
+          {can("business.view_sales") && (
+            <>
+              <NavItem to="/crm/sales" icon={Receipt}>
+                {t("crm.nav.sales")}
+              </NavItem>
+              <NavItem to="/crm/payments" icon={CreditCard}>
+                {t("crm.nav.payments")}
+              </NavItem>
+            </>
+          )}
+          {can("business.view_quotes") && (
+            <>
+              <NavItem to="/crm/quotes" icon={FileQuestion}>
+                {t("crm.nav.quotes")}
+              </NavItem>
+              <NavItem to="/crm/opportunities" icon={Target}>
+                {t("crm.nav.opportunities")}
+              </NavItem>
+            </>
+          )}
+          {can("business.view_reports") && (
+            <NavItem to="/crm/reports" icon={LineChart}>
+              {t("crm.nav.reports")}
+            </NavItem>
+          )}
+          {can("business.review_data") && (
+            <NavItem to="/crm/review/identities" icon={SearchCheck} section="/crm/review">
+              {t("crm.nav.review")}
             </NavItem>
           )}
           <NavItem to="/account" icon={CircleUserRound}>

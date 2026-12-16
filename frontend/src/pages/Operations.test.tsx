@@ -70,20 +70,43 @@ function makeCall(overrides: Partial<Call> = {}): Call {
     simulated: true,
     total_seconds: 65,
     talk_seconds: 60,
+    leg: "customer",
+    parent_call_id: null,
+    transfer_mode: "",
+    queued_at: null,
+    offered_at: null,
+    callback_id: null,
+    follow_up_id: null,
     ...overrides,
   };
   if (call.answered_at === null && !("talk_seconds" in overrides)) call.talk_seconds = null;
   return call;
 }
 
+const PRESENCE_DEFAULTS = {
+  state: "available",
+  since: NOW,
+  wrap_up_until: null,
+  wrap_up_call_id: null,
+  device_status: "ready",
+  device_checked_at: NOW,
+};
+
+/** The workspace payload; presence and the active call get the fields the API always sends. */
 function workspace(overrides: Record<string, unknown> = {}) {
+  const { presence, active_call, ...rest } = overrides as {
+    presence?: Record<string, unknown>;
+    active_call?: Record<string, unknown> | null;
+  };
   return {
     server_time: NOW,
     simulation: true,
-    presence: { state: "available", since: NOW },
-    active_call: null,
+    telephony: { configured: true, test_mode: true, state: "simulated", available: true },
+    settings: { wrap_up_seconds: 60, offer_timeout_seconds: 20, dialing_mode: "preview" },
+    presence: { ...PRESENCE_DEFAULTS, ...presence },
+    active_call: active_call ? { transfer: null, transferred_from: null, ...active_call } : null,
     recent_calls: [],
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -91,17 +114,23 @@ const emptyOverview = {
   server_time: NOW,
   day_start: "2026-12-11T22:00:00Z",
   simulation: true,
-  agents: { total: 0, available: 0, busy: 0, on_call: 0, on_break: 0, offline: 0 },
+  telephony: { configured: true, test_mode: true, state: "simulated", available: true },
+  settings: { max_concurrent_calls: 3, queue_max_length: 10, wrap_up_seconds: 60 },
+  agents: { total: 0, available: 0, busy: 0, on_call: 0, on_break: 0, wrap_up: 0, offline: 0 },
   calls: {
     incoming: 0,
     outgoing: 0,
     active: 0,
+    queued: 0,
     completed: 0,
     missed: 0,
+    test_calls_today: 0,
+    open_callbacks: 0,
     average_talk_seconds: null,
   },
   agent_rows: [],
   live_calls: [],
+  queued_calls: [],
   recent_calls: [],
 };
 
@@ -209,7 +238,16 @@ describe("Call helpers", () => {
   });
 
   it("offers only simulated customer events that fit the call state", () => {
-    expect(allowedRemoteEvents(makeCall({ status: "ringing" }))).toEqual(["answered", "no_answer"]);
+    expect(allowedRemoteEvents(makeCall({ status: "ringing" }))).toEqual([
+      "answered",
+      "no_answer",
+      "busy",
+      "failed",
+    ]);
+    expect(allowedRemoteEvents(makeCall({ direction: "inbound", status: "queued" }))).toEqual([
+      "abandoned",
+    ]);
+    expect(allowedRemoteEvents(makeCall({ status: "in_progress", leg: "consult" }))).toEqual([]);
     expect(allowedRemoteEvents(makeCall({ direction: "inbound", status: "ringing" }))).toEqual([
       "abandoned",
     ]);
@@ -423,7 +461,7 @@ describe("Agent workspace", () => {
     );
     renderApp("/agent/calls");
     expect(await screen.findByText("+201001234567")).toBeInTheDocument();
-    expect(screen.getByText("محاكاة")).toBeInTheDocument();
+    expect(screen.getByText("مكالمة اختبار")).toBeInTheDocument();
     expect(paths(requests).some((p) => p.startsWith("/api/v1/operations/"))).toBe(false);
 
     await userEvent.selectOptions(screen.getByLabelText("الاتجاه"), "inbound");
@@ -444,7 +482,7 @@ describe("Operations overview", () => {
     expect(screen.getByTestId("calls-average")).toHaveTextContent("—");
     expect(screen.getByText(/لا يوجد موظفو خدمة نشطون بعد/)).toBeInTheDocument();
     expect(screen.getByText("لا توجد مكالمات جارية.")).toBeInTheDocument();
-    expect(screen.getByText("لا يوجد موظف حالته «متاح» حاليًا.")).toBeInTheDocument();
+    expect(screen.getByText("لا يوجد متصلون في الانتظار.")).toBeInTheDocument();
     expect(screen.getByTestId("simulation-notice")).toBeInTheDocument();
   });
 
@@ -459,13 +497,16 @@ describe("Operations overview", () => {
     });
     const overview = {
       ...emptyOverview,
-      agents: { total: 3, available: 1, busy: 0, on_call: 1, on_break: 0, offline: 1 },
+      agents: { total: 3, available: 1, busy: 0, on_call: 1, on_break: 0, wrap_up: 0, offline: 1 },
       calls: {
         incoming: 4,
         outgoing: 2,
         active: 1,
+        queued: 0,
         completed: 3,
         missed: 1,
+        test_calls_today: 0,
+        open_callbacks: 0,
         average_talk_seconds: 95,
       },
       agent_rows: [
@@ -478,6 +519,8 @@ describe("Operations overview", () => {
           current_call: null,
           calls_today: 2,
           last_call_at: NOW,
+          wrap_up_until: null,
+          device_status: "ready",
         },
         {
           id: "u-2",
@@ -488,6 +531,8 @@ describe("Operations overview", () => {
           current_call: live,
           calls_today: 3,
           last_call_at: NOW,
+          wrap_up_until: null,
+          device_status: "ready",
         },
         {
           id: "u-3",
@@ -498,6 +543,8 @@ describe("Operations overview", () => {
           current_call: null,
           calls_today: 0,
           last_call_at: null,
+          wrap_up_until: null,
+          device_status: "ready",
         },
       ],
       live_calls: [live],
@@ -526,7 +573,7 @@ describe("Operations overview", () => {
     );
   });
 
-  it("starts a simulated incoming call for an available agent", async () => {
+  it("sends a test incoming call into the queue and reports the agent it rings", async () => {
     const overview = {
       ...emptyOverview,
       agents: { ...emptyOverview.agents, total: 1, available: 1 },
@@ -540,6 +587,8 @@ describe("Operations overview", () => {
           current_call: null,
           calls_today: 0,
           last_call_at: null,
+          wrap_up_until: null,
+          device_status: "ready",
         },
       ],
     };
@@ -563,14 +612,12 @@ describe("Operations overview", () => {
       return undefined;
     });
     renderApp("/operations");
-    await userEvent.selectOptions(await screen.findByLabelText("الموظف"), "u-1");
-    await userEvent.type(screen.getByLabelText("رقم المتصل"), "+201112223334");
-    await userEvent.click(screen.getByRole("button", { name: "بدء مكالمة محاكاة" }));
-    expect(
-      await screen.findByText("المكالمة المحاكاة ترن الآن لدى Sara Agent."),
-    ).toBeInTheDocument();
+    await userEvent.type(await screen.findByLabelText("رقم المتصل"), "+201112223334");
+    await userEvent.click(screen.getByRole("button", { name: "بدء مكالمة اختبار" }));
+    expect(await screen.findByText("مكالمة الاختبار ترن الآن لدى Sara Agent.")).toBeInTheDocument();
     const post = requests.find((r) => r.method === "POST");
-    expect(post?.body).toMatchObject({ agent_id: "u-1", number: "+201112223334" });
+    expect(post?.body).toMatchObject({ number: "+201112223334" });
+    expect(post?.body).not.toHaveProperty("agent_id");
     expect((post?.body as { request_key: string }).request_key).toMatch(/^[0-9a-f-]{36}$/);
   });
 
@@ -582,6 +629,7 @@ describe("Operations overview", () => {
           status: 200,
           body: {
             ...call,
+            outcome: null,
             initiated_by: { id: "u-1", full_name: "Sara Agent" },
             events: [
               {
@@ -730,6 +778,8 @@ describe("Calls that have no talk time yet", () => {
           current_call: ringingOut,
           calls_today: 3,
           last_call_at: NOW,
+          wrap_up_until: null,
+          device_status: "ready",
         },
       ],
       live_calls: [live],
@@ -1000,6 +1050,8 @@ describe("Immediate call updates", () => {
           current_call: live,
           calls_today: 1,
           last_call_at: NOW,
+          wrap_up_until: null,
+          device_status: "ready",
         },
       ],
       live_calls: [live],
@@ -1026,5 +1078,32 @@ describe("Immediate call updates", () => {
     fireEvent.click(button);
     expect(await screen.findByText("لا توجد مكالمات جارية.")).toBeInTheDocument();
     expect(posts(requests, hangupUrl)).toHaveLength(1);
+  });
+});
+
+describe("Telephone service unavailable", () => {
+  it("tells the agent and blocks dialling instead of pretending calls work", async () => {
+    mockApi(agent, ({ url }) =>
+      url === "/api/v1/agent/workspace/"
+        ? {
+            status: 200,
+            body: workspace({
+              simulation: false,
+              telephony: {
+                configured: true,
+                test_mode: false,
+                state: "unreachable",
+                available: false,
+              },
+            }),
+          }
+        : undefined,
+    );
+    renderApp("/agent");
+    expect(await screen.findByTestId("telephony-unavailable")).toBeInTheDocument();
+    expect(screen.getByLabelText("رقم الهاتف")).toBeDisabled();
+    expect(screen.getByTestId("connection-indicators")).toHaveTextContent(
+      "تعذر الوصول إلى خدمة الهاتف",
+    );
   });
 });

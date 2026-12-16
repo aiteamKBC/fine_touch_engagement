@@ -4,8 +4,8 @@
 |---|---|
 | **ID** | B022 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
-| **Status** | **Open** |
+| **Last updated** | 2026-12-14 |
+| **Status** | **Open** · interim presence states plus 60 s after-call work set by the owner 2026-12-14 |
 | **Priority** | P3 |
 | **Approval basis** | Not approved |
 
@@ -49,11 +49,21 @@ _Pending owner decision._
 ## 12. Impact on existing requirements
 T009 real-time.
 
+## Interim operational defaults (owner, 2026-12-14)
+Owner prompt "Pre-Telecom Integration Implementation" (2026-12-14), §9, set these defaults until this BRD is decided. They are configuration (`FTEC_CC_*`, Engineering/ENVIRONMENTS.md), not a final decision on presence and after-call work. Implementation: [T025](../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md).
+
+- After a connected call the agent enters after-call work (`wrap_up`) for 60 s (`FTEC_CC_WRAP_UP_SECONDS`; 0 disables it).
+- No call is routed to the agent and the agent cannot place a call during after-call work.
+- It ends when the timer expires, when the agent chooses Ready, when the call outcome is saved (`FTEC_CC_WRAP_UP_ENDS_ON_OUTCOME`), or on a manual availability change.
+- Unanswered calls do not start after-call work by default (`FTEC_CC_WRAP_UP_AFTER_UNANSWERED`).
+- Every presence change is recorded in the presence history.
+
 ## 13. Decision and revision history
 | Date | Change | Notes |
 |---|---|---|
 | 2026-12-12 | Created | Created during Phase 1 Stage A discovery. Awaiting owner decision. |
 | 2026-12-12 | Interim states specified for Phase 3A | The owner's Phase 3A prompt specified Available, Busy, On a call, On break and Offline for the simulated operations work (T021). This BRD stays **Open**: wrap-up (after-call work), its duration, an Away state and auto-away after a missed offer are not decided. |
+| 2026-12-14 | Interim after-call work recorded: state `wrap_up`, 60 s, no routed calls during it | Owner prompt "Pre-Telecom Integration Implementation" (2026-12-14), §9. |
 
 ## 14. Implementation and verification status
 **Partially implemented (interim, Phase 3A, 2026-12-12, [T021](../TDR/T021-simulated-telephony-presence-and-call-operations.md)):**

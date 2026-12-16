@@ -4,11 +4,11 @@ Scope: each agent's current availability, read by the agent workspace and the op
 
 Governing: [T021](../../TDR/T021-simulated-telephony-presence-and-call-operations.md) (Implemented, Phase 3A), [B022](../../BRDs/B022-agent-presence-states-and-after-call-work.md) (Open; interim states specified by the owner for Phase 3A), [B020](../../BRDs/B020-inbound-routing-queues-and-ivr-design.md) (Open), [B031](../../BRDs/B031-reporting-kpis-and-export-requirements.md) (Open), [B004](../../BRDs/B004-office-based-and-remote-working.md); [T009](../../TDR/T009-real-time-communication-django-channels.md), [T020](../../TDR/T020-transactional-integrity-idempotency-and-asynchronous-processing.md). Conventions: [database.md](../database.md). Workflow detail: [transactional-workflows.md](./transactional-workflows.md) §3.5.
 
-Last updated: 2026-12-12
+Last updated: 2026-12-14 ([T025](../../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md): after-call work and device readiness; migration `presence.0002_wrap_up_and_devices` applied)
 
 Status legend: 🟢 Implemented · 🔵 Approved requirement · 🟡 Proposed · 🔴 Blocked
 
-> **Implemented 2026-12-12** (migration `presence.0001_initial`, applied to the Fine Touch Neon database under the guarded procedure). The state list is the owner-specified Phase 3A set. Wrap-up, Away and auto-away (B022 option A) are **not** implemented and remain open.
+> **Implemented 2026-12-12** (migration `presence.0001_initial`, applied to the Fine Touch Neon database under the guarded procedure). The state list is the owner-specified Phase 3A set. Away and auto-away (B022 option A) are **not** implemented and remain open. **After-call work (`wrap_up`) and device readiness were added on 2026-12-14** (interim B022 defaults set by the owner; see the revision below).
 
 ## ERD
 
@@ -66,6 +66,22 @@ system: available | busy | break → offline                                  (s
 - An agent who is not connected is shown as Offline immediately (the effective state). They are recorded Offline, with any open call ended, by:
   - their next workspace refresh;
   - the throttled sweep (at most every 15 s), which runs on workspace and overview refreshes.
+
+**Revision 2026-12-14 ([T025](../../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md); migration `presence.0002_wrap_up_and_devices`, applied)**
+- New system state `wrap_up` (after-call work): `on_call → wrap_up` when a connected call ends (`wrap_up_seconds`, default 60; 0 disables it); `wrap_up → return_state` when the timer expires (reason `wrap_up_expired`), the agent chooses Ready or saves the call outcome (reason `wrap_up_done`), or on a manual availability change (reason `agent`).
+- No call is routed to an agent in `wrap_up`, and the agent cannot place a call.
+- Routing offers calls to the eligible `available` agent with the earliest `state_since` (longest idle).
+- Device readiness is reported by the browser after the audio check and stored for routing (optional rule `routing_requires_ready_device`) and the operations overview. No audio is stored or sent.
+- New columns:
+
+| Column | PostgreSQL type | Null | Default | Notes |
+|---|---|---|---|---|
+| wrap_up_call_id | uuid | yes | NULL | FK → `calls_call` PROTECT; the call being wrapped up |
+| wrap_up_until | timestamptz | yes | NULL | end of after-call work |
+| device_status | varchar(20) | no | `'unknown'` | CHECK IN ('unknown','ready','no_permission','no_microphone','unsupported','error') |
+| device_checked_at | timestamptz | yes | NULL | time of the last browser check |
+
+- Constraints: `presence_agentpresence_state_valid` re-created with `wrap_up`; `presence_agentpresence_call_state_v2` (`on_call` has a current call and a return state, and no `wrap_up_until`; `wrap_up` has a return state and `wrap_up_until`, and no current call; other states have none of these); `presence_agentpresence_device_valid`. Index `presence_wrapup_idx` (wrap_up_until) for the expiry sweep. `presence_presenceevent` reasons now include `wrap_up_done` and `wrap_up_expired`.
 
 ### 1. AgentPresence — `presence_agentpresence` · 🟢 Implemented
 | Attribute | Value |

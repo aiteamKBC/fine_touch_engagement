@@ -17,6 +17,21 @@ import { MfaSetupPage, MfaVerifyPage } from "../pages/auth/MfaPages";
 import { HomePage } from "../pages/HomePage";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { OverviewPage } from "../pages/operations/OverviewPage";
+import { PerformancePage } from "../pages/operations/PerformancePage";
+import { QualityPage } from "../pages/operations/QualityPage";
+import { RecordingsPage } from "../pages/operations/RecordingsPage";
+import { CrmLayout } from "../pages/crm/CrmLayout";
+import { CustomerCreatePage, CustomerDetailPage, CustomersPage } from "../pages/crm/CustomersPages";
+import { DashboardPage } from "../pages/crm/DashboardPage";
+import { CataloguePage, ProductDetailPage, ProductsPage } from "../pages/crm/ProductsPages";
+import { OpportunitiesPage, QuoteDetailPage, QuotesPage } from "../pages/crm/QuotesPages";
+import {
+  HeldHistoricalPage,
+  IdentityReviewPage,
+  ProductReviewPage,
+  TestRecordsPage,
+} from "../pages/crm/ReviewPages";
+import { PaymentsPage, ReportsPage, SaleDetailPage, SalesPage } from "../pages/crm/SalesPages";
 import { AppLayout } from "./AppLayout";
 import { HomeRedirect, RequireAuth } from "./guards";
 import { RootLayout } from "./RootLayout";
@@ -26,6 +41,14 @@ const VIEW_AUDIT = "audit.view_auditevent";
 const AGENT_WORKSPACE = "accounts.access_agent_workspace";
 const HANDLE_CALLS = "calls.handle_calls";
 const VIEW_OPERATIONS = "calls.view_operations";
+// Business CRM (B040): view permissions; the backend also filters data by role.
+const CRM_CUSTOMERS = "business.view_customers";
+const CRM_MANAGE_CUSTOMERS = "business.manage_customers";
+const CRM_CATALOGUE = "business.view_catalogue";
+const CRM_SALES = "business.view_sales";
+const CRM_QUOTES = "business.view_quotes";
+const CRM_REPORTS = "business.view_reports";
+const CRM_REVIEW = "business.review_data";
 
 const guarded = (path: string, permission: string, element: ReactNode): RouteObject => ({
   path,
@@ -72,8 +95,42 @@ export const routes: RouteObject[] = [
       guarded("agent/calls", HANDLE_CALLS, <OwnCallHistoryPage />),
       guarded("agent/calls/:callId", HANDLE_CALLS, <OwnCallDetailPage />),
       guarded("operations", VIEW_OPERATIONS, <OverviewPage />),
+      guarded("operations/performance", VIEW_OPERATIONS, <PerformancePage />),
+      guarded("operations/quality", VIEW_OPERATIONS, <QualityPage />),
+      guarded("operations/recordings", VIEW_OPERATIONS, <RecordingsPage />),
       guarded("operations/calls", VIEW_OPERATIONS, <AllCallHistoryPage />),
       guarded("operations/calls/:callId", VIEW_OPERATIONS, <AnyCallDetailPage />),
+      {
+        path: "crm",
+        element: <CrmLayout />,
+        children: [
+          {
+            index: true,
+            element: (
+              <RequireAuth permission={CRM_REPORTS}>
+                <DashboardPage />
+              </RequireAuth>
+            ),
+          },
+          guarded("customers", CRM_CUSTOMERS, <CustomersPage />),
+          guarded("customers/new", CRM_MANAGE_CUSTOMERS, <CustomerCreatePage />),
+          guarded("customers/:customerId", CRM_CUSTOMERS, <CustomerDetailPage />),
+          guarded("products", CRM_CATALOGUE, <ProductsPage />),
+          guarded("products/:productKey", CRM_CATALOGUE, <ProductDetailPage />),
+          guarded("catalogue", CRM_CATALOGUE, <CataloguePage />),
+          guarded("sales", CRM_SALES, <SalesPage />),
+          guarded("sales/:saleKey", CRM_SALES, <SaleDetailPage />),
+          guarded("payments", CRM_SALES, <PaymentsPage />),
+          guarded("reports", CRM_REPORTS, <ReportsPage />),
+          guarded("quotes", CRM_QUOTES, <QuotesPage />),
+          guarded("quotes/:quoteKey", CRM_QUOTES, <QuoteDetailPage />),
+          guarded("opportunities", CRM_QUOTES, <OpportunitiesPage />),
+          guarded("review/identities", CRM_REVIEW, <IdentityReviewPage />),
+          guarded("review/products", CRM_REVIEW, <ProductReviewPage />),
+          guarded("review/test-records", CRM_REVIEW, <TestRecordsPage />),
+          guarded("review/historical", CRM_REVIEW, <HeldHistoricalPage />),
+        ],
+      },
       {
         path: "admin/users",
         element: (

@@ -135,3 +135,45 @@ class EnvironmentGuardTests(SimpleTestCase):
     @override_settings(FTEC_ENVIRONMENT="development", REDIS_URL=None, SESSION_COOKIE_SECURE=True)
     def test_missing_cloud_redis_is_reported(self):
         self.assertEqual([i.id for i in checks.environment_checks(None)], ["core.W001"])
+
+
+PRODUCTION_OK = {
+    "FTEC_ENVIRONMENT": "production",
+    "FTEC_MFA_ENCRYPTION_KEY": "configured",
+    "SESSION_COOKIE_SECURE": True,
+    "ALLOWED_HOSTS": ["engagement.example.com"],
+    "CSRF_TRUSTED_ORIGINS": ["https://engagement.example.com"],
+    "RECORDING_STORAGE": "disabled",
+    "FTEC_TRUSTED_PROXY_COUNT": 1,
+    "REDIS_URL": "redis://127.0.0.1:6379/0",
+}
+
+
+class ProductionChecksTests(SimpleTestCase):
+    """Production configuration checks (2026-12-14, "Final Pre-Deployment Preparation")."""
+
+    def ids(self, **overrides):
+        with override_settings(**{**PRODUCTION_OK, **overrides}):
+            return [i.id for i in checks.environment_checks(None)]
+
+    def test_complete_production_configuration_has_no_issues(self):
+        # Redis on the VPS loopback needs no TLS (no core.W002).
+        self.assertEqual(self.ids(), [])
+
+    def test_hosts_and_origins_must_be_explicit_https(self):
+        self.assertIn("core.E004", self.ids(ALLOWED_HOSTS=[]))
+        self.assertIn("core.E004", self.ids(ALLOWED_HOSTS=["*"]))
+        self.assertIn("core.E005", self.ids(CSRF_TRUSTED_ORIGINS=["http://engagement.example.com"]))
+
+    def test_mfa_key_is_required(self):
+        self.assertIn("core.E002", self.ids(FTEC_MFA_ENCRYPTION_KEY=None))
+
+    def test_recording_storage_stays_disabled(self):
+        self.assertIn("core.E006", self.ids(RECORDING_STORAGE="filesystem"))
+
+    def test_missing_proxy_count_and_redis_are_reported(self):
+        self.assertEqual(self.ids(FTEC_TRUSTED_PROXY_COUNT=0), ["core.W003"])
+        self.assertEqual(self.ids(REDIS_URL=None), ["core.W001"])
+
+    def test_remote_plain_redis_is_warned(self):
+        self.assertEqual(self.ids(REDIS_URL="redis://10.0.0.5:6379/0"), ["core.W002"])

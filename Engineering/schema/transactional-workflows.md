@@ -176,11 +176,25 @@ On error: set `failed` with `error_code`, and retry while `attempts` < max. UNIQ
 ### 3.10 AI analysis · B026 Open
 The same pattern as 3.9, keyed by UNIQUE `transcript_id`. The prompt and model versions are stored on the row. No customer data is sent anywhere until B026/B016 are approved.
 
-### 3.11 Customer updates · B027 Open
-- **Edit transaction:** `UPDATE … SET …, version = version + 1 WHERE id = :id AND version = :v`. If 0 rows are updated, return a 409 conflict and the form reloads.
-- **Phone changes:** lock the customer, then change the phones, so the primary flag swap is atomic (partial UNIQUE).
-- An audit event is written if B015 includes customer edits.
-- External sync (B027) runs in a worker **outside** any transaction, then upserts `ExternalReference` by `(system, external_id)`.
+### 3.11 Shared customer master · 🟢 B035/T022 (2026-12-13)
+Implemented as SQL operations in schema `crm` (migration `crm.0002`), used by both the Engagement Center (`apps.crm.services`) and the e-commerce backend; each operation is one short transaction.
+- **Registration:** claim the idempotency key (`INSERT … ON CONFLICT DO NOTHING`; concurrent duplicates wait on the unique index, then return the winner's result) → if a website identity is given, take a transaction-scoped advisory lock on it and return its customer if already linked → insert customer, first contacts and link. Never matches on phone or e-mail.
+- **Profile edit:** lock the customer (`FOR UPDATE`), compare `version` with the caller's (`CRM04` on mismatch), update; the trigger increments `version` only when something changed.
+- **Contacts and addresses:** lock the customer first (parent before child), then clear and set the primary/default flag in the same transaction; partial UNIQUE indexes are the final arbiter. Repeated adds return the existing row.
+- **Audit:** triggers write `crm.customer_event` in the same transaction (rolled back together).
+- No external I/O inside these transactions; callers store the returned `customer_id` in their own databases afterwards and retry with the same key if that fails.
+- **Phone ownership (B036/T023, `crm.0004`):** every phone addition takes a transaction-scoped advisory lock on the normalised number after the customer row lock, and refuses a number owned by another customer (`CRM06`); the partial UNIQUE `crm_contact_phone_unique` is the final arbiter.
+- **Guest-checkout resolution (`resolve_customer_by_phone`):** optional idempotency claim → advisory lock on the normalised number → read the owner (return it unchanged) → otherwise insert the customer (stage `lead`) and its unverified primary phone. One short transaction under READ COMMITTED; concurrent requests for one number wait on the lock and then see the winner's customer.
+- **Lifecycle:** `advance_lifecycle_stage` locks the customer, moves forward only, and the triggers write `crm.lifecycle_transition` in the same transaction.
+
+### 3.11a Call outcome and lead capture · 🟢 B036/T023 (2026-12-13)
+`calls.services.record_call_outcome`, one `transaction.atomic()` block:
+1. Validate the request against the outcome rules (pure, before any query); check ownership (another agent's call → 404).
+2. Lock the call row (`FOR UPDATE`). An existing outcome: same code → return it (retry); different → `409 outcome_already_recorded`. A ringing call → `409 outcome_not_available`.
+3. Saving outcomes: `crm.resolve_customer_by_phone` on the call's own number (savepoint; key `call:<id>:lead`) → for `wants_to_order`, `crm.advance_lifecycle_stage(prospect)` if the customer is active → `leads.services.open_opportunity` (one per call; partial UNIQUE) → insert the outcome.
+   Linking outcomes (general enquiry, not interested): read-only lookup of the number's owner, no creation.
+   Close without saving: outcome only.
+4. Commit: all of it or nothing. The call row, its events and presence are never written; no presence lock is taken (lock order call → customer → phone, no cycle with the call lifecycle's presence → call order).
 
 ### 3.12 Audit
 - The audit event is never written by a separate task. It is a row inserted by the same service in the same transaction (R4), so a rolled-back change leaves no audit trace.

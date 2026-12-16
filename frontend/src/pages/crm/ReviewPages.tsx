@@ -1,0 +1,523 @@
+/**
+ * Data review for Super Admins: customer identities that need a decision, product matches,
+ * confirmed test records and historical rows held for review. Every decision is made by staff;
+ * nothing here merges records automatically.
+ */
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  CheckCheck,
+  FileSpreadsheet,
+  FlaskConical,
+  PackageSearch,
+  UserRoundSearch,
+} from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Link, NavLink } from "react-router";
+
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorAlert,
+  PageHeader,
+  Spinner,
+  useErrorMessage,
+} from "../../components/ui";
+import {
+  createFromReview,
+  decideSuggestion,
+  dismissReview,
+  fetchHeldRows,
+  fetchIdentityReviews,
+  fetchProductSuggestions,
+  fetchTestRecords,
+  linkReview,
+  withdrawTestRecord,
+  type IdentityReview,
+  type ProductSuggestion,
+} from "../../features/crm/api";
+import {
+  ChannelBadge,
+  DateText,
+  Filters,
+  Ltr,
+  Money,
+  Pagination,
+  ProductImage,
+  SelectFilter,
+  StageBadge,
+  useBilingual,
+  useListState,
+} from "../../features/crm/components";
+
+const PAGE_SIZE = 20;
+
+function ReviewTabs() {
+  const { t } = useTranslation();
+  const tabs = [
+    ["/crm/review/identities", t("crm.review.identities"), UserRoundSearch],
+    ["/crm/review/products", t("crm.review.products"), PackageSearch],
+    ["/crm/review/test-records", t("crm.review.testRecords"), FlaskConical],
+    ["/crm/review/historical", t("crm.review.historical"), FileSpreadsheet],
+  ] as const;
+  return (
+    <nav aria-label={t("crm.nav.review")} className="flex flex-wrap gap-2">
+      {tabs.map(([to, label, Icon]) => (
+        <NavLink
+          key={to}
+          to={to}
+          className={({ isActive }) =>
+            `inline-flex items-center gap-2 rounded-control border px-3 py-1.5 text-sm font-medium ${
+              isActive
+                ? "border-gold bg-gold-soft/30 text-walnut"
+                : "border-line bg-surface text-fg-muted hover:text-fg"
+            }`
+          }
+        >
+          <Icon aria-hidden className="size-4" />
+          {label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+function ReviewFrame({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-6">
+      <PageHeader title={t("crm.nav.review")} description={t("crm.review.subtitle")} />
+      <ReviewTabs />
+      <Card title={title}>
+        <p className="ui-hint mb-5">{description}</p>
+        {children}
+      </Card>
+    </div>
+  );
+}
+
+export function IdentityReviewPage() {
+  const { t } = useTranslation();
+  const { filters, update, page, setPage, channel } = useListState({ status: "open" });
+  const query = useQuery({
+    queryKey: ["crm", "review", "identities", channel, filters, page],
+    queryFn: () => fetchIdentityReviews({ channel, ...filters, page, page_size: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  });
+  return (
+    <ReviewFrame title={t("crm.review.identities")} description={t("crm.review.identitiesHint")}>
+      <Filters>
+        <SelectFilter
+          label={t("crm.columns.status")}
+          value={filters.status}
+          onChange={(status) => update({ status })}
+          options={(["open", "linked", "created", "dismissed"] as const).map(
+            (s) => [s, t(`crm.reviewStatus.${s}`)] as [string, string],
+          )}
+        />
+      </Filters>
+      <ErrorAlert error={query.error} />
+      {query.isPending && <Spinner />}
+      {query.data &&
+        (query.data.results.length === 0 ? (
+          <EmptyState icon={CheckCheck}>{t("crm.empty.reviews")}</EmptyState>
+        ) : (
+          <ul className="space-y-4" data-testid="identity-reviews">
+            {query.data.results.map((review) => (
+              <IdentityReviewItem key={review.id} review={review} />
+            ))}
+          </ul>
+        ))}
+      {query.data && (
+        <Pagination page={page} pageSize={PAGE_SIZE} count={query.data.count} onPage={setPage} />
+      )}
+    </ReviewFrame>
+  );
+}
+
+function IdentityReviewItem({ review }: { review: IdentityReview }) {
+  const { t } = useTranslation();
+  const message = useErrorMessage();
+  const queryClient = useQueryClient();
+  const done = () => queryClient.invalidateQueries({ queryKey: ["crm"] });
+  const link = useMutation({
+    mutationFn: (customerId: string) => linkReview(review.id, customerId),
+    onSuccess: done,
+  });
+  const create = useMutation({ mutationFn: () => createFromReview(review.id), onSuccess: done });
+  const dismiss = useMutation({
+    mutationFn: (markTest: boolean) => dismissReview(review.id, markTest),
+    onSuccess: done,
+  });
+  const busy = link.isPending || create.isPending || dismiss.isPending;
+  const error = link.error ?? create.error ?? dismiss.error;
+  const record = review.record;
+  const open = review.status === "open";
+  return (
+    <li className="rounded-card border border-line p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <ChannelBadge code={review.channel_code} />
+        <Badge tone={review.reason === "suspected_test_record" ? "neutral" : "amber"}>
+          {t(`crm.reviewReason.${review.reason}`, { defaultValue: review.reason })}
+        </Badge>
+        <span className="text-xs text-fg-muted">
+          {t(`crm.referenceType.${review.reference_type}`, { defaultValue: review.reference_type })}{" "}
+          · <DateText value={review.created_at} />
+        </span>
+        {!open && <Badge tone="green">{t(`crm.reviewStatus.${review.status}`)}</Badge>}
+      </div>
+      {record && (
+        <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <dt className="text-xs text-fg-muted">{t("crm.columns.customer")}</dt>
+            <dd>{record.name || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-fg-muted">{t("crm.columns.phone")}</dt>
+            <dd>{record.phone ? <Ltr>{record.phone}</Ltr> : "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-fg-muted">{t("crm.columns.email")}</dt>
+            <dd className="truncate">{record.email ? <Ltr>{record.email}</Ltr> : "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-fg-muted">{t("crm.review.record")}</dt>
+            <dd>
+              {record.sale_key ? (
+                <Link to={`/crm/sales/${encodeURIComponent(record.sale_key)}`} className="ui-link">
+                  {t("crm.activity.sale")}
+                </Link>
+              ) : record.quote_key ? (
+                <Link
+                  to={`/crm/quotes/${encodeURIComponent(record.quote_key)}`}
+                  className="ui-link"
+                >
+                  {t("crm.activity.quote_request")}
+                </Link>
+              ) : (
+                t(`crm.referenceType.${review.reference_type}`, {
+                  defaultValue: review.reference_type,
+                })
+              )}
+            </dd>
+          </div>
+        </dl>
+      )}
+      {review.customer_id && (
+        <p className="mt-2 text-sm">
+          <Link to={`/crm/customers/${review.customer_id}`} className="ui-link">
+            {t("crm.review.openCustomer")}
+          </Link>
+        </p>
+      )}
+      {open && review.candidate_customers.length > 0 && (
+        <div className="mt-4 space-y-2">
+          <p className="ui-label">{t("crm.review.candidates")}</p>
+          <ul className="space-y-2">
+            {review.candidate_customers.map((candidate) => (
+              <li key={candidate.customer_id} className="flex flex-wrap items-center gap-3 text-sm">
+                <Link to={`/crm/customers/${candidate.customer_id}`} className="ui-link">
+                  {candidate.display_name || t("crm.customers.unnamed")}
+                </Link>
+                {candidate.primary_phone && <Ltr>{candidate.primary_phone}</Ltr>}
+                <StageBadge stage={candidate.lifecycle_stage} />
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => link.mutate(candidate.customer_id)}
+                >
+                  {t("crm.review.linkTo")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {open && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => create.mutate()}>
+            {t("crm.review.createCustomer")}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => dismiss.mutate(true)}>
+            {t("crm.review.markTest")}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => dismiss.mutate(false)}>
+            {t("crm.review.dismiss")}
+          </Button>
+        </div>
+      )}
+      {error && (
+        <div className="mt-3">
+          <Alert>{message(error)}</Alert>
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function ProductReviewPage() {
+  const { t } = useTranslation();
+  const { page, setPage, channel } = useListState({});
+  const query = useQuery({
+    queryKey: ["crm", "review", "products", channel, page],
+    queryFn: () => fetchProductSuggestions({ channel, page, page_size: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  });
+  return (
+    <ReviewFrame title={t("crm.review.products")} description={t("crm.review.productsHint")}>
+      <ErrorAlert error={query.error} />
+      {query.isPending && <Spinner />}
+      {query.data &&
+        (query.data.results.length === 0 ? (
+          <EmptyState icon={CheckCheck}>{t("crm.empty.reviews")}</EmptyState>
+        ) : (
+          <ul className="space-y-4" data-testid="product-suggestions">
+            {query.data.results.map((suggestion) => (
+              <SuggestionItem key={suggestion.master_product_id} suggestion={suggestion} />
+            ))}
+          </ul>
+        ))}
+      {query.data && (
+        <Pagination page={page} pageSize={PAGE_SIZE} count={query.data.count} onPage={setPage} />
+      )}
+    </ReviewFrame>
+  );
+}
+
+function SuggestionItem({ suggestion }: { suggestion: ProductSuggestion }) {
+  const { t } = useTranslation();
+  const name = useBilingual();
+  const message = useErrorMessage();
+  const queryClient = useQueryClient();
+  const decide = useMutation({
+    mutationFn: (confirm: boolean) => decideSuggestion(suggestion.master_product_id, confirm),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["crm"] }),
+  });
+  return (
+    <li className="rounded-card border border-line p-4">
+      <p className="font-medium text-fg">
+        {name(suggestion.name_ar, suggestion.name_en)}{" "}
+        <span className="text-xs font-normal text-fg-muted">
+          {t(`crm.masterKind.${suggestion.kind}`)}
+        </span>
+      </p>
+      <ul className="mt-3 grid gap-3 md:grid-cols-2">
+        {suggestion.links.map((link) => (
+          <li key={link.link_id} className="flex gap-3 rounded-control bg-surface-2/60 p-3">
+            <ProductImage url={link.image_url} alt={name(link.name_ar, link.name_en)} size="sm" />
+            <div className="min-w-0 space-y-1 text-sm">
+              <ChannelBadge code={link.channel_code} />
+              <p>
+                {link.product_key ? (
+                  <Link
+                    to={`/crm/products/${encodeURIComponent(link.product_key)}`}
+                    className="ui-link"
+                  >
+                    {name(link.name_ar, link.name_en)}
+                  </Link>
+                ) : (
+                  name(link.name_ar, link.name_en)
+                )}
+              </p>
+              <p className="text-fg-muted">
+                <Money value={link.price_min} />
+                {link.is_set && ` · ${t("crm.products.set", { count: link.piece_count ?? 0 })}`}
+              </p>
+              {(link.match_evidence?.signals ?? []).length > 0 && (
+                <p className="text-xs text-fg-muted">
+                  {(link.match_evidence?.signals ?? [])
+                    .map((signal) => t(`crm.matchSignal.${signal}`, { defaultValue: signal }))
+                    .join(" · ")}
+                </p>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button disabled={decide.isPending} onClick={() => decide.mutate(true)}>
+          {t("crm.review.sameProduct")}
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={decide.isPending}
+          onClick={() => decide.mutate(false)}
+        >
+          {t("crm.review.differentProducts")}
+        </Button>
+      </div>
+      {decide.isError && (
+        <div className="mt-3">
+          <Alert>{message(decide.error)}</Alert>
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function TestRecordsPage() {
+  const { t } = useTranslation();
+  const message = useErrorMessage();
+  const queryClient = useQueryClient();
+  const { page, setPage, channel } = useListState({});
+  const query = useQuery({
+    queryKey: ["crm", "review", "tests", channel, page],
+    queryFn: () => fetchTestRecords({ channel, page, page_size: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  });
+  const withdraw = useMutation({
+    mutationFn: withdrawTestRecord,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["crm"] }),
+  });
+  return (
+    <ReviewFrame title={t("crm.review.testRecords")} description={t("crm.review.testRecordsHint")}>
+      <ErrorAlert error={query.error} />
+      {withdraw.isError && <Alert>{message(withdraw.error)}</Alert>}
+      {query.isPending && <Spinner />}
+      {query.data &&
+        (query.data.results.length === 0 ? (
+          <EmptyState icon={FlaskConical}>{t("crm.empty.testRecords")}</EmptyState>
+        ) : (
+          <div className="ui-table-wrap">
+            <table className="ui-table" data-testid="test-records">
+              <thead>
+                <tr>
+                  <th>{t("crm.columns.date")}</th>
+                  <th>{t("crm.columns.source")}</th>
+                  <th>{t("crm.review.record")}</th>
+                  <th>{t("crm.review.reason")}</th>
+                  <th>{t("crm.columns.status")}</th>
+                  <th>
+                    <span className="sr-only">{t("crm.review.actions")}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {query.data.results.map((row) => (
+                  <tr key={row.id}>
+                    <td>
+                      <DateText value={row.created_at} />
+                    </td>
+                    <td>
+                      <ChannelBadge code={row.channel_code} />
+                    </td>
+                    <td>
+                      {t(`crm.testEntity.${row.entity}`, { defaultValue: row.entity })}{" "}
+                      <Ltr>#{row.source_pk}</Ltr>
+                    </td>
+                    <td>{row.reason || "—"}</td>
+                    <td>
+                      <Badge tone={row.status === "active" ? "neutral" : "amber"}>
+                        {t(`crm.testStatus.${row.status}`, { defaultValue: row.status })}
+                      </Badge>
+                    </td>
+                    <td className="text-end">
+                      {row.status === "active" && (
+                        <Button
+                          variant="secondary"
+                          disabled={withdraw.isPending}
+                          onClick={() => withdraw.mutate(row.id)}
+                        >
+                          {t("crm.review.withdraw")}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      {query.data && (
+        <Pagination page={page} pageSize={PAGE_SIZE} count={query.data.count} onPage={setPage} />
+      )}
+    </ReviewFrame>
+  );
+}
+
+export function HeldHistoricalPage() {
+  const { t } = useTranslation();
+  const { filters, update, page, setPage } = useListState({ reason: "" });
+  const query = useQuery({
+    queryKey: ["crm", "review", "historical", filters, page],
+    queryFn: () => fetchHeldRows({ ...filters, page, page_size: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  });
+  return (
+    <ReviewFrame title={t("crm.review.historical")} description={t("crm.review.historicalHint")}>
+      <Filters>
+        <SelectFilter
+          label={t("crm.review.reason")}
+          value={filters.reason}
+          onChange={(reason) => update({ reason })}
+          options={[
+            ["", t("common.all")],
+            ...(query.data?.reasons ?? []).map(
+              (r) =>
+                [
+                  r.reason,
+                  `${t(`crm.heldReason.${r.reason}`, { defaultValue: r.reason })} (${r.n})`,
+                ] as [string, string],
+            ),
+          ]}
+        />
+      </Filters>
+      <ErrorAlert error={query.error} />
+      {query.isPending && <Spinner />}
+      {query.data &&
+        (query.data.results.length === 0 ? (
+          <EmptyState icon={FileSpreadsheet}>{t("crm.empty.reviews")}</EmptyState>
+        ) : (
+          <div className="ui-table-wrap">
+            <table className="ui-table" data-testid="held-rows">
+              <thead>
+                <tr>
+                  <th>{t("crm.review.sheet")}</th>
+                  <th>{t("crm.columns.date")}</th>
+                  <th>{t("crm.review.invoice")}</th>
+                  <th>{t("crm.columns.customer")}</th>
+                  <th>{t("crm.columns.phone")}</th>
+                  <th>{t("crm.columns.amount")}</th>
+                  <th>{t("crm.review.reason")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {query.data.results.map((row) => (
+                  <tr key={row.id}>
+                    <td className="text-xs text-fg-muted">
+                      {row.sheet_name} · {t("crm.review.row", { n: row.row_number })}
+                    </td>
+                    <td>{row.sale_date ? <DateText value={row.sale_date} /> : "—"}</td>
+                    <td>{row.invoice_number ? <Ltr>{row.invoice_number}</Ltr> : "—"}</td>
+                    <td>{row.customer_name || "—"}</td>
+                    <td>{row.phone_original ? <Ltr>{row.phone_original}</Ltr> : "—"}</td>
+                    <td>{row.net_amount ? <Money value={Number(row.net_amount)} /> : "—"}</td>
+                    <td>
+                      <Badge tone="amber">
+                        {t(`crm.heldReason.${row.resolution_reason}`, {
+                          defaultValue: row.resolution_reason,
+                        })}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      {query.data && (
+        <Pagination page={page} pageSize={PAGE_SIZE} count={query.data.count} onPage={setPage} />
+      )}
+    </ReviewFrame>
+  );
+}

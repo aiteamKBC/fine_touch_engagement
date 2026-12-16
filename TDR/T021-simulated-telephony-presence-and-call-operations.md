@@ -4,8 +4,8 @@
 |---|---|
 | **ID** | T021 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
-| **Status** | **Implemented** (simulated provider only) |
+| **Last updated** | 2026-12-14 |
+| **Status** | **Implemented** · extended by [T025](./T025-pre-telecom-operations-provider-boundary-and-customer-directory.md): decline now returns the call to the queue, and incoming calls are routed by the queue instead of an agent chosen by the Super Admin |
 | **Approved by owner** | Scope approved 2026-12-12 by the project owner's prompt "Phase 3A — Engagement Center Operations & Simulated Telephony", which also authorised the additive schema migrations. The technical design choices below were made within that scope and are open to owner review. |
 | **Supersedes / Superseded by** | — |
 
@@ -127,3 +127,4 @@ Scope approved by the owner on 2026-12-12 (Phase 3A prompt). The design choices 
 | 2026-12-12 | Created and implemented | — | Implemented (simulated provider) | Owner prompt "Phase 3A — Engagement Center Operations & Simulated Telephony" |
 | 2026-12-13 | Bug fix found in owner acceptance testing: the frontend rejected `talk_seconds: null` (calls not yet answered) and reported it as a network failure. The client contract now accepts null, and contract mismatches show a distinct "could not be displayed" message. No backend, schema or decision change. | — | Implemented (unchanged) | Owner prompt "Phase 3A — Approve Targeted Frontend Bug Fix" |
 | 2026-12-13 | Frontend responsiveness fix from owner acceptance testing: the workspace and overview now show the call returned by each call request at once (then refresh in the background), cancel outdated polls so they cannot overwrite newer call states, show progress and a waiting message on slow requests, and ignore repeat submissions. No backend, schema, API or decision change. | — | Implemented (unchanged) | Owner prompt "Phase 3A — Approve Targeted Frontend Performance Fix" |
+| 2026-12-14 | Extended by T025 | Decline ends an inbound call; Super Admin picks the agent | Queue routing, requeue on decline, after-call work, transfer, DTMF | Owner prompt "Pre-Telecom Integration Implementation" (2026-12-14), §5–§10. |

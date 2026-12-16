@@ -4,8 +4,8 @@
 |---|---|
 | **ID** | B020 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
-| **Status** | **Open** |
+| **Last updated** | 2026-12-14 |
+| **Status** | **Open** (IVR and multiple queues undecided) · interim single FIFO queue with longest-idle routing set by the owner 2026-12-14 |
 | **Priority** | P3 |
 | **Approval basis** | Not approved |
 
@@ -49,10 +49,20 @@ _Pending owner decision (needed before the telephony phase)._
 ## 12. Impact on existing requirements
 T011.
 
+## Interim operational defaults (owner, 2026-12-14)
+Owner prompt "Pre-Telecom Integration Implementation" (2026-12-14), §9, set these defaults until this BRD is decided. They are configuration (`FTEC_CC_*`, Engineering/ENVIRONMENTS.md), not a final decision on routing, queues and IVR. Implementation: [T025](../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md).
+
+- One queue, first in, first out.
+- Each call is offered to the eligible Available agent who has been idle longest.
+- An unanswered or declined offer returns the call to the queue for the next agent (`FTEC_CC_OFFER_TIMEOUT_SECONDS`, default 30 s).
+- A caller waiting longer than `FTEC_CC_QUEUE_MAX_WAIT_SECONDS` (default 300 s) is recorded as missed and gets a callback.
+- No IVR, skills or multiple queues: those remain open.
+
 ## 13. Decision and revision history
 | Date | Change | Notes |
 |---|---|---|
 | 2026-12-12 | Created | Created during Phase 1 Stage A discovery. Awaiting owner decision. |
+| 2026-12-14 | Interim routing defaults recorded (one FIFO queue, longest-idle agent, offer timeout, queue timeout) | Owner prompt "Pre-Telecom Integration Implementation" (2026-12-14), §9. |
 
 ## 14. Implementation and verification status
 Not started.

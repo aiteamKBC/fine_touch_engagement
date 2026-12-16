@@ -15,6 +15,7 @@ import {
   type ButtonHTMLAttributes,
   forwardRef,
   type InputHTMLAttributes,
+  type Ref,
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -54,7 +55,7 @@ export function Button({
   variant = "primary",
   className = "",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; ref?: Ref<HTMLButtonElement> }) {
   return <button type="button" {...props} className={`${VARIANTS[variant]} ${className}`} />;
 }
 

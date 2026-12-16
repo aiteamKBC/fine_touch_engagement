@@ -1,22 +1,33 @@
-"""Simulated telephony provider (T021, owner-authorised Phase 3A, 2026-12-12).
+"""Simulated telephony provider: a **test adapter** (T021; T025 §7.9).
 
-For development and owner acceptance testing only. It never contacts a telephone network,
-SIP/PBX system or external service, never opens a microphone and never produces audio or
-recordings. Every call it handles is stored with `provider = "simulated"`, so simulated records
-can always be told apart from real ones once a real provider is integrated.
+It exists only to exercise the production call-centre application (queue, routing, after-call
+work, transfer, DTMF, outcomes) while no licensed telephone network is connected. It never
+contacts a network, SIP/PBX system or external service. It never opens a microphone, produces
+audio or makes recordings. Every call it handles is stored with `provider = "simulated"` and
+reported as a test call, so its records never count as real operations.
 
-Commands are deliberate no-ops: in a real adapter they would send a request to the provider,
-outside any database transaction. Simulated remote-party events (customer answers, no answer,
-caller hangs up) are produced only when an authorised user explicitly asks for them.
+Commands are deliberate no-ops: nothing leaves the application. Remote-party events (the customer
+answers, is busy, hangs up) are produced only when an authorised user explicitly asks for them.
+It has no webhook: test events are injected through the authenticated simulation API only.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
+from datetime import datetime
 
 from django.utils import timezone
 
-from apps.telephony.ports import EVENT_RINGING, ProviderEvent
+from apps.telephony.ports import (
+    EVENT_RINGING,
+    HEALTH_SIMULATED,
+    AgentEndpoint,
+    ProviderError,
+    ProviderEvent,
+    ProviderHealth,
+    WebhookRejected,
+)
 
 PROVIDER_CODE = "simulated"
 _PREFIX = "sim-"
@@ -25,6 +36,7 @@ _PREFIX = "sim-"
 class SimulatedProvider:
     code = PROVIDER_CODE
     is_simulated = True
+    webhooks_enabled = False
 
     # --- identifiers -------------------------------------------------------------------------
     def new_call_id(self, call_id: str) -> str:
@@ -35,7 +47,10 @@ class SimulatedProvider:
         return f"{_PREFIX}evt-{key or uuid.uuid7()}"
 
     # --- commands (no-ops: nothing leaves the application) ------------------------------------
-    def originate(self, provider_call_id: str, to_e164: str) -> None:
+    def originate(self, provider_call_id: str, to_e164: str, agent: AgentEndpoint) -> None:
+        return None
+
+    def connect_agent(self, provider_call_id: str, agent: AgentEndpoint) -> None:
         return None
 
     def answer(self, provider_call_id: str) -> None:
@@ -59,9 +74,34 @@ class SimulatedProvider:
     def unmute(self, provider_call_id: str) -> None:
         return None
 
-    # --- simulated remote-party events --------------------------------------------------------
+    def send_dtmf(self, provider_call_id: str, digits: str) -> None:
+        return None
+
+    def transfer(self, provider_call_id: str, target: AgentEndpoint, mode: str) -> None:
+        return None
+
+    def start_recording(self, provider_call_id: str) -> None:
+        return None
+
+    def stop_recording(self, provider_call_id: str) -> None:
+        return None
+
+    def fetch_recording(self, provider_recording_id: str):
+        raise ProviderError("no_recordings", "The test adapter never produces recordings.")
+
+    # --- operations ------------------------------------------------------------------------------
+    def health(self) -> ProviderHealth:
+        return ProviderHealth(HEALTH_SIMULATED, "test_adapter", timezone.now())
+
+    def verify_webhook(self, headers: Mapping[str, str], body: bytes, now: datetime) -> None:
+        raise WebhookRejected("webhooks_disabled")
+
+    def parse_webhook(self, body: bytes) -> list[ProviderEvent]:
+        raise WebhookRejected("webhooks_disabled")
+
+    # --- test events -----------------------------------------------------------------------------
     def incoming_call(self, *, from_e164: str, request_key: str) -> ProviderEvent:
-        """A new inbound call presented by the simulated network."""
+        """A new inbound call arriving from the simulated network."""
         provider_call_id = f"{_PREFIX}in-{request_key}"
         return ProviderEvent(
             provider=self.code,
@@ -75,7 +115,7 @@ class SimulatedProvider:
     def remote_event(
         self, provider_call_id: str, event_type: str, *, key: str | None = None
     ) -> ProviderEvent:
-        """A remote-party event on an existing call (answered, no answer, hang-up, abandoned)."""
+        """A remote-party event on an existing call (answered, busy, no answer, hang-up, …)."""
         return ProviderEvent(
             provider=self.code,
             provider_call_id=provider_call_id,

@@ -6,3 +6,6 @@ class TelephonyConfig(AppConfig):
 
     name = "apps.telephony"
     label = "telephony"
+
+    def ready(self) -> None:
+        from apps.telephony import checks  # noqa: F401  (registers telephony.E001)

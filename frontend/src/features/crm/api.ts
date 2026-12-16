@@ -1,0 +1,849 @@
+/**
+ * Business CRM API client (B040 / T028). Contracts: Engineering/API_CONTRACTS.md §6.
+ * The backend enforces permissions, channel filtering and every business rule; these functions
+ * only call it and validate the shape of the responses.
+ */
+import { z } from "zod";
+
+import { requestJson } from "../../lib/http";
+
+const API = "/api/v1/crm";
+
+/** Amounts arrive as decimal strings (exact); the UI only formats them. */
+const amount = z
+  .union([z.string(), z.number()])
+  .nullable()
+  .optional()
+  .transform((value) => (value === null || value === undefined ? null : Number(value)));
+const int = z.number().int();
+const text = z.string().nullable().optional();
+const nullableUuid = z.string().nullable().optional();
+/** Counts added with the financial rules (API_CONTRACTS §6.1); absent means none. */
+const count = z.number().int().optional().default(0);
+/** Metric → reasons it is incomplete (missing amount, unknown payment status, …). */
+const incomplete = z.record(z.string(), z.array(z.string())).optional().default({});
+
+export type Query = Record<string, string | number | boolean | null | undefined>;
+
+function qs(params: Query): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "" || value === "all") continue;
+    search.set(key, String(value));
+  }
+  const encoded = search.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+const page = <T extends z.ZodType>(row: T) =>
+  z.object({ results: z.array(row), count: int, page: int, page_size: int });
+
+// --- reference -------------------------------------------------------------------------------
+export const channelSchema = z.object({
+  code: z.string(),
+  name_ar: z.string(),
+  name_en: z.string(),
+});
+export type Channel = z.infer<typeof channelSchema>;
+
+export function fetchChannels() {
+  return requestJson(`${API}/channels/`, z.object({ channels: z.array(channelSchema) }));
+}
+
+// --- figures ---------------------------------------------------------------------------------
+export const figuresSchema = z.looseObject({
+  orders: int,
+  order_value: amount,
+  orders_without_amount: count,
+  register_records: count,
+  confirmed_sales: int,
+  confirmed_sales_value: amount,
+  confirmed_without_amount: count,
+  confirmed_shipping_value: amount,
+  receivables: count,
+  receivables_value: amount,
+  receivables_unverified: count,
+  unclassified: int,
+  unclassified_value: amount,
+  payment_unknown: count,
+  payment_unknown_value: amount,
+  not_paid: count,
+  not_paid_value: amount,
+  returns: int,
+  returns_value: amount,
+  cancelled: int,
+  cancelled_value: amount,
+  open_orders: int,
+  open_value: amount,
+  without_currency: count,
+  currency: text,
+  suspected_test_orders: count,
+  suspected_test_order_value: amount,
+  suspected_test_confirmed_sales: count,
+  suspected_test_confirmed_value: amount,
+  suspected_test_receivables_value: amount,
+  incomplete,
+});
+export const paymentFiguresSchema = z.looseObject({
+  gross_collections_value: amount,
+  gross_collections: count,
+  confirmed_refunds_value: amount,
+  confirmed_refunds: count,
+  refunds_without_amount: count,
+  net_collections_value: amount,
+  historical_returns: count,
+  historical_returns_value: amount,
+  collections_currency: text,
+  collections_without_currency: count,
+  paid_without_verified_amount: count,
+  returned_without_refund_record: count,
+  returned_without_refund_value: amount,
+  incomplete,
+});
+export type Figures = z.infer<typeof figuresSchema>;
+export type PaymentFigures = z.infer<typeof paymentFiguresSchema>;
+export type AllFigures = Figures & PaymentFigures;
+const totalsSchema = figuresSchema.extend(paymentFiguresSchema.shape);
+
+const dataSourceSchema = z.object({
+  code: z.string(),
+  name_ar: z.string(),
+  name_en: z.string(),
+  copied_at: text,
+  updated_at: text,
+  live_updates: z.boolean().nullable(),
+});
+export type DataSource = z.infer<typeof dataSourceSchema>;
+
+export const dashboardSchema = z.object({
+  totals: totalsSchema,
+  by_source: z.array(figuresSchema.extend({ source: z.string() })),
+  monthly: z.array(
+    z.object({
+      month: z.string(),
+      source: z.string(),
+      order_value: amount,
+      confirmed_sales_value: amount,
+      receivables_value: amount,
+      orders: int,
+    }),
+  ),
+  top_products: z.array(
+    z.object({
+      product_ref: z.string(),
+      product_key: text,
+      master_product_id: nullableUuid,
+      title_ar: text,
+      title_en: text,
+      channel_code: text,
+      units: int,
+      value: amount,
+    }),
+  ),
+  customers: z.object({ total: int, buyers: int, repeat_buyers: int }),
+  work: z.object({ quote_requests: int, identity_reviews: int, product_suggestions: int }),
+  data_sources: z.array(dataSourceSchema),
+});
+export type Dashboard = z.infer<typeof dashboardSchema>;
+
+export function fetchDashboard(params: Query) {
+  return requestJson(`${API}/dashboard/${qs(params)}`, dashboardSchema);
+}
+
+export const salesReportSchema = z.object({
+  totals: totalsSchema,
+  series: z.array(figuresSchema.extend({ period: z.string() })),
+  by_status: z.array(
+    z.object({
+      financial_class: z.string(),
+      order_status: z.string(),
+      payment_status: z.string(),
+      orders: int,
+      order_value: amount,
+      without_amount: count,
+    }),
+  ),
+  by_source: z.array(figuresSchema.extend({ source: z.string() })),
+  by_payment_method: z.array(
+    z.object({ payment_method: z.string(), orders: int, order_value: amount }),
+  ),
+  excluded_test_records: int,
+});
+export type SalesReport = z.infer<typeof salesReportSchema>;
+
+export function fetchSalesReport(params: Query) {
+  return requestJson(`${API}/reports/sales/${qs(params)}`, salesReportSchema);
+}
+
+// --- sales and payments ----------------------------------------------------------------------
+export const saleRowSchema = z.object({
+  sale_key: z.string(),
+  channel_code: text,
+  source_system: z.string(),
+  source_reference: text,
+  customer_id: nullableUuid,
+  customer_name: text,
+  sale_at: text,
+  sale_date: text,
+  currency: text,
+  net_amount: amount,
+  order_status: z.string(),
+  source_order_status: text,
+  payment_status: z.string(),
+  source_payment_status: text,
+  is_confirmed_sale: z.boolean().nullable(),
+  confirmation_decided: z.boolean().nullable(),
+  financial_class: z.string(),
+  collected_amount: amount,
+  receivable_amount: amount,
+  is_register_record: z.boolean().optional().default(false),
+  is_suspected_test: z.boolean().optional().default(false),
+  payment_method: text,
+  is_test: z.boolean(),
+});
+export type SaleRow = z.infer<typeof saleRowSchema>;
+export const salesPageSchema = page(saleRowSchema).extend({ summary: figuresSchema });
+export type SalesPage = z.infer<typeof salesPageSchema>;
+
+export function fetchSales(params: Query) {
+  return requestJson(`${API}/sales/${qs(params)}`, salesPageSchema);
+}
+export function fetchCustomerSales(customerId: string, params: Query) {
+  return requestJson(`${API}/customers/${customerId}/sales/${qs(params)}`, salesPageSchema);
+}
+
+const saleLineSchema = z.looseObject({
+  line_key: z.string(),
+  product_key: text,
+  variant_key: text,
+  master_product_id: nullableUuid,
+  title_ar: text,
+  title_en: text,
+  sku: text,
+  quantity: z.number().nullable().optional(),
+  unit_price: amount,
+  line_total: amount,
+  image_url: text,
+});
+const paymentRowSchema = z.object({
+  payment_key: z.string(),
+  sale_key: z.string(),
+  channel_code: text,
+  source_system: z.string(),
+  kind: z.string(),
+  source_status: text,
+  payment_status: z.string(),
+  is_collected: z.boolean().nullable(),
+  amount_basis: z.enum(["payment_record", "order_total_due"]),
+  amount: amount,
+  currency: text,
+  method: text,
+  occurred_at: text,
+  occurred_date: text,
+  sale_reference: text.default(null),
+});
+export type PaymentRow = z.infer<typeof paymentRowSchema>;
+
+export const saleDetailSchema = z.object({
+  sale: saleRowSchema.extend({
+    gross_amount: amount,
+    discount_amount: amount,
+    shipping_amount: amount,
+    cancellation_fee: amount,
+    fulfilment_stage: text,
+    linked_sale_key: text,
+    removed_at_source: text,
+  }),
+  lines: z.array(saleLineSchema),
+  payments: z.array(paymentRowSchema.omit({ sale_reference: true }).loose()),
+  events: z.array(
+    z.object({
+      event_kind: z.string(),
+      value_before: text,
+      value_after: text,
+      actor_role: text,
+      occurred_at: text,
+    }),
+  ),
+  contact: z
+    .object({
+      contact_name: text,
+      contact_phone: text,
+      contact_email: text,
+      region: text,
+      city: text,
+      address_line1: text,
+      address_line2: text,
+      country: text,
+      customer_notes: text,
+    })
+    .loose()
+    .nullable(),
+});
+export type SaleDetail = z.infer<typeof saleDetailSchema>;
+
+export function fetchSale(saleKey: string) {
+  return requestJson(`${API}/sales/${encodeURIComponent(saleKey)}/`, saleDetailSchema);
+}
+
+export const paymentsPageSchema = page(paymentRowSchema).extend({ summary: paymentFiguresSchema });
+export function fetchPayments(params: Query) {
+  return requestJson(`${API}/payments/${qs(params)}`, paymentsPageSchema);
+}
+
+// --- customers -------------------------------------------------------------------------------
+export const customerRowSchema = z.object({
+  customer_id: z.string(),
+  customer_type: z.string(),
+  display_name: text,
+  status: z.string(),
+  lifecycle_stage: z.string(),
+  source_system: z.string(),
+  primary_phone: text,
+  channel_codes: z.array(z.string()).nullable(),
+  sales: z.number().optional(),
+  historical_sales: z.number().optional(),
+  register_records: z.number().optional(),
+  confirmed_sales_value: amount,
+  last_sale_date: text,
+  created_at: z.string(),
+});
+export type CustomerRow = z.infer<typeof customerRowSchema>;
+
+export function fetchCustomers(params: Query) {
+  return requestJson(`${API}/customers/${qs(params)}`, page(customerRowSchema));
+}
+
+export const customerProfileSchema = z.object({
+  customer: z.object({
+    id: z.string(),
+    customer_type: z.string(),
+    full_name: z.string(),
+    organization_name: z.string(),
+    preferred_language: z.string(),
+    status: z.string(),
+    lifecycle_stage: z.string(),
+    source_system: z.string(),
+    version: int,
+    created_at: z.string(),
+  }),
+  contacts: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.string(),
+      value: z.string(),
+      label: z.string(),
+      is_primary: z.boolean(),
+      verified: z.boolean(),
+      source_system: z.string(),
+    }),
+  ),
+  addresses: z.array(
+    z.looseObject({
+      id: z.string(),
+      recipient_name: z.string(),
+      country_code: z.string(),
+      region: z.string(),
+      city: z.string(),
+      district: z.string(),
+      street_line1: z.string(),
+      street_line2: z.string(),
+      is_default: z.boolean(),
+    }),
+  ),
+  channel_identities: z.array(
+    z.object({
+      channel_code: z.string(),
+      reference_type: z.string(),
+      external_id: z.string(),
+      linked_at: z.string(),
+    }),
+  ),
+  channel_activity: z.array(
+    z.object({
+      channel_code: z.string(),
+      first_activity_at: text,
+      last_activity_at: text,
+      orders: int,
+      quote_requests: int,
+      confirmed_sales_value: amount,
+    }),
+  ),
+  summary: z.looseObject({
+    orders: int,
+    confirmed_sales: int,
+    returns: int,
+    cancelled: int,
+    order_value: amount,
+    confirmed_sales_value: amount,
+    receivables_value: amount,
+    register_records: count,
+    payment_unknown: count,
+    not_paid: count,
+    currency: text,
+    first_sale_date: text,
+    last_sale_date: text,
+    incomplete,
+  }),
+});
+export type CustomerProfile = z.infer<typeof customerProfileSchema>;
+
+export function fetchCustomer(customerId: string) {
+  return requestJson(`${API}/customers/${customerId}/`, customerProfileSchema);
+}
+
+export const timelineRowSchema = z.object({
+  occurred_at: text,
+  entry_type: z.string(),
+  channel_code: text,
+  source_system: text,
+  entry_key: z.string(),
+  status: text,
+  amount: amount,
+  financial_class: text,
+  is_test: z.boolean().nullable(),
+});
+export function fetchTimeline(customerId: string, params: Query) {
+  return requestJson(
+    `${API}/customers/${customerId}/timeline/${qs(params)}`,
+    page(timelineRowSchema),
+  );
+}
+
+export interface NewCustomer {
+  idempotency_key: string;
+  customer_type: "individual" | "business";
+  full_name: string;
+  organization_name: string;
+  preferred_language: "" | "ar" | "en";
+  phone: string;
+  email: string;
+}
+export function createCustomer(input: NewCustomer) {
+  return requestJson(
+    `${API}/customers/`,
+    z.object({ customer_id: z.string(), created: z.boolean() }),
+    { method: "POST", json: input },
+  );
+}
+export function updateCustomer(customerId: string, input: Record<string, unknown>) {
+  return requestJson(`${API}/customers/${customerId}/`, z.object({ version: int }), {
+    method: "PATCH",
+    json: input,
+  });
+}
+export function addContact(
+  customerId: string,
+  input: { kind: "phone" | "email"; value: string; make_primary: boolean },
+) {
+  return requestJson(
+    `${API}/customers/${customerId}/contacts/`,
+    z.object({ contact_id: z.string() }),
+    {
+      method: "POST",
+      json: input,
+    },
+  );
+}
+
+// --- catalogue -------------------------------------------------------------------------------
+export const productRowSchema = z.object({
+  product_key: z.string(),
+  channel_code: z.string(),
+  name_ar: text,
+  name_en: text,
+  category: text,
+  product_type: text,
+  collection: text,
+  is_set: z.boolean().nullable(),
+  piece_count: z.number().nullable(),
+  product_code: text,
+  status: z.string(),
+  price_currency: text,
+  price_min: amount,
+  price_max: amount,
+  price_on_request: z.boolean().nullable(),
+  availability_state: z.string(),
+  available_qty: z.number().nullable(),
+  variants: z.number().nullable(),
+  master_product_id: nullableUuid,
+  image_url: text,
+});
+export type ProductRow = z.infer<typeof productRowSchema>;
+
+export function fetchProducts(params: Query) {
+  return requestJson(
+    `${API}/products/${qs(params)}`,
+    page(productRowSchema).extend({ facets: z.array(z.object({ value: z.string(), n: int })) }),
+  );
+}
+
+const mediaSchema = z.object({
+  media_key: z.string(),
+  variant_key: text,
+  media_kind: z.string(),
+  media_role: text,
+  url: text,
+  storage_provider: z.string(),
+  position: z.number().nullable(),
+  alt: text,
+  material_preset: text,
+});
+export type Media = z.infer<typeof mediaSchema>;
+
+const listingSchema = z.object({
+  product_key: z.string(),
+  channel_code: z.string().optional(),
+  name_ar: text,
+  name_en: text,
+  price_min: amount,
+  price_max: amount,
+  status: text,
+  image_url: text,
+});
+
+export const productDetailSchema = z.object({
+  product: productRowSchema.extend({
+    source_pk: z.string(),
+    handle: text,
+    specifications: z.unknown().nullable(),
+    source_status: text,
+    is_purchasable: z.boolean().nullable(),
+    is_personalizable: z.boolean().nullable(),
+    source_updated_at: text,
+    synced_at: text,
+  }),
+  detail: z
+    .looseObject({
+      subtitle_ar: text,
+      subtitle_en: text,
+      short_description_ar: text,
+      short_description_en: text,
+      description_ar: text,
+      description_en: text,
+      materials_ar: text,
+      materials_en: text,
+      dimensions_ar: text,
+      dimensions_en: text,
+      care_ar: text,
+      care_en: text,
+      length_cm: amount,
+      width_cm: amount,
+      height_cm: amount,
+      diameter_cm: amount,
+      shape: text,
+      tags: z.array(z.unknown()).nullable(),
+    })
+    .nullable(),
+  variants: z.array(
+    z.looseObject({
+      variant_key: z.string(),
+      options: z.unknown().nullable(),
+      sku: text,
+      price: amount,
+      availability_state: text,
+      available_qty: z.number().nullable(),
+      name_ar: text,
+      name_en: text,
+      swatch_hex: text,
+    }),
+  ),
+  media: z.array(mediaSchema),
+  components: z.array(
+    listingSchema.extend({
+      variant_key: text,
+      quantity: z.number().nullable(),
+      sort_order: z.number().nullable(),
+    }),
+  ),
+  part_of_sets: z.array(
+    z.object({
+      product_key: z.string(),
+      name_ar: text,
+      name_en: text,
+      quantity: z.number().nullable(),
+    }),
+  ),
+  master: z
+    .object({
+      id: z.string(),
+      kind: z.string(),
+      name_ar: z.string(),
+      name_en: z.string(),
+      product_code: text,
+      status: z.string(),
+      listings: z.array(listingSchema),
+    })
+    .nullable(),
+  suggestions: z.array(
+    z.object({
+      link_id: z.string(),
+      master_product_id: z.string(),
+      match_score: amount,
+      name_ar: z.string(),
+      name_en: z.string(),
+    }),
+  ),
+  sales: z.object({ units: int, value: amount, orders: int }).optional(),
+  quote_requests: int.optional(),
+});
+export type ProductDetail = z.infer<typeof productDetailSchema>;
+
+export function fetchProduct(productKey: string) {
+  return requestJson(`${API}/products/${encodeURIComponent(productKey)}/`, productDetailSchema);
+}
+
+export function linkProductToNewMaster(
+  productKey: string,
+  input: { kind: string; name_ar: string; name_en: string; product_code?: string },
+) {
+  return requestJson(
+    `${API}/products/${encodeURIComponent(productKey)}/link/`,
+    z.object({ master_product_id: z.string() }),
+    { method: "POST", json: input },
+  );
+}
+
+export const catalogueRowSchema = z.object({
+  catalogue_key: z.string(),
+  master_product_id: nullableUuid,
+  is_master: z.boolean(),
+  kind: z.string(),
+  name_ar: text,
+  name_en: text,
+  product_code: text,
+  channel_codes: z.array(z.string()).nullable(),
+  listings: int,
+  price_min: amount,
+  price_max: amount,
+});
+export type CatalogueRow = z.infer<typeof catalogueRowSchema>;
+
+export function fetchCatalogue(params: Query) {
+  return requestJson(`${API}/catalogue/${qs(params)}`, page(catalogueRowSchema));
+}
+
+// --- quotation requests, opportunities -------------------------------------------------------
+export const quoteRowSchema = z.object({
+  quote_key: z.string(),
+  channel_code: z.string(),
+  source_reference: text,
+  source_status: text,
+  request_kind: text,
+  customer_id: nullableUuid,
+  customer_name: text,
+  opportunity_id: nullableUuid,
+  product_key: text,
+  product_name_ar: text,
+  product_name_en: text,
+  quantity: z.number().nullable(),
+  confidential: z.boolean().nullable(),
+  requested_at: text,
+  is_test: z.boolean(),
+  awaiting_assignment: z.boolean(),
+});
+export type QuoteRow = z.infer<typeof quoteRowSchema>;
+
+export function fetchQuotes(params: Query) {
+  return requestJson(`${API}/quotes/${qs(params)}`, page(quoteRowSchema));
+}
+
+export const quoteDetailSchema = quoteRowSchema.omit({ awaiting_assignment: true }).extend({
+  detail: z
+    .looseObject({
+      contact_name: text,
+      contact_phone: text,
+      contact_email: text,
+      organization: text,
+      country: text,
+      message: text,
+      request_details: z.unknown().nullable(),
+      personalization: z.unknown().nullable(),
+      finish_name_ar: text,
+      finish_name_en: text,
+      language: text,
+    })
+    .nullable(),
+  identity_review: z.object({ id: z.string(), reason: z.string(), status: z.string() }).nullable(),
+});
+export type QuoteDetail = z.infer<typeof quoteDetailSchema>;
+
+export function fetchQuote(quoteKey: string) {
+  return requestJson(`${API}/quotes/${encodeURIComponent(quoteKey)}/`, quoteDetailSchema);
+}
+
+export const opportunityRowSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  status: z.string(),
+  source_channel: z.string(),
+  channel_code: text,
+  customer_id: nullableUuid,
+  customer_name: text,
+  interest_summary: z.string(),
+  follow_up_due_at: text,
+  created_at: z.string(),
+});
+export function fetchOpportunities(params: Query) {
+  return requestJson(`${API}/opportunities/${qs(params)}`, page(opportunityRowSchema));
+}
+
+// --- reviews ---------------------------------------------------------------------------------
+export const identityReviewSchema = z.object({
+  id: z.string(),
+  channel_code: z.string(),
+  reference_type: z.string(),
+  external_id: z.string(),
+  reason: z.string(),
+  status: z.string(),
+  customer_id: nullableUuid,
+  created_at: z.string(),
+  evidence: z.looseObject({ signals: z.array(z.string()).optional() }).nullable(),
+  record: z
+    .looseObject({
+      name: text,
+      phone: text,
+      email: text,
+      occurred_at: text,
+      sale_key: text,
+      quote_key: text,
+      net_amount: amount,
+      order_status: text,
+    })
+    .nullable(),
+  candidate_customers: z.array(
+    z.object({
+      customer_id: z.string(),
+      display_name: text,
+      primary_phone: text,
+      lifecycle_stage: z.string(),
+    }),
+  ),
+});
+export type IdentityReview = z.infer<typeof identityReviewSchema>;
+
+export function fetchIdentityReviews(params: Query) {
+  return requestJson(`${API}/review/identities/${qs(params)}`, page(identityReviewSchema));
+}
+const reviewResult = z.object({ id: z.string(), status: z.string(), customer_id: nullableUuid });
+export function linkReview(id: string, customerId: string) {
+  return requestJson(`${API}/review/identities/${id}/link/`, reviewResult, {
+    method: "POST",
+    json: { customer_id: customerId },
+  });
+}
+export function createFromReview(id: string) {
+  return requestJson(`${API}/review/identities/${id}/create/`, reviewResult, {
+    method: "POST",
+    json: {},
+  });
+}
+export function dismissReview(id: string, markTest: boolean) {
+  return requestJson(`${API}/review/identities/${id}/dismiss/`, reviewResult, {
+    method: "POST",
+    json: { mark_test: markTest },
+  });
+}
+
+export const productSuggestionSchema = z.object({
+  master_product_id: z.string(),
+  kind: z.string(),
+  name_ar: z.string(),
+  name_en: z.string(),
+  status: z.string(),
+  links: z.array(
+    z.object({
+      link_id: z.string(),
+      channel_code: z.string(),
+      source_product_pk: z.string(),
+      link_status: z.string(),
+      match_score: amount,
+      match_evidence: z.looseObject({ signals: z.array(z.string()).optional() }).nullable(),
+      product_key: text,
+      name_ar: text,
+      name_en: text,
+      price_min: amount,
+      price_max: amount,
+      status: text,
+      is_set: z.boolean().nullable(),
+      piece_count: z.number().nullable(),
+      image_url: text,
+    }),
+  ),
+});
+export type ProductSuggestion = z.infer<typeof productSuggestionSchema>;
+
+export function fetchProductSuggestions(params: Query) {
+  return requestJson(`${API}/review/products/${qs(params)}`, page(productSuggestionSchema));
+}
+export function decideSuggestion(masterId: string, confirm: boolean) {
+  return requestJson(
+    `${API}/review/products/${masterId}/decide/`,
+    z.object({ decided_links: int }),
+    {
+      method: "POST",
+      json: { confirm },
+    },
+  );
+}
+
+export const testRecordSchema = z.object({
+  id: z.string(),
+  channel_code: z.string(),
+  entity: z.string(),
+  source_pk: z.string(),
+  status: z.string(),
+  reason: z.string(),
+  created_at: z.string(),
+  withdrawn_at: text,
+});
+export function fetchTestRecords(params: Query) {
+  return requestJson(`${API}/review/test-records/${qs(params)}`, page(testRecordSchema));
+}
+export function markTestRecord(input: {
+  channel: string;
+  entity: string;
+  source_pk: string;
+  reason: string;
+}) {
+  return requestJson(
+    `${API}/review/test-records/`,
+    z.object({ id: z.string(), status: z.string() }),
+    {
+      method: "POST",
+      json: input,
+    },
+  );
+}
+export function withdrawTestRecord(id: string) {
+  return requestJson(
+    `${API}/review/test-records/${id}/withdraw/`,
+    z.object({ id: z.string(), status: z.string() }),
+    {
+      method: "POST",
+      json: {},
+    },
+  );
+}
+
+export const heldRowSchema = z.object({
+  id: int,
+  file_name: z.string(),
+  sheet_name: z.string(),
+  row_number: int,
+  row_kind: z.string(),
+  resolution_reason: z.string(),
+  issues: z.array(z.unknown()).nullable(),
+  sale_date: text,
+  invoice_number: text,
+  customer_name: text,
+  phone_original: text,
+  net_amount: text,
+  payment_status: text,
+});
+export function fetchHeldRows(params: Query) {
+  return requestJson(
+    `${API}/review/historical/${qs(params)}`,
+    page(heldRowSchema).extend({ reasons: z.array(z.object({ reason: z.string(), n: int })) }),
+  );
+}

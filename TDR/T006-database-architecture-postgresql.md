@@ -88,4 +88,5 @@ UUIDv7 requires Python ≥3.14 (pinned in T001).
 | 2026-12-12 | Stage B: foundation conventions implemented | Implemented |
 | 2026-12-12 | Revised: cloud-first; Neon development database (B034). Previous: local Docker PostgreSQL. | Implemented |
 | 2026-12-12 | Revised: existing database and account approved for development; roles before go-live | Implemented |
+| 2026-12-13 | Extended (owner decision B035, recorded in T022): a second schema `crm` for the shared customer master, created by Django migrations; schema-qualified tables; PL/pgSQL operations and triggers allowed there through reviewed `RunSQL`. Previous: schema `public` only. | Implemented |
 
