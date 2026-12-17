@@ -1646,6 +1646,55 @@
         "max_digits": "The amount is too large.",
         "max_decimal_places": "Use at most two decimal places."
       }
+    },
+    "customer360": {
+      "tabs": {
+        "overview": "Overview",
+        "orders": "Orders",
+        "payments": "Payments and refunds",
+        "contacts": "Contact details",
+        "quotes": "Quotations and opportunities",
+        "calls": "Calls and follow-ups",
+        "activity": "Activity"
+      },
+      "scope": "Figures and lists for: {{scope}}",
+      "allChannels": "all sales channels and historical sales",
+      "profile": "Customer details",
+      "purchasing": "Purchases and payments",
+      "type": "Customer type",
+      "registered": "Registered on",
+      "firstPurchase": "First purchase",
+      "lastPurchase": "Latest purchase",
+      "returnedOrders": "Returned orders",
+      "toVerify": "Payments to verify",
+      "noOrders": "No orders are linked to this customer.",
+      "noPayments": "No payments or refunds are recorded for this customer's orders.",
+      "orderTotalDue": "Order amount due, not a recorded payment",
+      "quotesTitle": "Quotation requests",
+      "opportunitiesTitle": "Opportunities",
+      "noQuotes": "No quotation requests are linked to this customer.",
+      "noOpportunities": "No opportunities are recorded for this customer.",
+      "callsTitle": "Calls",
+      "callsScope": "Calls are not tied to a sales channel; every call linked to this customer is listed.",
+      "noCalls": "No calls with a recorded outcome are linked to this customer.",
+      "outcome": "Outcome",
+      "followUps": "Follow-ups",
+      "noFollowUps": "No follow-ups are scheduled for this customer.",
+      "followUpDone": "Completed",
+      "followUpOpen": "Pending",
+      "activityScope": "With a sales channel selected, calls and records without a sales channel are not listed.",
+      "noAddresses": "No addresses recorded.",
+      "default": "Default",
+      "source": "Source",
+      "verified": "Verified",
+      "identities": "Sales channel accounts",
+      "noIdentities": "No sales channel account is linked to this customer.",
+      "linkedOn": "Linked on",
+      "referenceType": {
+        "customer_account": "Customer account",
+        "order_contact": "Order contact",
+        "quote_contact": "Quotation contact"
+      }
     }
   },
   "sync": {

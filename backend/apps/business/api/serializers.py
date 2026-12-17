@@ -12,9 +12,17 @@ class ListQuery(serializers.Serializer):
     page_size = serializers.IntegerField(required=False, min_value=1, max_value=100, default=25)
     q = serializers.CharField(required=False, allow_blank=True, max_length=100, default="")
     sort = serializers.CharField(required=False, allow_blank=True, max_length=30, default="")
+    # Customer 360: one customer's records (payments, quotation requests, opportunities).
+    customer = serializers.UUIDField(required=False, allow_null=True, default=None)
 
     def validate_channel(self, value):
         return selectors.validate_channel(value)
+
+
+class TimelineQuery(ListQuery):
+    entry_type = serializers.ChoiceField(
+        choices=selectors.TIMELINE_ENTRY_TYPES, required=False, allow_blank=True
+    )
 
 
 class SalesQuery(ListQuery):

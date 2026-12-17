@@ -126,6 +126,12 @@ T027 (direction; historical import), T022/T023 (crm contract, identity; `ecommer
   - Offline tests: backend 646 passed (1 skipped), frontend 166 passed. Read-only checks: acceptance example matched, drill-downs 54/54, synthetic 45/45. Database integration: **NOT VERIFIED**.
   - Record: [payment-collection-workflow.md](../Engineering/integration/payment-collection-workflow.md).
 
+- **Customer 360 side drawer 2026-12-17** (owner prompt "Implement Customer 360° Side Drawer"):
+  - Read-only additions to the business API: channel-scoped customer summary, `customer` filter on payments, quotation requests and opportunities, `entry_type` on the customer timeline (API_CONTRACTS §6.4). Everything is read from the central CRM views; no website database is queried.
+  - Architecture unchanged; no migration, model or dependency.
+  - Offline tests: backend 661 passed (1 skipped), frontend 175 passed. Read-only reconciliation: 474 of 474. Database integration: **NOT VERIFIED**.
+  - Record: [customer-360.md](../Engineering/integration/customer-360.md).
+
 ## 16. Decision and revision history
 | Date | Change | Previous decision | New decision / status | Reason |
 |---|---|---|---|---|

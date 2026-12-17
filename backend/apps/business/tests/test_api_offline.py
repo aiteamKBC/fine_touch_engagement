@@ -258,6 +258,7 @@ class CustomerProfileSelectorTests(SimpleTestCase):
             mock.patch.object(selectors, "one", side_effect=answers["customer"]),
             mock.patch.object(selectors, "rows", side_effect=answers["rows"]),
             mock.patch("apps.business.lifecycle.lifecycle_check", return_value={}),
+            mock.patch.object(selectors, "payment_figures", return_value={}),
         ):
             return selectors.customer_profile(CUSTOMER_ID, with_sales=with_sales)
 

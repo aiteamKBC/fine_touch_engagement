@@ -138,22 +138,32 @@ def sale_filter(
 
 FACTS = finance.facts_sql()
 
+# A payment record belongs to a customer through its order (payment records carry no customer).
+CUSTOMER_PAYMENT = (
+    "p.sale_key IN (SELECT cs.sale_key FROM unified.sale cs WHERE cs.customer_id = %(customer_id)s)"
+)
+
 
 def figures_sql(alias: str = "s") -> str:
     """Aggregate figures over rows of FACTS (apps.business.finance)."""
     return finance.figures_sql(alias)
 
 
-def payment_figures(*, channel, source, date_from, date_to) -> dict:
-    """Collections and refunds (dated by payment date) plus the sale-based collection gaps."""
+def payment_figures(*, channel, source, date_from, date_to, customer_id=None) -> dict:
+    """Collections and refunds (dated by payment date) plus the sale-based collection gaps.
+    `customer_id` narrows both to one customer's orders (Customer 360)."""
     where, params = sale_filter(
         channel=channel, source=source, date_from=date_from, date_to=date_to, alias="p"
     )
     where = where.replace("p.sale_date", "p.occurred_date")
-    result = one(finance.payment_figures_sql(where), params)
     swhere, sparams = sale_filter(
         channel=channel, source=source, date_from=date_from, date_to=date_to
     )
+    if customer_id:
+        where += f" AND {CUSTOMER_PAYMENT}"
+        swhere += " AND s.customer_id = %(customer_id)s"
+        params["customer_id"] = sparams["customer_id"] = customer_id
+    result = one(finance.payment_figures_sql(where), params)
     result.update(
         one(f"SELECT {finance.collection_gaps_sql()} FROM {FACTS} s WHERE {swhere}", sparams)
     )
@@ -598,6 +608,23 @@ SALE_AMOUNT_FIELDS = (
     "shipping_amount",
 )
 
+# Figure keys that are money or derived from money (hidden without the sales permission, D13).
+_DERIVED_MONEY_KEYS = ("collection_rate",)
+
+
+def is_money_key(key: str) -> bool:
+    return key.endswith("_value") or key in _DERIVED_MONEY_KEYS
+
+
+def hide_amounts(summary: dict) -> dict:
+    """Remove money figures (`*_value` and ratios of money) from a summary, in place; record
+    counts and the incomplete reasons that do not reveal amounts stay."""
+    for key in list(summary):
+        if is_money_key(key):
+            summary.pop(key)
+    summary["incomplete"] = finance.without_values(summary.get("incomplete"))
+    return summary
+
 
 def sale_detail(sale_key: str, *, with_contact: bool) -> dict:
     sale = one(
@@ -672,6 +699,7 @@ def payments(
     kind=None,
     status=None,
     basis=None,
+    customer_id=None,
     page=1,
     page_size=25,
 ) -> dict:
@@ -679,7 +707,8 @@ def payments(
     `collected` (gross collections), `refund_confirmed` (confirmed refunds), `net` (both) or
     `to_verify` (website money recorded as received without verification evidence; a Kent WNL
     order marked paid without a verified confirmation has no paid amount and adds nothing).
-    `list_totals` adds up every matching record (refunds negative), not only the page."""
+    `list_totals` adds up every matching record (refunds negative), not only the page;
+    `customer_id` lists one customer's records and narrows the summary to them (Customer 360)."""
     where, params = sale_filter(
         channel=channel, source=source, date_from=date_from, date_to=date_to, alias="p"
     )
@@ -698,6 +727,9 @@ def payments(
         where += " AND (p.collected OR p.refund_confirmed)"
     elif basis == "to_verify":
         where += " AND p.needs_verification"
+    if customer_id:
+        where += f" AND {CUSTOMER_PAYMENT}"
+        params["customer_id"] = customer_id
     facts = finance.payment_facts_sql()
     derived = finance.DERIVED_PAYMENT
     # The amount of an order-derived row is the amount due, not money received: it never adds to a
@@ -722,7 +754,13 @@ def payments(
         params,
     )
     result["summary"] = finance.annotate(
-        payment_figures(channel=channel, source=source, date_from=date_from, date_to=date_to)
+        payment_figures(
+            channel=channel,
+            source=source,
+            date_from=date_from,
+            date_to=date_to,
+            customer_id=customer_id,
+        )
     )
     return result
 
@@ -853,7 +891,12 @@ def customers(
     )
 
 
-def customer_profile(customer_id: UUID, *, with_sales: bool, with_review: bool = False) -> dict:
+def customer_profile(
+    customer_id: UUID, *, with_sales: bool, with_review: bool = False, channel: str | None = None
+) -> dict:
+    """Customer 360 header, contacts and summary. The summary uses the dashboard rules (test
+    records excluded) for the selected channel, or every channel and historical sales when none
+    is selected; with sales access it adds the customer's collections and refunds."""
     customer = one(
         """SELECT c.id, c.customer_type, c.full_name, c.organization_name, c.preferred_language, c.status,
                   c.lifecycle_stage, c.lifecycle_changed_at, c.source_system, c.version, c.created_at, c.updated_at
@@ -885,20 +928,28 @@ def customer_profile(customer_id: UUID, *, with_sales: bool, with_review: bool =
         "SELECT * FROM unified.customer_channel WHERE customer_id = %(id)s ORDER BY channel_code",
         {"id": customer_id},
     )
-    summary = finance.annotate(
-        one(
-            f"""SELECT {figures_sql()},
-                       min(s.sale_date) FILTER (WHERE NOT s.is_register_record) AS first_sale_date,
-                       max(s.sale_date) FILTER (WHERE NOT s.is_register_record) AS last_sale_date
-                  FROM {FACTS} s WHERE s.customer_id = %(id)s AND s.removed_at_source IS NULL AND NOT s.is_test""",
-            {"id": customer_id},
-        )
+    where, params = sale_filter(channel=channel)
+    figures = one(
+        f"""SELECT {figures_sql()},
+                   min(s.sale_date) FILTER (WHERE NOT s.is_register_record) AS first_sale_date,
+                   max(s.sale_date) FILTER (WHERE NOT s.is_register_record) AS last_sale_date
+              FROM {FACTS} s WHERE s.customer_id = %(id)s AND {where}""",
+        {**params, "id": customer_id},
     )
+    if with_sales:
+        figures.update(
+            payment_figures(
+                channel=channel,
+                source=SOURCE_ALL,
+                date_from=None,
+                date_to=None,
+                customer_id=customer_id,
+            )
+        )
+    summary = finance.annotate(figures)
+    summary["channel"] = channel
     if not with_sales:
-        for key in list(summary):
-            if key.endswith("_value"):
-                summary.pop(key)
-        summary["incomplete"] = finance.without_values(summary.get("incomplete"))
+        hide_amounts(summary)
         for activity in channel_activity:
             activity.pop("confirmed_sales_value", None)
     from apps.business import lifecycle
@@ -919,15 +970,23 @@ def customer_profile(customer_id: UUID, *, with_sales: bool, with_review: bool =
     return result
 
 
-def customer_timeline(customer_id: UUID, *, channel: str | None, page=1, page_size=50) -> dict:
+TIMELINE_ENTRY_TYPES = ("sale", "quote_request", "opportunity", "call_outcome")
+
+
+def customer_timeline(
+    customer_id: UUID, *, channel: str | None, entry_type: str | None = None, page=1, page_size=50
+) -> dict:
+    """The customer's activity (unified.customer_360), newest first. Call outcomes and
+    Engagement Center opportunities without a channel appear only when no channel is selected."""
     return paged(
         f"""SELECT t.occurred_at, t.entry_type, t.channel_code, t.source_system, t.entry_key, t.status, t.amount,
                   f.financial_class, t.is_test, count(*) OVER () AS _total
              FROM unified.customer_360 t
              LEFT JOIN {FACTS} f ON t.entry_type = 'sale' AND f.sale_key = t.entry_key
             WHERE t.customer_id = %(id)s AND (%(channel)s::text IS NULL OR t.channel_code = %(channel)s::text)
+              AND (%(entry_type)s::text IS NULL OR t.entry_type = %(entry_type)s::text)
             ORDER BY t.occurred_at DESC NULLS LAST, t.entry_key""",
-        {"id": customer_id, "channel": channel},
+        {"id": customer_id, "channel": channel, "entry_type": entry_type},
         page,
         page_size,
     )
@@ -1116,10 +1175,20 @@ def master_catalogue(*, channel, q=None, page=1, page_size=24) -> dict:
 
 # --- quotation requests, opportunities -----------------------------------------------------------
 def quote_requests(
-    *, channel, status=None, include_test=False, open_only=False, page=1, page_size=25
+    *,
+    channel,
+    status=None,
+    include_test=False,
+    open_only=False,
+    customer_id=None,
+    page=1,
+    page_size=25,
 ) -> dict:
     params: dict = {"channel": channel}
     where = "q.removed_at_source IS NULL AND (%(channel)s::text IS NULL OR q.channel_code = %(channel)s::text)"
+    if customer_id:
+        where += " AND q.customer_id = %(customer_id)s"
+        params["customer_id"] = customer_id
     if open_only:
         where += f" AND {QUOTE_OPEN}"
     if not include_test:
@@ -1165,16 +1234,20 @@ def quote_detail(quote_key: str) -> dict:
     return quote
 
 
-def opportunities(*, channel, status=None, page=1, page_size=25) -> dict:
+def opportunities(*, channel, status=None, customer_id=None, page=1, page_size=25) -> dict:
     params: dict = {"channel": channel}
     where = "NOT o.is_test AND (%(channel)s::text IS NULL OR o.channel_code = %(channel)s::text)"
+    if customer_id:
+        where += " AND o.customer_id = %(customer_id)s"
+        params["customer_id"] = customer_id
     if status:
         where += " AND o.status = %(status)s"
         params["status"] = status
     return paged(
         f"""SELECT o.id, o.kind, o.status, o.source_channel, o.channel_code, o.customer_id,
                    coalesce(nullif(c.full_name, ''), nullif(c.organization_name, '')) AS customer_name,
-                   o.interest_summary, o.follow_up_due_at, o.created_at, count(*) OVER () AS _total
+                   o.interest_summary, o.follow_up_due_at, o.follow_up_done_at, o.created_at,
+                   count(*) OVER () AS _total
               FROM public.leads_opportunity o LEFT JOIN crm.customer c ON c.id = o.customer_id
              WHERE {where} ORDER BY o.created_at DESC, o.id""",
         params,

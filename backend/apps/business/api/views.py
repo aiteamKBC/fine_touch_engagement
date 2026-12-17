@@ -215,6 +215,7 @@ class PaymentsView(APIView):
                 kind=q.get("kind") or None,
                 status=q.get("payment_status") or None,
                 basis=q.get("basis") or None,
+                customer_id=q["customer"],
                 page=q["page"],
                 page_size=q["page_size"],
             )
@@ -259,11 +260,13 @@ class CustomerDetailView(APIView):
         )
 
     def get(self, request, customer_id: UUID):
+        q = _query(s.ListQuery, request)
         return _ok(
             selectors.customer_profile(
                 customer_id,
                 with_sales=_can(request, p.VIEW_SALES),
                 with_review=_can(request, p.REVIEW_DATA),
+                channel=q["channel"],
             )
         )
 
@@ -295,9 +298,13 @@ class CustomerTimelineView(APIView):
     permission_classes = [p.CanViewCustomers]
 
     def get(self, request, customer_id: UUID):
-        q = _query(s.ListQuery, request)
+        q = _query(s.TimelineQuery, request)
         data = selectors.customer_timeline(
-            customer_id, channel=q["channel"], page=q["page"], page_size=q["page_size"]
+            customer_id,
+            channel=q["channel"],
+            entry_type=q.get("entry_type") or None,
+            page=q["page"],
+            page_size=q["page_size"],
         )
         if not _can(request, p.VIEW_SALES):
             for row in data["results"]:
@@ -328,7 +335,7 @@ class CustomerSalesView(APIView):
                 for field in selectors.SALE_AMOUNT_FIELDS:
                     row[field] = None
             data["summary"] = {
-                key: (None if key.endswith("_value") else value)
+                key: (None if selectors.is_money_key(key) else value)
                 for key, value in data["summary"].items()
             }
             data["summary"]["incomplete"] = finance.without_values(
@@ -389,6 +396,7 @@ class QuotesView(APIView):
                 channel=q["channel"],
                 include_test=q["include_test"],
                 open_only=q["open_only"],
+                customer_id=q["customer"],
                 page=q["page"],
                 page_size=q["page_size"],
             )
@@ -408,7 +416,12 @@ class OpportunitiesView(APIView):
     def get(self, request):
         q = _query(s.ListQuery, request)
         return _ok(
-            selectors.opportunities(channel=q["channel"], page=q["page"], page_size=q["page_size"])
+            selectors.opportunities(
+                channel=q["channel"],
+                customer_id=q["customer"],
+                page=q["page"],
+                page_size=q["page_size"],
+            )
         )
 
 

@@ -8,7 +8,7 @@
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CheckCheck, Inbox } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SideDrawer } from "../../components/SideDrawer";
@@ -52,17 +52,46 @@ import { SaleDetailView, useMethodLabel } from "./SalesPages";
 
 const PAGE_SIZE = 25;
 
-/** Hosts the drawer for a screen: `open` starts a drill-down, records stack on top of it. */
-export function DrillProvider({ children }: { children: ReactNode }) {
+/**
+ * Hosts the drawer for a screen: `open` starts a drill-down, records stack on top of it.
+ *
+ * `keepLayers` (Customers page): records underneath stay mounted while a record is open on top,
+ * so "back" returns to them exactly as left (open tab, page, scroll position).
+ */
+export function DrillProvider({
+  children,
+  keepLayers = false,
+}: {
+  children: ReactNode;
+  keepLayers?: boolean;
+}) {
   const { t } = useTranslation();
   const [stack, setStack] = useState<DrillTarget[]>([]);
-  const api = useMemo(
-    () => ({
-      open: (target: DrillTarget) => setStack([target]),
-      push: (target: DrillTarget) => setStack((current) => [...current, target]),
-    }),
-    [],
-  );
+  const scrolls = useRef<number[]>([]);
+  const depth = useRef(0);
+  const api = useMemo(() => {
+    const body = () =>
+      document.querySelector<HTMLElement>('[data-testid="drill-drawer-body"]') ?? null;
+    return {
+      open: (target: DrillTarget) => {
+        scrolls.current = [];
+        setStack([target]);
+      },
+      push: (target: DrillTarget) => {
+        scrolls.current[depth.current - 1] = body()?.scrollTop ?? 0;
+        setStack((current) => [...current, target]);
+      },
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const previous = depth.current;
+    depth.current = stack.length;
+    if (!keepLayers || stack.length === 0) return;
+    const element = document.querySelector<HTMLElement>('[data-testid="drill-drawer-body"]');
+    if (!element) return;
+    // A new record starts at the top; going back restores where the record below was left.
+    element.scrollTop = stack.length > previous ? 0 : (scrolls.current[stack.length - 1] ?? 0);
+  }, [stack.length, keepLayers]);
   const top = stack[stack.length - 1];
   const titles: Record<string, string> = {
     sale: t("crm.drill.orderDetails"),
@@ -81,7 +110,17 @@ export function DrillProvider({ children }: { children: ReactNode }) {
         title={title}
         testId="drill-drawer"
       >
-        {top && <DrillContent key={stack.length} target={top} />}
+        {keepLayers
+          ? stack.map((target, index) => (
+              <div
+                key={index}
+                hidden={index !== stack.length - 1}
+                data-testid={`drill-layer-${index}`}
+              >
+                <DrillContent target={target} />
+              </div>
+            ))
+          : top && <DrillContent key={stack.length} target={top} />}
       </SideDrawer>
     </DrillContext.Provider>
   );

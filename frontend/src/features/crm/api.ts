@@ -639,6 +639,23 @@ export const customerProfileSchema = z.object({
     currency: text,
     first_sale_date: text,
     last_sale_date: text,
+    /** Channel the figures cover (null: every channel and historical sales). */
+    channel: text,
+    /** With sales access only: the dashboard figures of this customer (API_CONTRACTS §6.4). */
+    completed_collected_value: amount,
+    completed_collected_verified_value: amount,
+    completed_collected_ledger_value: amount,
+    completed_collected_unverified_value: amount,
+    returns_value: amount,
+    cancelled_value: amount,
+    collection_rate: text,
+    gross_collections: count,
+    gross_collections_value: amount,
+    confirmed_refunds: count,
+    confirmed_refunds_value: amount,
+    net_collections_value: amount,
+    payments_to_verify: count,
+    returned_without_refund_record: count,
     incomplete,
   }),
   lifecycle_check: z
@@ -656,8 +673,8 @@ export const customerProfileSchema = z.object({
 });
 export type CustomerProfile = z.infer<typeof customerProfileSchema>;
 
-export function fetchCustomer(customerId: string) {
-  return requestJson(`${API}/customers/${customerId}/`, customerProfileSchema);
+export function fetchCustomer(customerId: string, params: Query = {}) {
+  return requestJson(`${API}/customers/${customerId}/${qs(params)}`, customerProfileSchema);
 }
 
 export const timelineRowSchema = z.object({
@@ -950,8 +967,10 @@ export const opportunityRowSchema = z.object({
   customer_name: text,
   interest_summary: z.string(),
   follow_up_due_at: text,
+  follow_up_done_at: text.default(null),
   created_at: z.string(),
 });
+export type OpportunityRow = z.infer<typeof opportunityRowSchema>;
 export function fetchOpportunities(params: Query) {
   return requestJson(`${API}/opportunities/${qs(params)}`, page(opportunityRowSchema));
 }
