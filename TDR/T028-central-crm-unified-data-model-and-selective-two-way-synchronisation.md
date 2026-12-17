@@ -112,6 +112,13 @@ T027 (direction; historical import), T022/T023 (crm contract, identity; `ecommer
   - Not changed: the architecture. A continuous worker still needs cloud Redis and a Linux Celery host (T010).
   - Record: [production synchronisation checkpoint](../Engineering/integration/central-crm-production-sync-checkpoint.md).
 
+- **Business dashboard 2026-12-16** (owner prompt "Business Dashboard — Approved Implementation"; B040 §15b):
+  - Reporting selectors add the qualifying-purchase partition, the order-status breakdown, buyers and repeat buyers, and drill-down lists whose totals cover every matching record.
+  - The channel-purchase lifecycle rule (`apps/business/lifecycle.py`) is called after each synchronisation batch and identity decision. It writes nothing unless M13 `crm.0008_channel_purchase_lifecycle` (**prepared, NOT applied**) is installed **and** `FTEC_CRM_CHANNEL_LIFECYCLE_ENABLED` is on.
+  - Architecture unchanged; no new dependency.
+  - Offline tests: backend 612 passed (1 skipped), frontend 156 passed. Read-only reconciliation: 243 of 243. Database integration: **NOT VERIFIED**.
+  - Record: [business-dashboard.md](../Engineering/integration/business-dashboard.md).
+
 ## 16. Decision and revision history
 | Date | Change | Previous decision | New decision / status | Reason |
 |---|---|---|---|---|
@@ -122,3 +129,4 @@ T027 (direction; historical import), T022/T023 (crm contract, identity; `ecommer
 | 2026-12-16 | Implementation hardened | Audit findings C1–C3, H1–H7 open | Fixes implemented in code; M12 prepared, not applied; linked-identity changes are always recorded as conflicts, never applied automatically | Owner prompt "Synchronization and Data Quality Hardening"; decision otherwise unchanged |
 | 2026-12-16 | Production capture installed | Capture prepared, not installed; M12 not applied | M12 applied; capture and reader installed on both channels; channels live; no continuous worker | Owner prompt "Central CRM — Controlled Production Synchronization Implementation" |
 | 2026-12-16 | Financial reporting rules implemented | Reports took confirmed sales from the status map for historical sales too (540), counted ledger return entries as refunds, could count a Kent WNL order total as a collected payment, and assumed EGP in the UI | One rule module: Option A (channels), B039 (historical), separate collections/refunds/receivables, completeness flags, no inferred amounts or currencies; integration suite prepared (not run) | Owner prompt "Central CRM — Production-Grade Financial Data Quality and Synchronization Readiness" |
+| 2026-12-16 | Dashboard reporting and channel-purchase lifecycle | Channel purchases never advanced the lifecycle stage; the dashboard had no status breakdown or drill-down | Lifecycle rule implemented behind M13 (prepared, not applied) and a setting (off); reporting extended (§15) | Owner prompt "Business Dashboard — Approved Implementation"; decision otherwise unchanged |

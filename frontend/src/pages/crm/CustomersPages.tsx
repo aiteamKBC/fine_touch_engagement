@@ -23,8 +23,12 @@ import {
   fetchCustomer,
   fetchCustomers,
   fetchTimeline,
+  type CustomerProfile,
   type NewCustomer,
 } from "../../features/crm/api";
+import { useUnsavedChanges } from "../../components/SideDrawer";
+import { AccessError } from "../../features/crm/access";
+import { RecordLink } from "../../features/crm/drill";
 import { useChannel } from "../../features/crm/channel";
 import {
   ChannelBadge,
@@ -322,9 +326,21 @@ export function CustomerCreatePage() {
 }
 
 export function CustomerDetailPage() {
-  const { t } = useTranslation();
   const { customerId = "" } = useParams();
+  return <CustomerDetailView customerId={customerId} />;
+}
+
+/** Customer 360: the customer page and the dashboard drawer (layout "drawer": one column). */
+export function CustomerDetailView({
+  customerId,
+  layout = "page",
+}: {
+  customerId: string;
+  layout?: "page" | "drawer";
+}) {
+  const { t } = useTranslation();
   const can = useCan();
+  const page = layout === "page";
   const showSales = can(PERM.sales);
   const { channel, channelName } = useChannel();
   const [timelinePage, setTimelinePage] = useState(1);
@@ -338,25 +354,36 @@ export function CustomerDetailPage() {
     placeholderData: keepPreviousData,
   });
   const data = profile.data;
+  const heading = data
+    ? data.customer.full_name || data.customer.organization_name || t("crm.customers.unnamed")
+    : t("crm.customers.profile");
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={
-          data
-            ? data.customer.full_name ||
-              data.customer.organization_name ||
-              t("crm.customers.unnamed")
-            : t("crm.customers.profile")
-        }
-        description={data && t(`crm.customerType.${data.customer.customer_type}`)}
-        actions={<BackLink to="/crm/customers" label={t("crm.nav.customers")} />}
-      />
-      <ErrorAlert error={profile.error} />
+      {page ? (
+        <PageHeader
+          title={heading}
+          description={data && t(`crm.customerType.${data.customer.customer_type}`)}
+          actions={<BackLink to="/crm/customers" label={t("crm.nav.customers")} />}
+        />
+      ) : (
+        <h3 className="text-base font-semibold text-fg">{heading}</h3>
+      )}
+      <AccessError error={profile.error} />
       {profile.isPending && <Spinner />}
       {data && (
         <>
-          <div className="grid gap-6 xl:grid-cols-3">
-            <div className="space-y-6 xl:col-span-2">
+          {(data.test_review_evidence?.length ?? 0) > 0 && (
+            <Alert tone="warning">
+              <p data-testid="customer-test-review-evidence">
+                {t("crm.drill.customerSharesTestContacts", {
+                  count: data.test_review_evidence?.length ?? 0,
+                })}
+              </p>
+            </Alert>
+          )}
+          <LifecycleNotice check={data.lifecycle_check} stage={data.customer.lifecycle_stage} />
+          <div className={page ? "grid gap-6 xl:grid-cols-3" : "grid gap-6"}>
+            <div className={page ? "space-y-6 xl:col-span-2" : "space-y-6"}>
               <Card title={t("crm.customers.profile")}>
                 <dl className="ui-dl">
                   <Item label={t("crm.columns.stage")}>
@@ -443,19 +470,13 @@ export function CustomerDetailPage() {
                               </td>
                               <td>
                                 {row.entry_type === "sale" && can(PERM.sales) ? (
-                                  <Link
-                                    className="ui-link"
-                                    to={`/crm/sales/${encodeURIComponent(row.entry_key)}`}
-                                  >
+                                  <RecordLink to={{ kind: "sale", key: row.entry_key }}>
                                     {t("crm.activity.sale")}
-                                  </Link>
+                                  </RecordLink>
                                 ) : row.entry_type === "quote_request" && can(PERM.quotes) ? (
-                                  <Link
-                                    className="ui-link"
-                                    to={`/crm/quotes/${encodeURIComponent(row.entry_key)}`}
-                                  >
+                                  <RecordLink to={{ kind: "quote", key: row.entry_key }}>
                                     {t("crm.activity.quote_request")}
-                                  </Link>
+                                  </RecordLink>
                                 ) : (
                                   t(`crm.activity.${row.entry_type}`, {
                                     defaultValue: row.entry_type,
@@ -561,6 +582,50 @@ export function CustomerDetailPage() {
   );
 }
 
+/**
+ * Commercial lifecycle check: the stage the customer's qualifying purchases support. A stage is
+ * never lowered automatically; a difference (for example after a return) is shown for staff.
+ */
+function LifecycleNotice({
+  check,
+  stage,
+}: {
+  check: CustomerProfile["lifecycle_check"];
+  stage: string;
+}) {
+  const { t } = useTranslation();
+  if (!check || check.qualifying_purchases === undefined) return null;
+  const supported = check.supported_stage
+    ? t(`crm.stage.${check.supported_stage}`, { defaultValue: check.supported_stage })
+    : t("crm.drill.noPurchaseStage");
+  if (check.consistent === false) {
+    return (
+      <Alert tone="warning">
+        <p data-testid="lifecycle-unsupported">
+          {t("crm.drill.lifecycleUnsupported", {
+            stage: t(`crm.stage.${stage}`, { defaultValue: stage }),
+            supported,
+            count: check.qualifying_purchases,
+          })}
+        </p>
+      </Alert>
+    );
+  }
+  if (check.pending_stage) {
+    return (
+      <Alert tone="info">
+        <p data-testid="lifecycle-pending">
+          {t("crm.drill.lifecyclePending", {
+            stage: t(`crm.stage.${check.pending_stage}`, { defaultValue: check.pending_stage }),
+            count: check.qualifying_purchases,
+          })}
+        </p>
+      </Alert>
+    );
+  }
+  return null;
+}
+
 function ContactsCard({
   customerId,
   contacts,
@@ -582,8 +647,13 @@ function ContactsCard({
     onSuccess: async () => {
       setDraft({ kind: draft.kind, value: "" });
       await queryClient.invalidateQueries({ queryKey: ["crm", "customer", customerId] });
+      // A new contact can change identity evidence shown on the dashboard and in its drawers.
+      await queryClient.invalidateQueries({ queryKey: ["crm", "dashboard"] });
+      await queryClient.invalidateQueries({ queryKey: ["crm", "drill"] });
     },
   });
+  // Inside the dashboard drawer, a typed but unsaved contact is protected from accidental closing.
+  useUnsavedChanges(draft.value.trim() !== "" || add.isPending);
   return (
     <Card title={t("crm.customers.contacts")}>
       <ul className="space-y-2 text-sm" data-testid="customer-contacts">

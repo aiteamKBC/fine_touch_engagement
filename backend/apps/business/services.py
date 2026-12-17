@@ -81,11 +81,27 @@ def add_contact(customer_id: UUID, *, kind: str, value: str, make_primary: bool,
 
 # --- reviews ------------------------------------------------------------------------------------
 def review_link(review_id: UUID, customer_id: UUID, *, actor, context):
-    return review_services.resolve_review_link(review_id, customer_id, actor=actor, context=context)
+    review = review_services.resolve_review_link(
+        review_id, customer_id, actor=actor, context=context
+    )
+    _after_identity_decision(review)
+    return review
 
 
 def review_create(review_id: UUID, *, actor):
-    return identity.create_from_review(review_id, actor=actor)
+    review = identity.create_from_review(review_id, actor=actor)
+    _after_identity_decision(review)
+    return review
+
+
+def _after_identity_decision(review) -> None:
+    """A resolved identity can make its orders qualifying purchases: re-evaluate that customer's
+    website purchase stage (owner decision 2026-12-16). Inactive until activated; a failure is
+    logged and picked up by the next evaluation, never undoing the staff decision."""
+    from apps.business import lifecycle
+
+    if review.customer_id:
+        lifecycle.qualify_safely(customer_ids=[review.customer_id])
 
 
 def review_dismiss(review_id: UUID, *, mark_test: bool, actor):

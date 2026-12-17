@@ -589,11 +589,13 @@ class SchedulingTests(SimpleTestCase):
             ),
             mock.patch.object(tasks.identity, "resolve") as resolve,
             mock.patch.object(tasks.identity, "detect_changes") as detect,
+            mock.patch("apps.business.lifecycle.qualify_safely") as qualify,
             mock.patch.object(tasks.outbound, "deliver_due"),
         ):
             self.assertEqual(tasks.consume_all(), {"kent_wnl": "applied"})
         resolve.assert_called_once_with("kent_wnl")
         detect.assert_called_once_with("kent_wnl")
+        qualify.assert_called_once_with(channel="kent_wnl")
 
     def test_a_busy_reconciliation_is_not_a_failure(self):
         with (

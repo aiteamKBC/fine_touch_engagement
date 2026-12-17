@@ -42,6 +42,8 @@ import {
   useListState,
 } from "../../features/crm/components";
 import { plainText } from "../../lib/format";
+import { AccessError } from "../../features/crm/access";
+import { RecordLink } from "../../features/crm/drill";
 import { BackLink } from "./CustomersPages";
 
 const PAGE_SIZE = 24;
@@ -341,8 +343,20 @@ function Specifications({
 }
 
 export function ProductDetailPage() {
-  const { t } = useTranslation();
   const { productKey = "" } = useParams();
+  return <ProductDetailView productKey={productKey} />;
+}
+
+/** Product details: the product page and the dashboard drawer (layout "drawer": one column). */
+export function ProductDetailView({
+  productKey,
+  layout = "page",
+}: {
+  productKey: string;
+  layout?: "page" | "drawer";
+}) {
+  const { t } = useTranslation();
+  const page = layout === "page";
   const name = useBilingual();
   const can = useCan();
   const { i18n } = useTranslation();
@@ -363,20 +377,24 @@ export function ProductDetailPage() {
     );
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={title}
-        actions={<BackLink to="/crm/products" label={t("crm.nav.products")} />}
-      />
-      <ErrorAlert error={query.error} />
+      {page ? (
+        <PageHeader
+          title={title}
+          actions={<BackLink to="/crm/products" label={t("crm.nav.products")} />}
+        />
+      ) : (
+        <h3 className="text-base font-semibold text-fg">{title}</h3>
+      )}
+      <AccessError error={query.error} />
       {query.isPending && <Spinner />}
       {data && (
-        <div className="grid gap-6 xl:grid-cols-3">
+        <div className={page ? "grid gap-6 xl:grid-cols-3" : "grid gap-6"}>
           <div className="space-y-6">
             <Card>
               <MediaGallery media={data.media} title={title} />
             </Card>
           </div>
-          <div className="space-y-6 xl:col-span-2">
+          <div className={page ? "space-y-6 xl:col-span-2" : "space-y-6"}>
             <Card
               title={
                 <span className="flex flex-wrap items-center gap-2">
@@ -496,12 +514,9 @@ export function ProductDetailPage() {
                         size="sm"
                       />
                       <div className="min-w-0 text-sm">
-                        <Link
-                          to={`/crm/products/${encodeURIComponent(part.product_key)}`}
-                          className="ui-link"
-                        >
+                        <RecordLink to={{ kind: "product", key: part.product_key }}>
                           {name(part.name_ar, part.name_en)}
-                        </Link>
+                        </RecordLink>
                         <p className="text-fg-muted">× {part.quantity ?? 1}</p>
                       </div>
                     </li>
@@ -515,12 +530,9 @@ export function ProductDetailPage() {
                 <ul className="space-y-2 text-sm">
                   {data.part_of_sets.map((set) => (
                     <li key={set.product_key}>
-                      <Link
-                        to={`/crm/products/${encodeURIComponent(set.product_key)}`}
-                        className="ui-link"
-                      >
+                      <RecordLink to={{ kind: "product", key: set.product_key }}>
                         {name(set.name_ar, set.name_en)}
-                      </Link>
+                      </RecordLink>
                     </li>
                   ))}
                 </ul>
@@ -563,12 +575,9 @@ function MasterCard({ data, canReview }: { data: ProductDetail; canReview: boole
             {data.master.listings.map((listing) => (
               <li key={listing.product_key} className="flex flex-wrap items-center gap-2">
                 {listing.channel_code && <ChannelBadge code={listing.channel_code} />}
-                <Link
-                  to={`/crm/products/${encodeURIComponent(listing.product_key)}`}
-                  className="ui-link"
-                >
+                <RecordLink to={{ kind: "product", key: listing.product_key }}>
                   {name(listing.name_ar, listing.name_en)}
-                </Link>
+                </RecordLink>
               </li>
             ))}
           </ul>

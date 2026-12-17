@@ -84,8 +84,21 @@ class FactsSqlTests(SimpleTestCase):
         self.assertIn("r.reason = 'suspected_test_record'", self.sql)
         self.assertIn("(st.sale_key IS NOT NULL) AS is_suspected_test", self.sql)
         figures = squash(finance.figures_sql())
-        self.assertNotIn("NOT s.is_suspected_test", figures)
+        # the headline figures keep suspected records (they are only shown apart) ...
+        self.assertIn(
+            "(count(*) FILTER (WHERE s.financial_class = 'confirmed'))::int AS confirmed_sales,",
+            figures,
+        )
+        self.assertIn(
+            "coalesce(sum(s.net_amount) FILTER (WHERE s.financial_class = 'confirmed'), 0) AS confirmed_sales_value",
+            figures,
+        )
         self.assertIn("AS suspected_test_confirmed_value", figures)
+        # ... and only the qualifying-purchase partition leaves them out
+        self.assertIn(
+            "(b.financial_class = 'confirmed' AND b.customer_id IS NOT NULL AND NOT b.is_suspected_test) AS is_qualifying_purchase",
+            self.sql,
+        )
 
     def test_kent_wnl_attempts_count_only_with_a_verified_state(self):
         self.assertEqual(finance.KENT_WNL_COLLECTED_ATTEMPT_STATES, ())

@@ -357,6 +357,23 @@ def find_identity(channel: str, reference_type: str, external_id: str) -> Identi
     return None
 
 
+def contact_owners(identity: Identity) -> dict:
+    """Read-only review evidence: active CRM customers owning this identity's phone number or
+    e-mail address (customer id → shared contact kinds). Same normalisation as `decide`; used to
+    show staff that a record held for review (for example a suspected test record) shares its
+    contact details with an existing customer. Nothing is linked, merged or classified here."""
+    owners: dict = {}
+    phone = egyptian_phone(identity.phone_raw)
+    if phone:
+        for customer_id in ContactPoint.objects.filter(
+            kind=cv.PHONE, status=cv.ACTIVE, value=phone
+        ).values_list("customer_id", flat=True):
+            owners.setdefault(customer_id, []).append(cv.PHONE)
+    for customer_id in _email_owners(clean_email(identity.email_raw)):
+        owners.setdefault(customer_id, []).append(cv.EMAIL)
+    return owners
+
+
 def create_from_review(review_id, *, actor):
     """Staff decision: create a new CRM customer for a reviewed identity."""
     review = IdentityReview.objects.filter(pk=review_id).first()

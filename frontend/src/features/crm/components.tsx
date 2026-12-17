@@ -7,7 +7,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Badge, Button } from "../../components/ui";
-import { formatDate, formatMoney, formatNumber } from "../../lib/format";
+import { formatCompact, formatDate, formatMoney, formatNumber } from "../../lib/format";
 import { useSession } from "../auth/api";
 import { useLang } from "../calls/components";
 import { useChannel } from "./channel";
@@ -336,7 +336,7 @@ export function ColumnChart({
         {items.map((item) => (
           <div
             key={item.key}
-            className="flex h-full min-w-5 flex-1 flex-col justify-end"
+            className="flex h-full min-w-5 max-w-16 flex-1 flex-col justify-end"
             title={item.title}
           >
             <div
@@ -396,3 +396,162 @@ export const PERM = {
   reports: "business.view_reports",
   review: "business.review_data",
 } as const;
+
+export interface PeriodBar {
+  key: string;
+  label: string;
+  value: number;
+  /** Accessible and hover description, e.g. "2026-12: EGP 18,500 (2 sales)". */
+  title: string;
+}
+
+/**
+ * Bars over consecutive periods with a value axis. Bars have a bounded width, so one period never
+ * fills the chart; periods without records are shown at zero (they must be passed in); every bar
+ * has a period label and, when `onSelect` is given, opens that period's records.
+ */
+export function PeriodChart({
+  items,
+  label,
+  onSelect,
+}: {
+  items: PeriodBar[];
+  label: string;
+  onSelect?: (key: string) => void;
+}) {
+  const lang = useLang();
+  if (items.length === 0) return null;
+  const max = Math.max(0, ...items.map((item) => item.value));
+  const top = max > 0 ? max : 1;
+  const ticks = max > 0 ? [max, max / 2, 0] : [0];
+  const showValues = items.length <= 12;
+  return (
+    <figure aria-label={label} data-testid="period-chart">
+      <div className="flex gap-2" dir="ltr">
+        <div
+          className="flex h-48 w-14 shrink-0 flex-col justify-between text-end text-[0.6875rem] text-fg-muted tabular-nums"
+          aria-hidden
+        >
+          {ticks.map((tick) => (
+            <span key={tick}>{formatCompact(tick, lang)}</span>
+          ))}
+        </div>
+        <div className="min-w-0 flex-1 overflow-x-auto">
+          <div className="relative flex h-48 items-end gap-2 border-b border-s border-line px-1">
+            {max > 0 && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-line"
+              />
+            )}
+            {items.map((item) => {
+              const height = item.value > 0 ? Math.max(2, (item.value / top) * 100) : 0;
+              const bar = (
+                <>
+                  {showValues && item.value > 0 && (
+                    <span className="mb-1 block text-center text-[0.625rem] text-fg-muted tabular-nums">
+                      {formatCompact(item.value, lang)}
+                    </span>
+                  )}
+                  <span
+                    className={`block w-full rounded-t-sm ${item.value > 0 ? "bg-walnut/80 group-hover:bg-gold" : "bg-transparent"}`}
+                    style={{ height: `${height}%` }}
+                  />
+                </>
+              );
+              return (
+                <div
+                  key={item.key}
+                  className="flex h-full w-12 min-w-8 shrink-0 flex-col justify-end"
+                  data-testid="period-bar"
+                  data-value={item.value}
+                >
+                  {onSelect && item.value > 0 ? (
+                    <button
+                      type="button"
+                      className="group flex h-full w-full flex-col justify-end focus-visible:outline-2 focus-visible:outline-gold"
+                      title={item.title}
+                      aria-label={item.title}
+                      onClick={() => onSelect(item.key)}
+                    >
+                      {bar}
+                    </button>
+                  ) : (
+                    <div className="flex h-full w-full flex-col justify-end" title={item.title}>
+                      {bar}
+                      <span className="sr-only">{item.title}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div
+            className="mt-1 flex gap-2 px-1 text-[0.625rem] text-fg-muted tabular-nums"
+            aria-hidden
+          >
+            {items.map((item) => (
+              <span key={item.key} className="w-12 min-w-8 shrink-0 text-center">
+                {item.label}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </figure>
+  );
+}
+
+/** A dashboard figure that opens its records: a card-sized button with a restrained cue. */
+export function MetricCard({
+  label,
+  value,
+  detail,
+  icon: Icon,
+  onOpen,
+  testId,
+  openLabel,
+}: {
+  label: string;
+  value: ReactNode;
+  detail?: ReactNode;
+  icon?: import("lucide-react").LucideIcon;
+  onOpen?: () => void;
+  testId?: string;
+  openLabel?: string;
+}) {
+  const body = (
+    <>
+      <span className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-fg-muted">{label}</span>
+        {Icon && <Icon aria-hidden className="size-4 text-gold" />}
+      </span>
+      <span className="mt-2 block text-2xl font-semibold text-fg tabular-nums">{value}</span>
+      {detail && <span className="mt-1 block text-xs text-fg-muted">{detail}</span>}
+      {onOpen && openLabel && (
+        <span className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-walnut group-hover:text-gold">
+          {openLabel}
+          <ChevronRight aria-hidden className="size-3.5 rtl:rotate-180" />
+        </span>
+      )}
+    </>
+  );
+  const className = "rounded-card border border-line bg-surface p-4 shadow-card text-start";
+  if (!onOpen) {
+    return (
+      <div className={className} data-testid={testId}>
+        {body}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      data-testid={testId}
+      className={`group block w-full ${className} transition hover:border-gold/60 focus-visible:outline-2 focus-visible:outline-gold`}
+    >
+      {body}
+    </button>
+  );
+}

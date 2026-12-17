@@ -262,6 +262,7 @@ Historical sales on 2026-12-15: 540 completed (337 paid, 3 unpaid, 200 unknown p
 | M11 | `business.0001_initial`, `business.0002_seed_permissions` | permission holder (no table); `business.view_customers`, `manage_customers`, `view_catalogue` (agent and Super Admin), `view_sales`, `view_quotes`, `view_reports`, `review_data` (Super Admin) — D13 | **Applied 2026-12-15** |
 
 | M12 | `channel_sync.0002_hardening` | additive: failure/pause and capture-verification columns on `sync.source`; per-table evidence, discrepancy count and latency on `sync.run`; tables `sync.discrepancy`, `sync.value_history`, `sync.identity_baseline`; unique open conflict per observed value | **Applied 2026-12-16** (owner prompt "Central CRM — Controlled Production Synchronization Implementation") |
+| M13 | `crm.0008_channel_purchase_lifecycle` | function `crm.record_channel_purchase` (SECURITY DEFINER, forward-only: lead/prospect → customer on one qualifying purchase, → repeat customer on two or more; never downgrades; evidence must start with `kent_wnl:` or `kent_fine_touch:`; the lifecycle transition is written by the existing trigger with reason `channel_purchase`); `crm.contract_version()` → 2.4.0; EXECUTE revoked from PUBLIC; no table change (B040 §15b G3) | **Prepared, NOT applied** (owner prompt "Business Dashboard — Approved Implementation", 2026-12-16). Applying it needs owner authorisation and the guarded procedure; the rule stays inactive until it is applied **and** `FTEC_CRM_CHANNEL_LIFECYCLE_ENABLED` is on. No production backfill. |
 
 **M8 resolved:** the earlier list carried "M8 (later): business modules (quotations, support cases, staff profiles)". These are not part of this data model; each will get its own BRD/TDR and migrations. M8 is removed from this sequence (the label is not reused). The M1–M7 vs M1–M8 discrepancy came from that placeholder.
 
@@ -276,3 +277,4 @@ Historical sales on 2026-12-15: 540 completed (337 paid, 3 unpaid, 200 unknown p
 | 2026-12-16 | Synchronisation hardening: M12 `channel_sync.0002_hardening` prepared (not applied) | — |
 | 2026-12-16 | M12 applied (controlled production synchronisation) | M12 "prepared, not applied" |
 | 2026-12-15 | Integrated CRM Implementation: M9–M11 added and applied; one-time snapshot loaded; M7 deferred with reasons; status line updated | Status: "M1–M6 applied; mirrors empty; worker not built" |
+| 2026-12-16 | M13 `crm.0008_channel_purchase_lifecycle` prepared (not applied) for B040 §15b G3 | — |

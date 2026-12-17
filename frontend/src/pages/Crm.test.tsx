@@ -99,7 +99,7 @@ function dashboard() {
       },
     ],
     top_products: [],
-    customers: { total: 12, buyers: 5, repeat_buyers: 2 },
+    customers: { contacts: 12, buyers: 5, repeat_buyers: 2 },
     work: { quote_requests: 1, identity_reviews: 2, product_suggestions: 3 },
     data_sources: [],
   };
@@ -387,7 +387,8 @@ describe("business data display", () => {
     expect(confirmed).toHaveTextContent("1,234.5");
     expect(screen.getByTestId("figure-gross-collections")).toHaveTextContent("900");
     expect(screen.getByTestId("figure-receivables")).toHaveTextContent("334.5");
-    expect(screen.getByTestId("dashboard-figures")).toHaveTextContent("12");
+    expect(screen.getByTestId("figure-contacts")).toHaveTextContent("12");
+    expect(screen.getByTestId("figure-buyers")).toHaveTextContent("5");
   });
 
   it("lists customers without sales columns for agents", async () => {

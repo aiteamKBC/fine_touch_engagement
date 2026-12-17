@@ -7,6 +7,8 @@ KEY = r"(?P<{name}>[a-z_]+:[A-Za-z0-9_:.\-]{{1,200}})"
 urlpatterns = [
     path("crm/channels/", v.ChannelsView.as_view()),
     path("crm/dashboard/", v.DashboardView.as_view()),
+    path("crm/dashboard/buyers/", v.BuyersView.as_view()),
+    path("crm/dashboard/product-sales/", v.ProductSalesView.as_view()),
     path("crm/reports/sales/", v.SalesReportView.as_view()),
     path("crm/sales/", v.SalesView.as_view()),
     re_path(rf"^crm/sales/{KEY.format(name='sale_key')}/$", v.SaleDetailView.as_view()),

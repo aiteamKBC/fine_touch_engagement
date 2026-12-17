@@ -21,10 +21,14 @@ def _live_codes() -> list[str]:
 
 
 def _after_changes(code: str) -> None:
-    """Identity work after mirror changes: new identities (D3) and linked-identity changes (C1).
-    Both are idempotent and recompute from the mirror, so a failure here is retried next cycle."""
+    """Identity work after mirror changes: new identities (D3), linked-identity changes (C1) and
+    the website purchase stages of the customer lifecycle (inactive until activated). All are
+    idempotent and recompute from the mirror, so a failure here is retried next cycle."""
+    from apps.business import lifecycle
+
     identity.resolve(code)
     identity.detect_changes(code)
+    lifecycle.qualify_safely(channel=code)
 
 
 @shared_task(name="channel_sync.consume_all", ignore_result=True)

@@ -253,14 +253,16 @@ Owner prompt "Integrated CRM Implementation". Prefix `/api/v1/crm/`. Views: `bac
 | Method and path | Permission | Query / body | Response |
 |---|---|---|---|
 | `GET channels/` | any business permission | — | `{"channels": [{"code", "name_ar", "name_en"}]}` |
-| `GET dashboard/` | view_reports | `channel`, `date_from`, `date_to` | `{"totals": Figures + PaymentFigures, "by_source", "monthly", "top_products", "customers": {"total","buyers","repeat_buyers"}, "work": {"quote_requests","identity_reviews","product_suggestions"}, "data_sources"}` |
+| `GET dashboard/` | view_reports | `channel`, `date_from`, `date_to` | `{"totals": Figures + PaymentFigures, "by_source", "status_breakdown", "monthly", "monthly_undated", "top_products", "product_coverage", "customers", "work", "suspected_related_customers", "data_sources"}` (§6.2) |
+| `GET dashboard/buyers/` | view_reports + view_customers | `channel`, `date_from`, `date_to`, `min_purchases` ∈ 1/2, paging | list of `{"customer_id","display_name","lifecycle_stage","status","purchases","value","first_purchase_date","last_purchase_date","sources"}` + `"summary": {"customers","purchases","value","buyers","repeat_buyers"}` (§6.2; values `null` without view_sales) |
+| `GET dashboard/product-sales/` | view_sales | `product_ref` (required, as in `top_products`; else 400 `product_ref_required`), `channel`, dates, paging | order lines of that product in qualifying confirmed sales + `"summary": {"lines","orders","units","value","suspected_test_orders","currency"}` |
 | `GET reports/sales/` | view_reports | `channel`, `source` ∈ all/historical/channels, dates, `group` ∈ day/week/month/year | `{"totals", "series", "by_status", "by_source", "by_payment_method" (method lower-cased), "excluded_test_records"}` |
-| `GET sales/` | view_sales | `channel`, `source`, dates, `order_status`, `payment_status`, `financial_class` (§6.1), `q`, `include_test`, `sort` | list of `Sale` (+ `financial_class`, `collected_amount`, `receivable_amount`, `is_register_record`, `is_suspected_test`) + `"summary": Figures` |
-| `GET sales/{sale_key}/` | view_sales | `sale_key` = `<source>:<id>` | `{"sale", "lines", "payments", "events", "contact"}`; 404 `not_found` |
-| `GET payments/` | view_sales | `channel`, `source`, dates, `kind` ∈ payment/refund, `payment_status` | list of `Payment` (+ `amount_basis` ∈ `payment_record`/`order_total_due`; an `order_total_due` row is never collected) + `"summary": PaymentFigures` |
+| `GET sales/` | view_sales | `channel`, `source`, dates, `order_status`, `payment_status`, `financial_class` (§6.1), `financial_classes` (comma-separated, each validated), `orders_only`, `receivable` ∈ due/due_or_unverified, `suspected_test` (true/false), `qualifying_only`, `product_ref`, `q`, `include_test`, `sort` | list of `Sale` (+ `financial_class`, `collected_amount`, `receivable_amount`, `is_register_record`, `is_suspected_test`, `is_qualifying_purchase`, `shipping_amount`) + `"summary": Figures` of every matching record |
+| `GET sales/{sale_key}/` | view_sales | `sale_key` = `<source>:<id>` | `{"sale", "lines", "payments", "events", "contact", "identity_review"}` (`identity_review` = the review on this order, `null` without review_data); 404 `not_found` |
+| `GET payments/` | view_sales | `channel`, `source`, dates, `kind` ∈ payment/refund, `payment_status`, `basis` ∈ collected/refund_confirmed/net | list of `Payment` (+ `amount_basis` ∈ `payment_record`/`order_total_due`; an `order_total_due` row is never collected; + `collected`, `refund_confirmed`) + `"summary": PaymentFigures` + `"list_totals": {"records","amount" (refunds negative),"without_amount"}` of every matching record |
 | `GET customers/` | view_customers | `channel`, `q` (name, phone digits, email), `stage`, `status`, `sort` | list of `CustomerRow` (sales columns only with view_sales) |
 | `POST customers/` | manage_customers | `{"idempotency_key", "customer_type", "full_name", "organization_name", "preferred_language", "phone", "email"}` | 201 `{"customer_id","created":true}`; 200 `created:false` when the same idempotency key is replayed; a phone or email owned by another customer is refused; 400 validation (`contact_required` without phone or email) |
-| `GET customers/{id}/` | view_customers | — | `{"customer", "contacts", "addresses", "channel_identities", "channel_activity", "summary"}` |
+| `GET customers/{id}/` | view_customers | — | `{"customer", "contacts", "addresses", "channel_identities", "channel_activity", "summary", "lifecycle_check"}` (+ `"test_review_evidence"` with review_data; §6.2) |
 | `PATCH customers/{id}/` | manage_customers | `{"expected_version", …fields}` | `{"version"}`; 409 `version_conflict` on a stale version |
 | `POST customers/{id}/contacts/` | manage_customers | `{"kind": phone\|email, "value", "make_primary"}` | 201 `{"contact_id"}` |
 | `GET customers/{id}/timeline/` | view_customers | `channel`, paging | list of `{"occurred_at","entry_type","channel_code","source_system","entry_key","status","amount","is_test"}` (sales, quotation requests, opportunities and call outcomes) |
@@ -272,7 +274,7 @@ Owner prompt "Integrated CRM Implementation". Prefix `/api/v1/crm/`. Views: `bac
 | `GET quotes/` | view_quotes | `channel`, `include_test` | list of `QuoteRow` with `awaiting_assignment` (no assignment rule yet: requests stay visible) |
 | `GET quotes/{quote_key}/` | view_quotes | — | the request, `detail` (contact and structured details) and any open `identity_review` |
 | `GET opportunities/` | view_quotes | `channel` | list of opportunities |
-| `GET review/identities/` | review_data | `channel`, `status` ∈ open/linked/created/dismissed | reviews with the channel record and candidate customers |
+| `GET review/identities/` | review_data | `channel`, `status` ∈ open/linked/created/dismissed | reviews with the channel record, candidate customers and (open reviews) `related_customers` sharing a contact |
 | `POST review/identities/{id}/{action}/` | review_data | `link` `{"customer_id"}`; `create` `{}`; `dismiss` `{"mark_test"}` | `{"id","status","customer_id"}`; 409 when already decided |
 | `GET review/products/` | review_data | `channel` | proposed master products with their links and evidence signals |
 | `POST review/products/{master_id}/decide/` | review_data | `{"confirm": bool}` | `{"decided_links"}`; 409 when already decided |
@@ -303,6 +305,29 @@ Changed on 2026-12-16 (previous → now):
 - the timeline adds `financial_class`.
 
 Tests: `backend/apps/business/tests/test_finance_offline.py`, `frontend/src/features/crm/finance.test.tsx`.
+
+### 6.2 Business dashboard and drill-downs (2026-12-16)
+Owner prompt "Business Dashboard — Approved Implementation". Definitions: [B040 §15b](../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md); screen and drawer: [business-dashboard.md](./integration/business-dashboard.md).
+
+- **Qualifying purchase:** `financial_class = confirmed`, a resolved customer, not a suspected test record (confirmed test records are always excluded). It is exact by construction: `confirmed_sales = qualifying_purchases + suspected_test_confirmed_sales + confirmed_unidentified`.
+- **New `Figures` keys:** `qualifying_purchases`(`_value`), `confirmed_unidentified`(`_value`), `website_orders`, `website_order_value`, `historical_sales`, `historical_sales_value`.
+- **`status_breakdown`:** `{"website"?, "historical"?}`. Each holds `{"orders","value","without_amount","currency","rows"}`, and each row is `{"scope","status","financial_class","source_statuses","orders","value","without_amount","suspected_test_orders","currency","orders_share","value_share"}`. Shares are one-decimal strings of that scope's records (`null` when the scope is empty). Website orders are grouped by unified order status and financial class; historical sales are grouped by financial class. The two scopes are never mixed, and no status is hard-coded.
+- **`monthly`** rows add `confirmed_sales`. `monthly_undated` is `{"confirmed_sales","confirmed_sales_value"}` for confirmed sales without a date. The client shows months without data as zero.
+- **`top_products`** rows add `orders` and `suspected_test_orders`. They cover qualifying confirmed sales with product lines only; shipping is never included. `product_coverage` is `{"confirmed_sales","with_product_lines","with_product_lines_value","shipping_value","historical_without_lines"}`.
+- **`customers`:**
+  - `contacts`: all-time, active, every stage, not limited by dates.
+  - `leads`, `prospects`, `customers`, `repeat_customers`: lifecycle-stage counts.
+  - `buyers`: distinct customers with qualifying purchases in the channel and date range.
+  - `repeat_buyers`: buyers with two or more qualifying purchases.
+  - `qualifying_purchases`.
+
+  The previous key `total` was removed.
+- **`work`:** these are current open items, not limited by dates. Keys: `quote_requests`, `quote_requests_suspected_test`, `identity_reviews`, `identity_reviews_quote_contacts`, `identity_reviews_suspected_test`, `product_suggestions` (proposed master products) and `product_suggestion_links`. `suspected_related_customers` counts customers who share a contact with an open review that involves a suspected test record.
+- **`data_sources[]`** adds `automatic_updates_enabled`, `last_update_failed`, `open_conflicts` and `pending_changes`. `pending_changes` is always `null` (not measured outside an update cycle) and is never reported as 0.
+- **`customers/{id}/` `lifecycle_check`:** `{"qualifying_purchases","website_qualifying_purchases","supported_stage","consistent","pending_stage","automatic_updates_active"}`. This is what the channel-purchase lifecycle rule would do; it changes nothing (see `crm.0008`, prepared and not applied, in [central-crm-master-model.md](./schema/central-crm-master-model.md)). `test_review_evidence` lists the open reviews involving suspected test records that share a contact with this customer.
+- **Drill-down rule:** every drawer list is read with the same rules and filters as the figure it opens from. Its count and total come from the backend `summary` / `list_totals` of every matching record, never from the visible page.
+
+Tests: `backend/apps/business/tests/test_dashboard_offline.py`, `frontend/src/pages/CrmDashboard.test.tsx` and `frontend/src/components/SideDrawer.test.tsx`. Live read-only reconciliation: `.local/dashboard_impl/reconcile.py` (not committed).
 
 ## 7. Channel synchronisation monitoring (🟢 implemented 2026-12-16, prepared migration not applied; [B040](../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md), [T028](../TDR/T028-central-crm-unified-data-model-and-selective-two-way-synchronisation.md))
 `GET /api/v1/system/sync/` — technical diagnostics, **MFA-verified Super Admins only** (`IsMfaVerifiedSuperAdmin`, like `system/status/`). Read-only; never connects to a channel database. Counts, codes, timestamps and exact decimal strings only; no personal data.

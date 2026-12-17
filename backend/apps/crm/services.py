@@ -383,3 +383,26 @@ def record_historical_purchase(
         },
     )
     return row[0]
+
+
+# --- Website purchase stages (owner decision 2026-12-16; crm.0008, prepared) --------------------
+def record_channel_purchase(
+    customer_id: UUID,
+    *,
+    qualifying_purchases: int,
+    evidence_reference: str,
+    actor=None,
+    context: RequestContext | None = None,
+) -> str:
+    """Purchase stage from qualifying website purchases (1 → customer, 2+ → repeat_customer).
+    Forward only and idempotent; returns the resulting stage. Needs crm.0008."""
+    row = call_operation(
+        "record_channel_purchase",
+        {
+            "p_customer_id": customer_id,
+            "p_qualifying_purchases": qualifying_purchases,
+            "p_evidence_reference": evidence_reference,
+            **_tail(actor, context),
+        },
+    )
+    return row[0]

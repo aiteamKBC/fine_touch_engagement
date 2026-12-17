@@ -12,7 +12,7 @@ import {
   UserRoundSearch,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, NavLink } from "react-router";
+import { NavLink } from "react-router";
 
 import {
   Alert,
@@ -51,6 +51,8 @@ import {
   useBilingual,
   useListState,
 } from "../../features/crm/components";
+import { useUnsavedChanges } from "../../components/SideDrawer";
+import { RecordLink } from "../../features/crm/drill";
 
 const PAGE_SIZE = 20;
 
@@ -145,7 +147,7 @@ export function IdentityReviewPage() {
   );
 }
 
-function IdentityReviewItem({ review }: { review: IdentityReview }) {
+export function IdentityReviewItem({ review }: { review: IdentityReview }) {
   const { t } = useTranslation();
   const message = useErrorMessage();
   const queryClient = useQueryClient();
@@ -160,6 +162,8 @@ function IdentityReviewItem({ review }: { review: IdentityReview }) {
     onSuccess: done,
   });
   const busy = link.isPending || create.isPending || dismiss.isPending;
+  // In the dashboard drawer, a decision still being saved is protected from accidental closing.
+  useUnsavedChanges(busy);
   const error = link.error ?? create.error ?? dismiss.error;
   const record = review.record;
   const open = review.status === "open";
@@ -194,16 +198,13 @@ function IdentityReviewItem({ review }: { review: IdentityReview }) {
             <dt className="text-xs text-fg-muted">{t("crm.review.record")}</dt>
             <dd>
               {record.sale_key ? (
-                <Link to={`/crm/sales/${encodeURIComponent(record.sale_key)}`} className="ui-link">
+                <RecordLink to={{ kind: "sale", key: record.sale_key }}>
                   {t("crm.activity.sale")}
-                </Link>
+                </RecordLink>
               ) : record.quote_key ? (
-                <Link
-                  to={`/crm/quotes/${encodeURIComponent(record.quote_key)}`}
-                  className="ui-link"
-                >
+                <RecordLink to={{ kind: "quote", key: record.quote_key }}>
                   {t("crm.activity.quote_request")}
-                </Link>
+                </RecordLink>
               ) : (
                 t(`crm.referenceType.${review.reference_type}`, {
                   defaultValue: review.reference_type,
@@ -215,10 +216,35 @@ function IdentityReviewItem({ review }: { review: IdentityReview }) {
       )}
       {review.customer_id && (
         <p className="mt-2 text-sm">
-          <Link to={`/crm/customers/${review.customer_id}`} className="ui-link">
+          <RecordLink to={{ kind: "customer", id: review.customer_id }}>
             {t("crm.review.openCustomer")}
-          </Link>
+          </RecordLink>
         </p>
+      )}
+      {open && review.related_customers.length > 0 && (
+        <div className="mt-4 space-y-2" data-testid="review-related-customers">
+          <Alert tone="warning">
+            <p>{t("crm.review.relatedCustomersHint")}</p>
+          </Alert>
+          <ul className="space-y-2">
+            {review.related_customers.map((related) => (
+              <li key={related.customer_id} className="flex flex-wrap items-center gap-3 text-sm">
+                <RecordLink to={{ kind: "customer", id: related.customer_id }}>
+                  {related.display_name || t("crm.customers.unnamed")}
+                </RecordLink>
+                {related.primary_phone && <Ltr>{related.primary_phone}</Ltr>}
+                <StageBadge stage={related.lifecycle_stage} />
+                <span className="text-xs text-fg-muted">
+                  {t("crm.review.sharedContact", {
+                    kinds: related.shared
+                      .map((kind) => t(`crm.contactKind.${kind}`, { defaultValue: kind }))
+                      .join(" · "),
+                  })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {open && review.candidate_customers.length > 0 && (
         <div className="mt-4 space-y-2">
@@ -226,9 +252,9 @@ function IdentityReviewItem({ review }: { review: IdentityReview }) {
           <ul className="space-y-2">
             {review.candidate_customers.map((candidate) => (
               <li key={candidate.customer_id} className="flex flex-wrap items-center gap-3 text-sm">
-                <Link to={`/crm/customers/${candidate.customer_id}`} className="ui-link">
+                <RecordLink to={{ kind: "customer", id: candidate.customer_id }}>
                   {candidate.display_name || t("crm.customers.unnamed")}
-                </Link>
+                </RecordLink>
                 {candidate.primary_phone && <Ltr>{candidate.primary_phone}</Ltr>}
                 <StageBadge stage={candidate.lifecycle_stage} />
                 <Button
@@ -294,7 +320,7 @@ export function ProductReviewPage() {
   );
 }
 
-function SuggestionItem({ suggestion }: { suggestion: ProductSuggestion }) {
+export function SuggestionItem({ suggestion }: { suggestion: ProductSuggestion }) {
   const { t } = useTranslation();
   const name = useBilingual();
   const message = useErrorMessage();
@@ -303,6 +329,7 @@ function SuggestionItem({ suggestion }: { suggestion: ProductSuggestion }) {
     mutationFn: (confirm: boolean) => decideSuggestion(suggestion.master_product_id, confirm),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["crm"] }),
   });
+  useUnsavedChanges(decide.isPending);
   return (
     <li className="rounded-card border border-line p-4">
       <p className="font-medium text-fg">
@@ -319,12 +346,9 @@ function SuggestionItem({ suggestion }: { suggestion: ProductSuggestion }) {
               <ChannelBadge code={link.channel_code} />
               <p>
                 {link.product_key ? (
-                  <Link
-                    to={`/crm/products/${encodeURIComponent(link.product_key)}`}
-                    className="ui-link"
-                  >
+                  <RecordLink to={{ kind: "product", key: link.product_key }}>
                     {name(link.name_ar, link.name_en)}
-                  </Link>
+                  </RecordLink>
                 ) : (
                   name(link.name_ar, link.name_en)
                 )}

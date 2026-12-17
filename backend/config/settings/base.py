@@ -96,6 +96,12 @@ CALL_CENTER = {
     "dialing_mode": env_choice("FTEC_CC_DIALING_MODE", ("preview",), "preview"),
 }
 
+# --- Website purchase stages of the customer lifecycle (owner decision 2026-12-16) -------------
+# Off by default. Activation needs migration crm.0008 applied (separate owner approval) and then
+# this switch; until both, the qualification only evaluates and writes nothing
+# (apps.business.lifecycle).
+CRM_CHANNEL_LIFECYCLE_ENABLED = env_bool("FTEC_CRM_CHANNEL_LIFECYCLE_ENABLED", default=False)
+
 # --- Customer directory (B038/T025 §7.6) ---------------------------------------------------
 # "local_crm": the interim directory in schema `crm`; "none": not configured (leads are kept
 # with registration pending). The e-commerce adapter is added with its integration contract.

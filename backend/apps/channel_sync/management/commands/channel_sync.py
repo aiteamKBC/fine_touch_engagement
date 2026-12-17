@@ -22,6 +22,7 @@ import time
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
+from apps.business import lifecycle
 from apps.channel_mirror import spec
 from apps.channel_sync import engine, identity, integrity, matcher, outbound, source_db
 from apps.channel_sync.models import Source, TableState
@@ -111,6 +112,7 @@ class Command(BaseCommand):
                     if result.status in ("applied", "reconciled"):
                         identity.resolve(code)
                         identity.detect_changes(code)
+                        lifecycle.qualify_safely(channel=code)
                     delivered = outbound.deliver_due(code)
                     self.stdout.write(
                         f"{timezone.now():%H:%M:%S} {code}: {result.status} events={result.events} outbound={delivered}"

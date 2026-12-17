@@ -31,6 +31,8 @@ import {
   useListState,
 } from "../../features/crm/components";
 import { formatDateTime } from "../../lib/format";
+import { AccessError } from "../../features/crm/access";
+import { RecordLink } from "../../features/crm/drill";
 import { BackLink } from "./CustomersPages";
 
 const PAGE_SIZE = 25;
@@ -196,32 +198,47 @@ function JsonList({ value }: { value: unknown }) {
 }
 
 export function QuoteDetailPage() {
+  const { quoteKey = "" } = useParams();
+  return <QuoteDetailView quoteKey={quoteKey} />;
+}
+
+/** Quotation request details: the quote page and the dashboard drawer (one column there). */
+export function QuoteDetailView({
+  quoteKey,
+  layout = "page",
+}: {
+  quoteKey: string;
+  layout?: "page" | "drawer";
+}) {
   const { t } = useTranslation();
   const lang = useLang();
   const name = useBilingual();
   const can = useCan();
-  const { quoteKey = "" } = useParams();
+  const page = layout === "page";
   const query = useQuery({
     queryKey: ["crm", "quote", quoteKey],
     queryFn: () => fetchQuote(quoteKey),
   });
   const data = query.data;
   const detail = data?.detail;
+  const heading = data
+    ? t("crm.quotes.request", { reference: data.source_reference || "—" })
+    : t("crm.quotes.details");
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={
-          data
-            ? t("crm.quotes.request", { reference: data.source_reference || "—" })
-            : t("crm.quotes.details")
-        }
-        actions={<BackLink to="/crm/quotes" label={t("crm.nav.quotes")} />}
-      />
-      <ErrorAlert error={query.error} />
+      {page ? (
+        <PageHeader
+          title={heading}
+          actions={<BackLink to="/crm/quotes" label={t("crm.nav.quotes")} />}
+        />
+      ) : (
+        <h3 className="text-base font-semibold text-fg">{heading}</h3>
+      )}
+      <AccessError error={query.error} />
       {query.isPending && <Spinner />}
       {data && (
-        <div className="grid gap-6 xl:grid-cols-3">
-          <div className="space-y-6 xl:col-span-2">
+        <div className={page ? "grid gap-6 xl:grid-cols-3" : "grid gap-6"}>
+          <div className={page ? "space-y-6 xl:col-span-2" : "space-y-6"}>
             <Card
               title={
                 <span className="flex flex-wrap items-center gap-2">
@@ -237,12 +254,9 @@ export function QuoteDetailPage() {
                 </Item>
                 <Item label={t("crm.columns.product")}>
                   {data.product_key ? (
-                    <Link
-                      to={`/crm/products/${encodeURIComponent(data.product_key)}`}
-                      className="ui-link"
-                    >
+                    <RecordLink to={{ kind: "product", key: data.product_key }}>
                       {name(data.product_name_ar, data.product_name_en)}
-                    </Link>
+                    </RecordLink>
                   ) : (
                     t("crm.quotes.general")
                   )}
@@ -260,9 +274,9 @@ export function QuoteDetailPage() {
                 </Item>
                 <Item label={t("crm.columns.customer")}>
                   {data.customer_id ? (
-                    <Link to={`/crm/customers/${data.customer_id}`} className="ui-link">
+                    <RecordLink to={{ kind: "customer", id: data.customer_id }}>
                       {data.customer_name || t("crm.customers.unnamed")}
-                    </Link>
+                    </RecordLink>
                   ) : (
                     t("crm.quotes.unmatched")
                   )}
@@ -294,7 +308,7 @@ export function QuoteDetailPage() {
                     defaultValue: data.identity_review.reason,
                   }),
                 })}{" "}
-                {can(PERM.review) && (
+                {can(PERM.review) && page && (
                   <Link to="/crm/review/identities" className="ui-link">
                     {t("crm.review.identities")}
                   </Link>

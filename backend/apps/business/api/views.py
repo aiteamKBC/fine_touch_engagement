@@ -25,6 +25,7 @@ from rest_framework.views import APIView
 from apps.business import finance, selectors, services
 from apps.business import permissions as p
 from apps.business.api import serializers as s
+from apps.core.errors import DomainError
 from apps.core.request_context import RequestContext
 
 
@@ -110,6 +111,12 @@ class SalesView(APIView):
                 order_status=q.get("order_status") or None,
                 payment_status=q.get("payment_status") or None,
                 financial_class=q.get("financial_class") or None,
+                financial_classes=q["financial_classes"] or None,
+                orders_only=q["orders_only"],
+                receivable=q.get("receivable") or None,
+                suspected_test=q["suspected_test"],
+                qualifying_only=q["qualifying_only"],
+                product_ref=q["product_ref"] or None,
                 q=q["q"],
                 include_test=q["include_test"],
                 sort=q["sort"],
@@ -123,7 +130,52 @@ class SaleDetailView(APIView):
     permission_classes = [p.CanViewSales]
 
     def get(self, request, sale_key: str):
-        return _ok(selectors.sale_detail(sale_key, with_contact=True))
+        data = selectors.sale_detail(sale_key, with_contact=True)
+        if not _can(request, p.REVIEW_DATA):
+            data["identity_review"] = None  # review details belong to data reviewers
+        return _ok(data)
+
+
+class BuyersView(APIView):
+    """Customers behind the dashboard Buyers / Repeat buyers figures (names: customer access;
+    purchase values: sales access)."""
+
+    permission_classes = [p.CanViewReports, p.CanViewCustomers]
+
+    def get(self, request):
+        q = _query(s.BuyersQuery, request)
+        return _ok(
+            selectors.buyers(
+                channel=q["channel"],
+                date_from=q["date_from"],
+                date_to=q["date_to"],
+                min_purchases=q["min_purchases"],
+                page=q["page"],
+                page_size=q["page_size"],
+                with_sales=_can(request, p.VIEW_SALES),
+            )
+        )
+
+
+class ProductSalesView(APIView):
+    """Confirmed sale lines behind one dashboard top-products entry."""
+
+    permission_classes = [p.CanViewSales]
+
+    def get(self, request):
+        q = _query(s.SalesQuery, request)
+        if not q["product_ref"]:
+            raise DomainError(code="product_ref_required", fields={"product_ref": ["required"]})
+        return _ok(
+            selectors.product_sales(
+                channel=q["channel"],
+                date_from=q["date_from"],
+                date_to=q["date_to"],
+                product_ref=q["product_ref"],
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
 
 
 class PaymentsView(APIView):
@@ -139,6 +191,7 @@ class PaymentsView(APIView):
                 date_to=q["date_to"],
                 kind=q.get("kind") or None,
                 status=q.get("payment_status") or None,
+                basis=q.get("basis") or None,
                 page=q["page"],
                 page_size=q["page_size"],
             )
@@ -183,7 +236,13 @@ class CustomerDetailView(APIView):
         )
 
     def get(self, request, customer_id: UUID):
-        return _ok(selectors.customer_profile(customer_id, with_sales=_can(request, p.VIEW_SALES)))
+        return _ok(
+            selectors.customer_profile(
+                customer_id,
+                with_sales=_can(request, p.VIEW_SALES),
+                with_review=_can(request, p.REVIEW_DATA),
+            )
+        )
 
     def patch(self, request, customer_id: UUID):
         data = _body(s.CustomerUpdate, request)

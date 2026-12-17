@@ -82,6 +82,14 @@ export const figuresSchema = z.looseObject({
   suspected_test_confirmed_sales: count,
   suspected_test_confirmed_value: amount,
   suspected_test_receivables_value: amount,
+  qualifying_purchases: count,
+  qualifying_purchases_value: amount,
+  confirmed_unidentified: count,
+  confirmed_unidentified_value: amount,
+  website_orders: count,
+  website_order_value: amount,
+  historical_sales: count,
+  historical_sales_value: amount,
   incomplete,
 });
 export const paymentFiguresSchema = z.looseObject({
@@ -112,22 +120,59 @@ const dataSourceSchema = z.object({
   copied_at: text,
   updated_at: text,
   live_updates: z.boolean().nullable(),
+  automatic_updates_enabled: z.boolean().optional().default(false),
+  last_update_failed: z.boolean().optional().default(false),
+  open_conflicts: count,
+  /** Changes waiting at the source: not known outside an update cycle (null), never zero. */
+  pending_changes: z.number().int().nullable().optional().default(null),
 });
 export type DataSource = z.infer<typeof dataSourceSchema>;
+
+const statusRowSchema = z.object({
+  scope: z.string(),
+  status: z.string(),
+  financial_class: z.string(),
+  source_statuses: z.array(z.string()),
+  orders: int,
+  value: amount,
+  without_amount: count,
+  suspected_test_orders: count,
+  currency: text,
+  orders_share: text,
+  value_share: text,
+});
+export type StatusRow = z.infer<typeof statusRowSchema>;
+const statusScopeSchema = z.object({
+  orders: int,
+  value: amount,
+  without_amount: count,
+  currency: text,
+  rows: z.array(statusRowSchema),
+});
+export type StatusScope = z.infer<typeof statusScopeSchema>;
 
 export const dashboardSchema = z.object({
   totals: totalsSchema,
   by_source: z.array(figuresSchema.extend({ source: z.string() })),
+  status_breakdown: z
+    .object({ website: statusScopeSchema.optional(), historical: statusScopeSchema.optional() })
+    .optional()
+    .default({}),
   monthly: z.array(
     z.object({
       month: z.string(),
       source: z.string(),
       order_value: amount,
       confirmed_sales_value: amount,
+      confirmed_sales: count,
       receivables_value: amount,
       orders: int,
     }),
   ),
+  monthly_undated: z
+    .object({ confirmed_sales: count, confirmed_sales_value: amount })
+    .optional()
+    .default({ confirmed_sales: 0, confirmed_sales_value: 0 }),
   top_products: z.array(
     z.object({
       product_ref: z.string(),
@@ -138,16 +183,101 @@ export const dashboardSchema = z.object({
       channel_code: text,
       units: int,
       value: amount,
+      orders: count,
+      suspected_test_orders: count,
     }),
   ),
-  customers: z.object({ total: int, buyers: int, repeat_buyers: int }),
-  work: z.object({ quote_requests: int, identity_reviews: int, product_suggestions: int }),
+  product_coverage: z
+    .object({
+      confirmed_sales: count,
+      with_product_lines: count,
+      with_product_lines_value: amount,
+      shipping_value: amount,
+      historical_without_lines: count,
+    })
+    .optional(),
+  customers: z.object({
+    contacts: int,
+    leads: count,
+    prospects: count,
+    customers: count,
+    repeat_customers: count,
+    buyers: int,
+    repeat_buyers: int,
+    qualifying_purchases: count,
+  }),
+  work: z.object({
+    quote_requests: int,
+    quote_requests_suspected_test: count,
+    identity_reviews: int,
+    identity_reviews_quote_contacts: count,
+    identity_reviews_suspected_test: count,
+    product_suggestions: int,
+    product_suggestion_links: count,
+  }),
+  suspected_related_customers: count,
   data_sources: z.array(dataSourceSchema),
 });
 export type Dashboard = z.infer<typeof dashboardSchema>;
 
 export function fetchDashboard(params: Query) {
   return requestJson(`${API}/dashboard/${qs(params)}`, dashboardSchema);
+}
+
+export const buyerRowSchema = z.object({
+  customer_id: z.string(),
+  display_name: text,
+  lifecycle_stage: z.string(),
+  status: z.string(),
+  purchases: int,
+  value: amount,
+  first_purchase_date: text,
+  last_purchase_date: text,
+  sources: z.array(z.string()).nullable(),
+});
+export type BuyerRow = z.infer<typeof buyerRowSchema>;
+export const buyersPageSchema = page(buyerRowSchema).extend({
+  summary: z.object({
+    customers: int,
+    purchases: int,
+    value: amount,
+    buyers: int,
+    repeat_buyers: int,
+  }),
+});
+export function fetchBuyers(params: Query) {
+  return requestJson(`${API}/dashboard/buyers/${qs(params)}`, buyersPageSchema);
+}
+
+export const productSaleRowSchema = z.object({
+  line_key: z.string(),
+  product_key: text,
+  title_ar: text,
+  title_en: text,
+  quantity: z.number().nullable().optional(),
+  unit_price: amount,
+  line_total: amount,
+  sale_key: z.string(),
+  source_reference: text,
+  channel_code: text,
+  sale_date: text,
+  currency: text,
+  order_status: z.string(),
+  payment_status: z.string(),
+  is_suspected_test: z.boolean().nullable(),
+});
+export const productSalesPageSchema = page(productSaleRowSchema).extend({
+  summary: z.object({
+    lines: int,
+    orders: int,
+    units: int,
+    value: amount,
+    suspected_test_orders: count,
+    currency: text,
+  }),
+});
+export function fetchProductSales(params: Query) {
+  return requestJson(`${API}/dashboard/product-sales/${qs(params)}`, productSalesPageSchema);
 }
 
 export const salesReportSchema = z.object({
@@ -198,8 +328,10 @@ export const saleRowSchema = z.object({
   receivable_amount: amount,
   is_register_record: z.boolean().optional().default(false),
   is_suspected_test: z.boolean().optional().default(false),
+  is_qualifying_purchase: z.boolean().optional().default(false),
   payment_method: text,
   is_test: z.boolean(),
+  shipping_amount: amount,
 });
 export type SaleRow = z.infer<typeof saleRowSchema>;
 export const salesPageSchema = page(saleRowSchema).extend({ summary: figuresSchema });
@@ -241,6 +373,8 @@ const paymentRowSchema = z.object({
   occurred_at: text,
   occurred_date: text,
   sale_reference: text.default(null),
+  collected: z.boolean().nullable().optional(),
+  refund_confirmed: z.boolean().nullable().optional(),
 });
 export type PaymentRow = z.infer<typeof paymentRowSchema>;
 
@@ -279,6 +413,19 @@ export const saleDetailSchema = z.object({
     })
     .loose()
     .nullable(),
+  identity_review: z
+    .object({
+      id: z.string(),
+      reason: z.string(),
+      status: z.string(),
+      reference_type: z.string(),
+      customer_id: nullableUuid,
+      created_at: text,
+      resolved_at: text,
+    })
+    .nullable()
+    .optional()
+    .default(null),
 });
 export type SaleDetail = z.infer<typeof saleDetailSchema>;
 
@@ -286,7 +433,12 @@ export function fetchSale(saleKey: string) {
   return requestJson(`${API}/sales/${encodeURIComponent(saleKey)}/`, saleDetailSchema);
 }
 
-export const paymentsPageSchema = page(paymentRowSchema).extend({ summary: paymentFiguresSchema });
+export const paymentsPageSchema = page(paymentRowSchema).extend({
+  summary: paymentFiguresSchema,
+  /** Every record matching the filter (refunds negative), not only the page. */
+  list_totals: z.object({ records: int, amount: amount, without_amount: count }).optional(),
+});
+export type PaymentsPage = z.infer<typeof paymentsPageSchema>;
 export function fetchPayments(params: Query) {
   return requestJson(`${API}/payments/${qs(params)}`, paymentsPageSchema);
 }
@@ -385,6 +537,18 @@ export const customerProfileSchema = z.object({
     last_sale_date: text,
     incomplete,
   }),
+  lifecycle_check: z
+    .object({
+      qualifying_purchases: int,
+      website_qualifying_purchases: int,
+      supported_stage: text,
+      consistent: z.boolean(),
+      pending_stage: text,
+      automatic_updates_active: z.boolean(),
+    })
+    .partial()
+    .optional(),
+  test_review_evidence: z.array(z.string()).optional(),
 });
 export type CustomerProfile = z.infer<typeof customerProfileSchema>;
 
@@ -719,6 +883,19 @@ export const identityReviewSchema = z.object({
       lifecycle_stage: z.string(),
     }),
   ),
+  /** Existing customers sharing this record's phone or e-mail (reviewed together, never linked). */
+  related_customers: z
+    .array(
+      z.object({
+        customer_id: z.string(),
+        display_name: text,
+        primary_phone: text,
+        lifecycle_stage: z.string(),
+        shared: z.array(z.string()),
+      }),
+    )
+    .optional()
+    .default([]),
 });
 export type IdentityReview = z.infer<typeof identityReviewSchema>;
 

@@ -23,6 +23,12 @@ Approved rules (Engineering/BRDs/B040 §15, TDR T028 §16, API_CONTRACTS §6.1):
   turned into zero or a default currency. Each figure carries `incomplete`: metric → reasons.
 - Records under an open "suspected test record" review stay in the totals (staff decide; nothing is
   classified automatically); their share of each figure is shown separately.
+- Qualifying purchase (owner decision 2026-12-16, B040 §15a): a confirmed sale linked to a CRM
+  customer and not under an open suspected-test review. Buyers, repeat buyers and the website
+  purchase stages of the customer lifecycle are counted from qualifying purchases only, one per
+  sale record (`sale_key`), so a replayed or repeated update can never count a purchase twice.
+  Confirmed sales = qualifying purchases + suspected-test confirmed sales + confirmed sales whose
+  customer is not identified (an exact partition, shown on the dashboard).
 """
 
 from __future__ import annotations
@@ -97,7 +103,7 @@ def facts_sql() -> str:
 
     Added columns: is_register_record, financial_class, collected_amount (NULL = not verifiable),
     receivable_amount (confirmed sales only; NULL = not verifiable), has_refund_record,
-    is_suspected_test.
+    is_suspected_test, is_qualifying_purchase.
     """
     return f"""(
   WITH collected AS (
@@ -147,6 +153,8 @@ def facts_sql() -> str:
       LEFT JOIN suspected st ON st.sale_key = s.sale_key
   )
   SELECT b.*,
+         (b.financial_class = '{CONFIRMED}' AND b.customer_id IS NOT NULL
+          AND NOT b.is_suspected_test) AS is_qualifying_purchase,
          CASE
            WHEN b.financial_class <> '{CONFIRMED}' THEN NULL
            WHEN b.source_system = '{HISTORICAL}' THEN 0
@@ -194,7 +202,15 @@ _FIGURES = """
   coalesce(sum({a}.net_amount) FILTER (WHERE NOT {a}.is_register_record AND {a}.is_suspected_test), 0) AS suspected_test_order_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.is_suspected_test))::int AS suspected_test_confirmed_sales,
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.is_suspected_test), 0) AS suspected_test_confirmed_value,
-  coalesce(sum({a}.receivable_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.is_suspected_test), 0) AS suspected_test_receivables_value"""
+  coalesce(sum({a}.receivable_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.is_suspected_test), 0) AS suspected_test_receivables_value,
+  (count(*) FILTER (WHERE {a}.is_qualifying_purchase))::int AS qualifying_purchases,
+  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.is_qualifying_purchase), 0) AS qualifying_purchases_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.customer_id IS NULL AND NOT {a}.is_suspected_test))::int AS confirmed_unidentified,
+  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.customer_id IS NULL AND NOT {a}.is_suspected_test), 0) AS confirmed_unidentified_value,
+  (count(*) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system <> 'historical_import'))::int AS website_orders,
+  coalesce(sum({a}.net_amount) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system <> 'historical_import'), 0) AS website_order_value,
+  (count(*) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system = 'historical_import'))::int AS historical_sales,
+  coalesce(sum({a}.net_amount) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system = 'historical_import'), 0) AS historical_sales_value"""
 
 
 def figures_sql(alias: str = "s") -> str:
@@ -216,34 +232,43 @@ def collection_gaps_sql(alias: str = "s") -> str:
     return _COLLECTION_GAPS.format(a=alias)
 
 
+def payment_facts_sql() -> str:
+    """unified.payment plus `collected` and `refund_confirmed`, as a parenthesised subquery.
+
+    One definition for the collection figures and the payment lists behind them, so a drill-down
+    lists exactly the records a figure adds up."""
+    return f"""(
+  SELECT p.*,
+         (p.kind = 'payment' AND p.is_collected AND NOT ({DERIVED_PAYMENT})
+          AND (p.source_system <> '{HISTORICAL}' OR h.total_amount > 0)) AS collected,
+         (p.kind = 'refund' AND p.amount IS NOT NULL AND EXISTS (
+            SELECT 1 FROM crm.channel_status_map m
+             WHERE m.source_system = p.source_system AND m.domain = 'payment'
+               AND m.source_value = lower(p.source_status) AND m.unified_value = 'paid')) AS refund_confirmed
+    FROM unified.payment p
+    LEFT JOIN sales_history.sale h
+      ON p.source_system = '{HISTORICAL}' AND p.sale_key = '{HISTORICAL}:' || h.id::text
+)"""
+
+
 def payment_figures_sql(where: str) -> str:
-    """Collections and refunds over unified.payment rows (alias p, dated by occurred_date)."""
+    """Collections and refunds over payment_facts_sql() rows (alias p, dated by occurred_date)."""
     return f"""
-SELECT coalesce(sum(p.amount) FILTER (WHERE c.collected), 0) AS gross_collections_value,
-       (count(*) FILTER (WHERE c.collected))::int AS gross_collections,
-       (count(*) FILTER (WHERE c.collected AND p.amount IS NULL))::int AS collections_without_amount,
-       coalesce(sum(abs(p.amount)) FILTER (WHERE c.refund_confirmed), 0) AS confirmed_refunds_value,
-       (count(*) FILTER (WHERE c.refund_confirmed))::int AS confirmed_refunds,
+SELECT coalesce(sum(p.amount) FILTER (WHERE p.collected), 0) AS gross_collections_value,
+       (count(*) FILTER (WHERE p.collected))::int AS gross_collections,
+       (count(*) FILTER (WHERE p.collected AND p.amount IS NULL))::int AS collections_without_amount,
+       coalesce(sum(abs(p.amount)) FILTER (WHERE p.refund_confirmed), 0) AS confirmed_refunds_value,
+       (count(*) FILTER (WHERE p.refund_confirmed))::int AS confirmed_refunds,
        (count(*) FILTER (WHERE p.kind = 'refund' AND p.amount IS NULL))::int AS refunds_without_amount,
        (count(*) FILTER (WHERE p.source_system = '{HISTORICAL}' AND p.source_status = 'returned'))::int
          AS historical_returns,
        coalesce(sum(p.amount) FILTER (WHERE p.source_system = '{HISTORICAL}' AND p.source_status = 'returned'), 0)
          AS historical_returns_value,
-       (count(*) FILTER (WHERE c.collected AND p.currency IS NULL))::int AS collections_without_currency,
-       CASE WHEN count(*) FILTER (WHERE c.collected AND p.currency IS NULL) = 0
-                 AND count(DISTINCT p.currency) FILTER (WHERE c.collected) = 1
-            THEN min(p.currency) FILTER (WHERE c.collected) END AS collections_currency
-  FROM unified.payment p
-  LEFT JOIN sales_history.sale h
-    ON p.source_system = '{HISTORICAL}' AND p.sale_key = '{HISTORICAL}:' || h.id::text
-  CROSS JOIN LATERAL (SELECT
-    (p.kind = 'payment' AND p.is_collected AND NOT ({DERIVED_PAYMENT})
-     AND (p.source_system <> '{HISTORICAL}' OR h.total_amount > 0)) AS collected,
-    (p.kind = 'refund' AND p.amount IS NOT NULL AND EXISTS (
-       SELECT 1 FROM crm.channel_status_map m
-        WHERE m.source_system = p.source_system AND m.domain = 'payment'
-          AND m.source_value = lower(p.source_status) AND m.unified_value = 'paid')) AS refund_confirmed
-  ) c
+       (count(*) FILTER (WHERE p.collected AND p.currency IS NULL))::int AS collections_without_currency,
+       CASE WHEN count(*) FILTER (WHERE p.collected AND p.currency IS NULL) = 0
+                 AND count(DISTINCT p.currency) FILTER (WHERE p.collected) = 1
+            THEN min(p.currency) FILTER (WHERE p.collected) END AS collections_currency
+  FROM {payment_facts_sql()} p
  WHERE {where}"""
 
 

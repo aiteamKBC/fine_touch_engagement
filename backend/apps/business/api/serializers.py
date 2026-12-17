@@ -39,6 +39,28 @@ class SalesQuery(ListQuery):
         choices=("day", "week", "month", "year"), required=False, default="month"
     )
     kind = serializers.ChoiceField(choices=("payment", "refund"), required=False, allow_blank=True)
+    # Dashboard drill-down filters (API_CONTRACTS §6.2): each lists exactly a figure's records.
+    financial_classes = serializers.CharField(
+        required=False, allow_blank=True, max_length=200, default=""
+    )
+    orders_only = serializers.BooleanField(required=False, default=False)
+    receivable = serializers.ChoiceField(
+        choices=("due", "due_or_unverified"), required=False, allow_blank=True
+    )
+    suspected_test = serializers.BooleanField(required=False, allow_null=True, default=None)
+    qualifying_only = serializers.BooleanField(required=False, default=False)
+    product_ref = serializers.CharField(
+        required=False, allow_blank=True, max_length=200, default=""
+    )
+    basis = serializers.ChoiceField(
+        choices=selectors.PAYMENT_BASES, required=False, allow_blank=True
+    )
+
+    def validate_financial_classes(self, value):
+        classes = [c.strip() for c in (value or "").split(",") if c.strip()]
+        if any(c not in finance.FINANCIAL_CLASSES for c in classes):
+            raise serializers.ValidationError("invalid_choice")
+        return classes
 
     def validate(self, attrs):
         if (
@@ -48,6 +70,10 @@ class SalesQuery(ListQuery):
         ):
             raise serializers.ValidationError({"date_to": ["date_range_invalid"]})
         return attrs
+
+
+class BuyersQuery(SalesQuery):
+    min_purchases = serializers.IntegerField(required=False, min_value=1, max_value=2, default=1)
 
 
 class CustomerQuery(ListQuery):

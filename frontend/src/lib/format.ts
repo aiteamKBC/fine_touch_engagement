@@ -82,3 +82,30 @@ export function plainText(value: string | null | undefined): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+/** A short figure for chart axes and labels (e.g. 3.2M), Western digits. */
+export function formatCompact(value: number, language: AppLanguage): string {
+  return new Intl.NumberFormat(LOCALES[language], {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
+/** Every calendar month from `first` to `last` inclusive ("YYYY-MM"), at most `limit` months. */
+export function monthRange(first: string, last: string, limit = 60): string[] {
+  const [fy, fm] = first.split("-").map(Number);
+  const [ly, lm] = last.split("-").map(Number);
+  if (!fy || !fm || !ly || !lm) return [];
+  const months: string[] = [];
+  let year = fy;
+  let month = fm;
+  while ((year < ly || (year === ly && month <= lm)) && months.length < limit) {
+    months.push(`${year}-${String(month).padStart(2, "0")}`);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return months;
+}

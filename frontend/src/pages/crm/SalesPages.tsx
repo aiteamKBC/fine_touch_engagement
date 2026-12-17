@@ -5,14 +5,17 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 
-import { Card, EmptyState, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
+import { Alert, Card, EmptyState, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
 import {
   fetchPayments,
   fetchSale,
   fetchSales,
   fetchSalesReport,
   type Figures,
+  type SaleDetail,
 } from "../../features/crm/api";
+import { AccessError } from "../../features/crm/access";
+import { RecordLink } from "../../features/crm/drill";
 import { useLang } from "../../features/calls/components";
 import { useChannel } from "../../features/crm/channel";
 import {
@@ -250,30 +253,46 @@ export function SalesPage() {
 }
 
 export function SaleDetailPage() {
+  const { saleKey = "" } = useParams();
+  return <SaleDetailView saleKey={saleKey} />;
+}
+
+/** Order details: the sale page and the dashboard drawer (layout "drawer": one column). */
+export function SaleDetailView({
+  saleKey,
+  layout = "page",
+}: {
+  saleKey: string;
+  layout?: "page" | "drawer";
+}) {
   const { t } = useTranslation();
   const lang = useLang();
   const name = useBilingual();
   const method = useMethodLabel();
   const can = useCan();
-  const { saleKey = "" } = useParams();
   const query = useQuery({ queryKey: ["crm", "sale", saleKey], queryFn: () => fetchSale(saleKey) });
   const data = query.data;
   const sale = data?.sale;
+  const page = layout === "page";
+  const heading = sale
+    ? t("crm.sales.order", { reference: sale.source_reference || "—" })
+    : t("crm.sales.details");
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={
-          sale
-            ? t("crm.sales.order", { reference: sale.source_reference || "—" })
-            : t("crm.sales.details")
-        }
-        actions={<BackLink to="/crm/sales" label={t("crm.nav.sales")} />}
-      />
-      <ErrorAlert error={query.error} />
+      {page ? (
+        <PageHeader
+          title={heading}
+          actions={<BackLink to="/crm/sales" label={t("crm.nav.sales")} />}
+        />
+      ) : (
+        <h3 className="text-base font-semibold text-fg">{heading}</h3>
+      )}
+      <AccessError error={query.error} />
       {query.isPending && <Spinner />}
       {data && sale && (
-        <div className="grid gap-6 xl:grid-cols-3">
-          <div className="space-y-6 xl:col-span-2">
+        <div className={page ? "grid gap-6 xl:grid-cols-3" : "grid gap-6"}>
+          <div className={page ? "space-y-6 xl:col-span-2" : "space-y-6"}>
+            {data.identity_review && <SaleReviewNotice review={data.identity_review} />}
             <Card
               title={
                 <span className="flex flex-wrap items-center gap-2">
@@ -294,9 +313,9 @@ export function SaleDetailPage() {
                 </Item>
                 <Item label={t("crm.columns.customer")}>
                   {sale.customer_id && can(PERM.customers) ? (
-                    <Link to={`/crm/customers/${sale.customer_id}`} className="ui-link">
+                    <RecordLink to={{ kind: "customer", id: sale.customer_id }}>
                       {sale.customer_name || t("crm.customers.unnamed")}
-                    </Link>
+                    </RecordLink>
                   ) : (
                     sale.customer_name || t("crm.sales.noCustomer")
                   )}
@@ -383,12 +402,9 @@ export function SaleDetailPage() {
                             <span className="flex items-center gap-3">
                               <ProductImage url={line.image_url} alt="" size="sm" />
                               {line.product_key ? (
-                                <Link
-                                  to={`/crm/products/${encodeURIComponent(line.product_key)}`}
-                                  className="ui-link"
-                                >
+                                <RecordLink to={{ kind: "product", key: line.product_key }}>
                                   {name(line.title_ar, line.title_en)}
-                                </Link>
+                                </RecordLink>
                               ) : (
                                 name(line.title_ar, line.title_en)
                               )}
@@ -501,6 +517,26 @@ export function SaleDetailPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Identity review behind a website order (shown to data reviewers; the backend omits it otherwise). */
+function SaleReviewNotice({ review }: { review: NonNullable<SaleDetail["identity_review"]> }) {
+  const { t } = useTranslation();
+  const open = review.status === "open";
+  return (
+    <Alert tone={open ? "warning" : "info"}>
+      <p className="font-medium">
+        {t("crm.drill.reviewOnOrder", {
+          reason: t(`crm.reviewReason.${review.reason}`, { defaultValue: review.reason }),
+          status: t(`crm.reviewStatus.${review.status}`, { defaultValue: review.status }),
+        })}
+      </p>
+      <p className="mt-1">
+        {t(`crm.referenceType.${review.reference_type}`, { defaultValue: review.reference_type })}
+        {open && <> · {t("crm.drill.reviewOnOrderHint")}</>}
+      </p>
+    </Alert>
   );
 }
 
