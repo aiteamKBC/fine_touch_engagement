@@ -4,7 +4,7 @@ import { LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Outlet } from "react-router";
 
-import { ChannelProvider, ChannelSelector } from "../../features/crm/channel";
+import { ChannelSelector } from "../../features/crm/channel";
 
 export function CrmLayout() {
   const { t } = useTranslation();
@@ -14,30 +14,29 @@ export function CrmLayout() {
     useIsFetching({
       predicate: (query) => query.queryKey[0] === "crm" && query.queryKey[1] !== "channels",
     }) > 0;
+  // The channel selection itself is provided by the app layout (shared with the record drawer).
   return (
-    <ChannelProvider>
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          {updating && (
-            <span
-              role="status"
-              className="inline-flex items-center gap-1.5 text-xs text-fg-muted"
-              data-testid="crm-updating"
-            >
-              <LoaderCircle aria-hidden className="size-3.5 animate-spin text-walnut" />
-              {t("crm.updating")}
-            </span>
-          )}
-          <span className="text-xs font-medium text-fg-muted">{t("crm.channel.label")}</span>
-          <ChannelSelector />
-        </div>
-        <div
-          aria-busy={updating}
-          className={`transition-opacity ${updating ? "opacity-60" : "opacity-100"}`}
-        >
-          <Outlet />
-        </div>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {updating && (
+          <span
+            role="status"
+            className="inline-flex items-center gap-1.5 text-xs text-fg-muted"
+            data-testid="crm-updating"
+          >
+            <LoaderCircle aria-hidden className="size-3.5 animate-spin text-walnut" />
+            {t("crm.updating")}
+          </span>
+        )}
+        <span className="text-xs font-medium text-fg-muted">{t("crm.channel.label")}</span>
+        <ChannelSelector />
       </div>
-    </ChannelProvider>
+      <div
+        aria-busy={updating}
+        className={`transition-opacity ${updating ? "opacity-60" : "opacity-100"}`}
+      >
+        <Outlet />
+      </div>
+    </div>
   );
 }

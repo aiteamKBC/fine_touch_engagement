@@ -101,8 +101,13 @@ class FactsSqlTests(SimpleTestCase):
         )
 
     def test_kent_wnl_attempts_count_only_with_a_verified_state(self):
-        self.assertEqual(finance.KENT_WNL_COLLECTED_ATTEMPT_STATES, ())
-        self.assertNotIn("payment_attempt", self.sql)
+        # Owner approval 2026-12-17: only the signature-verified gateway capture state counts.
+        self.assertEqual(finance.KENT_WNL_COLLECTED_ATTEMPT_STATES, ("PAID",))
+        self.assertIn("a.state IN ('PAID')", self.sql)
+        for state in ("READY", "CREATING", "UNKNOWN", "FAILED", "REVIEW"):
+            self.assertNotIn(f"'{state}'", self.sql)
+        with mock.patch.object(finance, "KENT_WNL_COLLECTED_ATTEMPT_STATES", ()):
+            self.assertNotIn("payment_attempt", squash(finance.facts_sql()))
         with mock.patch.object(finance, "KENT_WNL_COLLECTED_ATTEMPT_STATES", ("ok'state",)):
             sql = squash(finance.facts_sql())
         self.assertIn("FROM src_kent_wnl.payment_attempt a", sql)

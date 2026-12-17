@@ -75,3 +75,6 @@ Governing documents: [B040 §15 and §15b](../../BRDs/B040-unified-central-crm-c
 - The 6 open identity reviews (including those involving customer C1) are not decided; suspected test records stay in the totals by decision G1.
 - Pending source changes cannot be measured outside an update cycle, and automatic updates are off.
 - Historical sales have no product lines, so top products cover only 3 of 340 confirmed sales.
+
+## 7. Revised layout (2026-12-17)
+The dashboard was reorganised into sections A–E (Sales and collections, Order overview, Financial summary, Customers, Action required), with recorded and verified collections shown separately, by the owner prompt "Implement Payment & Collection Workflow and Business Dashboard Improvements". The customer metrics, status breakdown and drill-down rules above are unchanged. Definitions, new drill-downs and verification: [payment-collection-workflow.md](./payment-collection-workflow.md).

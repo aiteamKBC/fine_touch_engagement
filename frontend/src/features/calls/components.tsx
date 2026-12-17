@@ -39,6 +39,7 @@ import {
   formatDuration,
   type PresenceState,
 } from "./api";
+import { RecordLink } from "../crm/drill";
 
 type Tone = NonNullable<ComponentProps<typeof Badge>["tone"]>;
 
@@ -198,12 +199,13 @@ export function TalkTime({ call }: { call: Call }) {
 export function CallTable({
   calls,
   showAgent,
-  detailPath,
+  scope,
   empty,
 }: {
   calls: Call[];
   showAgent: boolean;
-  detailPath?: (call: Call) => string;
+  /** Opens a call's details in the drawer: own calls (agent) or any call (operations). */
+  scope?: "own" | "all";
   empty: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -220,7 +222,7 @@ export function CallTable({
             {showAgent && <th>{t("history.columns.agent")}</th>}
             <th>{t("history.columns.status")}</th>
             <th>{t("calls.talkTime")}</th>
-            {detailPath && (
+            {scope && (
               <th>
                 <span className="sr-only">{t("history.open")}</span>
               </th>
@@ -249,11 +251,15 @@ export function CallTable({
               <td>
                 <TalkTime call={call} />
               </td>
-              {detailPath && (
+              {scope && (
                 <td className="text-end">
-                  <Link to={detailPath(call)} className="ui-link whitespace-nowrap">
+                  <RecordLink
+                    to={{ kind: "call", id: call.id, scope }}
+                    className="ui-link whitespace-nowrap"
+                    testId="call-open"
+                  >
                     {t("history.open")}
-                  </Link>
+                  </RecordLink>
                 </td>
               )}
             </tr>
@@ -273,17 +279,17 @@ export function CallHistoryView({
   queryKey,
   load,
   showAgent,
-  detailPath,
+  scope,
 }: {
   title: string;
   description: string;
   queryKey: string;
   load: (filters: CallFilters, cursor: string | null) => Promise<CallPage>;
   showAgent: boolean;
-  detailPath: (call: Call) => string;
+  scope: "own" | "all";
 }) {
   const { t } = useTranslation();
-  const [filters, setFilters] = useState<Required<CallFilters>>({
+  const [filters, setFilters] = useState<Required<Omit<CallFilters, "agent" | "include_test">>>({
     direction: "",
     status: "",
     search: "",
@@ -391,7 +397,7 @@ export function CallHistoryView({
           <CallTable
             calls={calls.data?.results ?? []}
             showAgent={showAgent}
-            detailPath={detailPath}
+            scope={scope}
             empty={filtered ? t("history.empty") : t("history.none")}
           />
         )}
@@ -417,18 +423,20 @@ export function CallHistoryView({
   );
 }
 
-/** One call with its timeline. */
+/** One call with its timeline: the call page, or the record drawer (layout "drawer"). */
 export function CallDetailView<T extends CallDetail>({
   queryKey,
   load,
   backTo,
   extra,
+  layout = "page",
 }: {
   queryKey: string;
   load: () => Promise<T>;
-  backTo: string;
+  backTo?: string;
   /** Further panels for this call (operations staff: outcome, recordings, quality). */
   extra?: (call: T) => ReactNode;
+  layout?: "page" | "drawer";
 }) {
   const { t, i18n } = useTranslation();
   const lang = useLang();
@@ -437,16 +445,20 @@ export function CallDetailView<T extends CallDetail>({
   const time = (value: string | null) => (value ? formatDateTime(value, lang) : "—");
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={t("history.details")}
-        actions={
-          <Link to={backTo} className="ui-btn-secondary">
-            <Back aria-hidden className="size-4" />
-            {t("history.back")}
-          </Link>
-        }
-      />
+    <div className="space-y-6" data-testid="call-detail">
+      {layout === "page" && (
+        <PageHeader
+          title={t("history.details")}
+          actions={
+            backTo && (
+              <Link to={backTo} className="ui-btn-secondary">
+                <Back aria-hidden className="size-4" />
+                {t("history.back")}
+              </Link>
+            )
+          }
+        />
+      )}
       <ErrorAlert error={call.error} />
       {call.isPending && <Spinner />}
       {call.data && (

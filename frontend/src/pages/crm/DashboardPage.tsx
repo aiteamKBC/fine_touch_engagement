@@ -7,9 +7,11 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   Banknote,
+  Calculator,
   CircleDollarSign,
   HandCoins,
   History,
+  Percent,
   Receipt,
   RotateCcw,
   ShoppingBag,
@@ -44,7 +46,7 @@ import {
   useBilingual,
   useCan,
 } from "../../features/crm/components";
-import { useDrill } from "../../features/crm/drill";
+import { type SalesDrillAmount, useDrill } from "../../features/crm/drill";
 import { FinancialClassBadge, FinancialNotes, Incomplete } from "../../features/crm/finance";
 import { formatDateTime, formatMoney, monthRange } from "../../lib/format";
 import { DrillProvider } from "./DashboardDrill";
@@ -125,7 +127,7 @@ function DashboardBody({
   const canQuotes = can(PERM.quotes);
   const viewRecords = t("crm.drill.viewRecords");
 
-  const sales = (title: string, params: Query, amount: "net" | "receivable" = "net") =>
+  const sales = (title: string, params: Query, amount: SalesDrillAmount = "net") =>
     canSales
       ? () => drill?.open({ kind: "sales", title, params: { ...base, ...params }, amount })
       : undefined;
@@ -159,7 +161,12 @@ function DashboardBody({
         />
       )}
 
-      <section aria-label={t("crm.dashboard.financialSection")} className="space-y-2">
+      <section
+        aria-label={t("crm.dashboard.salesSection")}
+        className="space-y-3"
+        data-testid="section-sales"
+      >
+        <h2 className="ui-section-title">{t("crm.dashboard.salesSection")}</h2>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="financial-figures">
           <MetricCard
             testId="figure-confirmed"
@@ -184,39 +191,33 @@ function DashboardBody({
             openLabel={viewRecords}
           />
           <MetricCard
-            testId="figure-gross-collections"
+            testId="figure-completed-collected"
             icon={Banknote}
-            label={t("crm.figures.grossCollections")}
+            label={t("crm.figures.completedCollected")}
             value={
               <Value
-                value={totals.gross_collections_value}
-                currency={totals.collections_currency}
-                reasons={flags.gross_collections_value}
+                value={totals.completed_collected_value}
+                currency={currency}
+                reasons={flags.completed_collected_value}
               />
             }
-            detail={t("crm.dashboard.paymentsCount", { count: totals.gross_collections })}
-            onOpen={payments(t("crm.figures.grossCollections"), "collected")}
-            openLabel={viewRecords}
-          />
-          <MetricCard
-            testId="figure-net-collections"
-            icon={HandCoins}
-            label={t("crm.figures.netCollections")}
-            value={
-              <Value
-                value={totals.net_collections_value}
-                currency={totals.collections_currency}
-                reasons={flags.net_collections_value}
-              />
+            detail={
+              <>
+                {t("crm.dashboard.salesCount", { count: totals.completed_collected })}
+                <BasisSplit totals={totals} currency={currency} />
+              </>
             }
-            detail={t("crm.dashboard.netDetail")}
-            onOpen={payments(t("crm.figures.netCollections"), "net")}
+            onOpen={sales(
+              t("crm.figures.completedCollected"),
+              { collection: "completed_collected" },
+              "collected",
+            )}
             openLabel={viewRecords}
           />
           <MetricCard
             testId="figure-receivables"
             icon={Receipt}
-            label={t("crm.figures.receivables")}
+            label={t("crm.figures.outstanding")}
             value={
               <Value
                 value={totals.receivables_value}
@@ -237,43 +238,59 @@ function DashboardBody({
               </>
             }
             onOpen={sales(
-              t("crm.figures.receivables"),
+              t("crm.figures.outstanding"),
               { receivable: "due_or_unverified" },
               "receivable",
             )}
             openLabel={viewRecords}
           />
           <MetricCard
-            testId="figure-refunds"
-            icon={RotateCcw}
-            label={t("crm.figures.confirmedRefunds")}
+            testId="figure-collection-rate"
+            icon={Percent}
+            label={t("crm.figures.collectionRate")}
             value={
-              <Value
-                value={totals.confirmed_refunds_value}
-                currency={totals.collections_currency}
-                reasons={flags.net_collections_value?.filter(
-                  (r) => r.startsWith("refund") || r.startsWith("returned"),
-                )}
-              />
+              <span className="flex flex-col">
+                <bdi dir="ltr" className="tabular-nums">
+                  {totals.collection_rate === null ? "—" : `${totals.collection_rate}%`}
+                </bdi>
+                <Incomplete reasons={flags.collection_rate} />
+              </span>
             }
-            detail={t("crm.dashboard.refundsCount", { count: totals.confirmed_refunds })}
-            onOpen={payments(t("crm.figures.confirmedRefunds"), "refund_confirmed")}
+            detail={t("crm.dashboard.collectionRateDetail")}
+            onOpen={sales(
+              t("crm.figures.collectionRate"),
+              { financial_classes: "confirmed" },
+              "collected",
+            )}
             openLabel={viewRecords}
           />
           <MetricCard
-            testId="figure-order-value"
-            icon={ShoppingBag}
-            label={t("crm.figures.orderValue")}
+            testId="figure-average-order"
+            icon={Calculator}
+            label={t("crm.figures.averageCompleted")}
             value={
-              <Value value={totals.order_value} currency={currency} reasons={flags.order_value} />
+              <Value
+                value={totals.average_completed_value}
+                currency={currency}
+                reasons={flags.average_completed_value}
+              />
             }
-            detail={t("crm.dashboard.recordsCount", { count: totals.orders })}
-            onOpen={sales(t("crm.figures.orderValue"), { orders_only: true })}
+            detail={t("crm.dashboard.averageDetail")}
+            onOpen={sales(t("crm.figures.averageCompleted"), { financial_classes: "confirmed" })}
             openLabel={viewRecords}
           />
         </div>
+        <p className="ui-hint" data-testid="recorded-note">
+          {t("crm.dashboard.recordedNote")}
+        </p>
         <p className="ui-hint">{t("crm.dashboard.datesNote")}</p>
       </section>
+
+      <OrderOverview
+        totals={totals}
+        currency={currency}
+        open={(title, params) => sales(title, { orders_only: true, ...params })}
+      />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="dashboard-figures">
         <MetricCard
@@ -317,6 +334,70 @@ function DashboardBody({
         )}
       </div>
 
+      <section
+        aria-label={t("crm.dashboard.financialSection")}
+        className="space-y-3"
+        data-testid="section-financial"
+      >
+        <h2 className="ui-section-title">{t("crm.dashboard.financialSection")}</h2>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="collection-figures">
+          <MetricCard
+            testId="figure-gross-collections"
+            icon={Banknote}
+            label={t("crm.figures.grossCollections")}
+            value={
+              <Value
+                value={totals.gross_collections_value}
+                currency={totals.collections_currency}
+                reasons={flags.gross_collections_value}
+              />
+            }
+            detail={
+              <>
+                {t("crm.dashboard.paymentsCount", { count: totals.gross_collections })}
+                <GrossSplit totals={totals} />
+              </>
+            }
+            onOpen={payments(t("crm.figures.grossCollections"), "collected")}
+            openLabel={viewRecords}
+          />
+          <MetricCard
+            testId="figure-refunds"
+            icon={RotateCcw}
+            label={t("crm.figures.confirmedRefunds")}
+            value={
+              <Value
+                value={totals.confirmed_refunds_value}
+                currency={totals.collections_currency}
+                reasons={flags.net_collections_value?.filter(
+                  (r) => r.startsWith("refund") || r.startsWith("returned"),
+                )}
+              />
+            }
+            detail={t("crm.dashboard.refundsCount", { count: totals.confirmed_refunds })}
+            onOpen={payments(t("crm.figures.confirmedRefunds"), "refund_confirmed")}
+            openLabel={viewRecords}
+          />
+          <MetricCard
+            testId="figure-net-collections"
+            icon={HandCoins}
+            label={t("crm.figures.netCollections")}
+            value={
+              <Value
+                value={totals.net_collections_value}
+                currency={totals.collections_currency}
+                reasons={flags.net_collections_value}
+              />
+            }
+            detail={t("crm.dashboard.netDetail")}
+            onOpen={payments(t("crm.figures.netCollections"), "net")}
+            openLabel={viewRecords}
+          />
+        </div>
+        <FinancialNotes figures={totals} />
+        <p className="ui-hint">{t("crm.figures.note")}</p>
+      </section>
+
       <CustomerFigures
         data={data}
         onContacts={
@@ -341,8 +422,55 @@ function DashboardBody({
         }
       />
 
-      <FinancialNotes figures={totals} />
-      <p className="ui-hint">{t("crm.figures.note")}</p>
+      <ActionRequired
+        data={data}
+        currency={currency}
+        onAwaitingCollection={sales(
+          t("crm.dashboard.awaitingCollection"),
+          { receivable: "due_or_unverified" },
+          "receivable",
+        )}
+        onToVerify={payments(t("crm.dashboard.toVerify"), "to_verify")}
+        onRefundReview={sales(
+          t("crm.dashboard.refundReview"),
+          { collection: "refund_review" },
+          "collected",
+        )}
+        onSuspected={sales(t("crm.drill.suspectedOrders"), {
+          suspected_test: true,
+          orders_only: true,
+        })}
+        onQuotes={
+          canQuotes
+            ? () =>
+                drill?.open({
+                  kind: "quotes",
+                  title: t("crm.dashboard.openQuotes"),
+                  params: { channel, open_only: true },
+                })
+            : undefined
+        }
+        onIdentities={
+          canReview
+            ? () =>
+                drill?.open({
+                  kind: "identityReviews",
+                  title: t("crm.review.identities"),
+                  params: { channel },
+                })
+            : undefined
+        }
+        onProducts={
+          canReview
+            ? () =>
+                drill?.open({
+                  kind: "productReviews",
+                  title: t("crm.review.products"),
+                  params: { channel },
+                })
+            : undefined
+        }
+      />
 
       <StatusBreakdown
         breakdown={data.status_breakdown}
@@ -371,57 +499,24 @@ function DashboardBody({
         }
       />
 
-      <div className="grid gap-6 xl:grid-cols-3">
-        <div className="xl:col-span-2">
-          <MonthlyCard
-            data={data}
-            range={range}
-            onMonth={
-              canSales
-                ? (month) =>
-                    drill?.open({
-                      kind: "sales",
-                      title: t("crm.dashboard.monthDrillTitle", { month }),
-                      params: {
-                        channel,
-                        financial_classes: "confirmed",
-                        ...monthBounds(month, range),
-                      },
-                    })
-                : undefined
-            }
-          />
-        </div>
-        <WorkCard
-          data={data}
-          onQuotes={
-            canQuotes
-              ? () =>
-                  drill?.open({ kind: "quotes", title: t("crm.nav.quotes"), params: { channel } })
-              : undefined
-          }
-          onIdentities={
-            canReview
-              ? () =>
-                  drill?.open({
-                    kind: "identityReviews",
-                    title: t("crm.review.identities"),
-                    params: { channel },
-                  })
-              : undefined
-          }
-          onProducts={
-            canReview
-              ? () =>
-                  drill?.open({
-                    kind: "productReviews",
-                    title: t("crm.review.products"),
-                    params: { channel },
-                  })
-              : undefined
-          }
-        />
-      </div>
+      <MonthlyCard
+        data={data}
+        range={range}
+        onMonth={
+          canSales
+            ? (month) =>
+                drill?.open({
+                  kind: "sales",
+                  title: t("crm.dashboard.monthDrillTitle", { month }),
+                  params: {
+                    channel,
+                    financial_classes: "confirmed",
+                    ...monthBounds(month, range),
+                  },
+                })
+            : undefined
+        }
+      />
 
       <BySourceTable data={data} base={base} canOpen={canSales} />
 
@@ -753,73 +848,317 @@ function MonthlyCard({
   );
 }
 
-function WorkCard({
+/** Collection evidence behind the money recorded for completed sales (only non-zero parts). */
+function BasisSplit({
+  totals,
+  currency,
+}: {
+  totals: Dashboard["totals"];
+  currency?: string | null;
+}) {
+  const { t } = useTranslation();
+  const parts: [string, string, number | null | undefined, number][] = [
+    [
+      "verified",
+      "gateway_verified",
+      totals.completed_collected_verified_value,
+      totals.completed_collected_verified,
+    ],
+    [
+      "ledger",
+      "historical_ledger",
+      totals.completed_collected_ledger_value,
+      totals.completed_collected_ledger,
+    ],
+    [
+      "unverified",
+      "recorded_unverified",
+      totals.completed_collected_unverified_value,
+      totals.completed_collected_unverified,
+    ],
+  ];
+  const shown = parts.filter(([, , , count]) => count > 0);
+  if (shown.length === 0) return null;
+  return (
+    <span className="mt-1 block space-y-0.5" data-testid="basis-split">
+      {shown.map(([key, basis, value]) => (
+        <span
+          key={key}
+          className={`block ${basis === "recorded_unverified" ? "text-gold" : ""}`}
+          data-testid={`basis-${key}`}
+        >
+          {t(`crm.collectionBasis.${basis}`)}: <Money value={value} currency={currency} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Evidence behind gross recorded collections (only non-zero parts). */
+function GrossSplit({ totals }: { totals: Dashboard["totals"] }) {
+  const { t } = useTranslation();
+  const currency = totals.collections_currency;
+  const parts: [string, number | null | undefined, number][] = [
+    ["gateway_verified", totals.gross_verified_value, totals.gross_verified],
+    ["historical_ledger", totals.gross_ledger_value, totals.gross_ledger],
+    ["recorded_unverified", totals.gross_unverified_value, totals.gross_unverified],
+  ];
+  const shown = parts.filter(([, , count]) => count > 0);
+  if (shown.length === 0) return null;
+  return (
+    <span className="mt-1 block space-y-0.5" data-testid="gross-split">
+      {shown.map(([basis, value]) => (
+        <span key={basis} className={`block ${basis === "recorded_unverified" ? "text-gold" : ""}`}>
+          {t(`crm.collectionBasis.${basis}`)}: <Money value={value} currency={currency} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const sum = (...values: (number | null | undefined)[]) =>
+  values.some((value) => value === null || value === undefined)
+    ? null
+    : values.reduce<number>((total, value) => total + (value as number), 0);
+
+/** Orders by financial class: the rows add up to the total (count and value). */
+function OrderOverview({
+  totals,
+  currency,
+  open,
+}: {
+  totals: Dashboard["totals"];
+  currency?: string | null;
+  open: (title: string, params: Query) => (() => void) | undefined;
+}) {
+  const { t } = useTranslation();
+  const otherCount = totals.payment_unknown + totals.not_paid + totals.unclassified;
+  const rows: {
+    key: string;
+    count: number;
+    value: number | null;
+    classes?: string;
+  }[] = [
+    { key: "total", count: totals.orders, value: totals.order_value },
+    {
+      key: "completed",
+      count: totals.confirmed_sales,
+      value: totals.confirmed_sales_value,
+      classes: "confirmed",
+    },
+    { key: "inProgress", count: totals.open_orders, value: totals.open_value, classes: "open" },
+    {
+      key: "cancelled",
+      count: totals.cancelled,
+      value: totals.cancelled_value,
+      classes: "cancelled",
+    },
+    { key: "returned", count: totals.returns, value: totals.returns_value, classes: "returned" },
+  ];
+  if (otherCount > 0) {
+    rows.push({
+      key: "other",
+      count: otherCount,
+      value: sum(totals.payment_unknown_value, totals.not_paid_value, totals.unclassified_value),
+      classes: "payment_unknown,not_paid,unclassified",
+    });
+  }
+  return (
+    <section
+      aria-label={t("crm.dashboard.overviewSection")}
+      className="space-y-3"
+      data-testid="section-overview"
+    >
+      <Card title={t("crm.dashboard.overviewSection")}>
+        <div className="ui-table-wrap">
+          <table className="ui-table" data-testid="order-overview">
+            <thead>
+              <tr>
+                <th>{t("crm.columns.status")}</th>
+                <th>{t("crm.drill.records")}</th>
+                <th>{t("crm.columns.amount")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const label = t(`crm.overview.${row.key}`);
+                const onOpen = open(label, row.classes ? { financial_classes: row.classes } : {});
+                return (
+                  <tr
+                    key={row.key}
+                    data-testid={`overview-${row.key}`}
+                    className={row.key === "total" ? "font-semibold" : undefined}
+                  >
+                    <td>
+                      {onOpen ? (
+                        <button
+                          type="button"
+                          className="ui-link text-start"
+                          onClick={onOpen}
+                          data-testid={row.key === "total" ? "figure-order-value" : undefined}
+                        >
+                          {label}
+                        </button>
+                      ) : (
+                        <span data-testid={row.key === "total" ? "figure-order-value" : undefined}>
+                          {label}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      <Num value={row.count} />
+                    </td>
+                    <td>
+                      <Money value={row.value} currency={currency} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {totals.orders_without_amount > 0 && (
+          <p className="ui-hint mt-3">
+            {t("crm.dashboard.ordersWithoutAmount", { count: totals.orders_without_amount })}
+          </p>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+function ActionRequired({
   data,
+  currency,
+  onAwaitingCollection,
+  onToVerify,
+  onRefundReview,
+  onSuspected,
   onQuotes,
   onIdentities,
   onProducts,
 }: {
   data: Dashboard;
+  currency?: string | null;
+  onAwaitingCollection?: () => void;
+  onToVerify?: () => void;
+  onRefundReview?: () => void;
+  onSuspected?: () => void;
   onQuotes?: () => void;
   onIdentities?: () => void;
   onProducts?: () => void;
 }) {
   const { t } = useTranslation();
   const work = data.work;
+  const totals = data.totals;
   const can = useCan();
+  const collections = totals.collections_currency;
   return (
-    <Card title={t("crm.dashboard.work")}>
-      <ul className="space-y-4 text-sm" data-testid="work-items">
-        {can(PERM.quotes) && (
+    <section
+      aria-label={t("crm.dashboard.actionSection")}
+      className="space-y-3"
+      data-testid="section-actions"
+    >
+      <Card title={t("crm.dashboard.actionSection")}>
+        <ul className="space-y-4 text-sm" data-testid="work-items">
           <WorkItem
-            label={t("crm.nav.quotes")}
-            value={work.quote_requests}
-            detail={
-              work.quote_requests_suspected_test > 0
-                ? t("crm.dashboard.quotesSuspected", { count: work.quote_requests_suspected_test })
-                : undefined
-            }
-            onOpen={onQuotes}
+            testId="action-awaiting-collection"
+            label={t("crm.dashboard.awaitingCollection")}
+            value={totals.receivables}
+            amount={<Money value={totals.receivables_value} currency={currency} />}
+            detail={t("crm.dashboard.awaitingCollectionDetail")}
+            onOpen={onAwaitingCollection}
           />
-        )}
-        {can(PERM.review) && (
-          <>
+          <WorkItem
+            testId="action-to-verify"
+            label={t("crm.dashboard.toVerify")}
+            value={totals.payments_to_verify}
+            amount={<Money value={totals.payments_to_verify_value} currency={collections} />}
+            detail={
+              totals.payments_to_verify_without_amount > 0
+                ? t("crm.financeNotes.paidWithoutAmount", {
+                    count: totals.payments_to_verify_without_amount,
+                  })
+                : t("crm.dashboard.toVerifyDetail")
+            }
+            onOpen={onToVerify}
+          />
+          <WorkItem
+            testId="action-refund-review"
+            label={t("crm.dashboard.refundReview")}
+            value={totals.returned_without_refund_record}
+            amount={<Money value={totals.returned_without_refund_value} currency={currency} />}
+            detail={t("crm.dashboard.refundReviewDetail")}
+            onOpen={onRefundReview}
+          />
+          {can(PERM.quotes) && (
             <WorkItem
-              label={t("crm.review.identities")}
-              value={work.identity_reviews}
-              detail={t("crm.dashboard.identityDetail", {
-                quotes: work.identity_reviews_quote_contacts,
-                suspected: work.identity_reviews_suspected_test,
-              })}
-              onOpen={onIdentities}
+              testId="action-open-quotes"
+              label={t("crm.dashboard.openQuotes")}
+              value={work.quote_requests_open}
+              detail={
+                work.quote_requests_suspected_test > 0
+                  ? t("crm.dashboard.quotesSuspected", {
+                      count: work.quote_requests_suspected_test,
+                    })
+                  : t("crm.dashboard.openQuotesDetail", { count: work.quote_requests })
+              }
+              onOpen={onQuotes}
             />
+          )}
+          {totals.suspected_test_orders > 0 && (
             <WorkItem
-              label={t("crm.review.products")}
-              value={work.product_suggestions}
-              detail={t("crm.dashboard.productDetail", { links: work.product_suggestion_links })}
-              onOpen={onProducts}
+              testId="action-suspected"
+              label={t("crm.dashboard.suspectedItems")}
+              value={totals.suspected_test_orders}
+              amount={<Money value={totals.suspected_test_order_value} currency={currency} />}
+              detail={t("crm.dashboard.suspectedItemsDetail")}
+              onOpen={onSuspected}
             />
-          </>
-        )}
-      </ul>
-      <p className="ui-hint mt-4">{t("crm.dashboard.workNote")}</p>
-    </Card>
+          )}
+          {can(PERM.review) && (
+            <>
+              <WorkItem
+                label={t("crm.review.identities")}
+                value={work.identity_reviews}
+                detail={t("crm.dashboard.identityDetail", {
+                  quotes: work.identity_reviews_quote_contacts,
+                  suspected: work.identity_reviews_suspected_test,
+                })}
+                onOpen={onIdentities}
+              />
+              <WorkItem
+                label={t("crm.review.products")}
+                value={work.product_suggestions}
+                detail={t("crm.dashboard.productDetail", { links: work.product_suggestion_links })}
+                onOpen={onProducts}
+              />
+            </>
+          )}
+        </ul>
+        <p className="ui-hint mt-4">{t("crm.dashboard.actionNote")}</p>
+      </Card>
+    </section>
   );
 }
 
 function WorkItem({
   label,
   value,
+  amount,
   detail,
   onOpen,
+  testId,
 }: {
   label: string;
   value: number;
+  amount?: ReactNode;
   detail?: string;
   onOpen?: () => void;
+  testId?: string;
 }) {
   return (
-    <li className="flex items-start justify-between gap-3">
+    <li className="flex items-start justify-between gap-3" data-testid={testId}>
       <span className="min-w-0">
         {onOpen ? (
           <button type="button" className="ui-link text-start" onClick={onOpen}>
@@ -830,8 +1169,9 @@ function WorkItem({
         )}
         {detail && <span className="block text-xs text-fg-muted">{detail}</span>}
       </span>
-      <span className="text-base font-semibold tabular-nums">
+      <span className="flex flex-col items-end text-base font-semibold tabular-nums">
         <Num value={value} />
+        {amount && <span className="text-xs font-normal text-fg-muted">{amount}</span>}
       </span>
     </li>
   );

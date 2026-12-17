@@ -32,13 +32,30 @@ The order of the rules is significant: cancelled and returned are decided before
 | Orders, order value | Every order except register records (all classes) | — |
 | Confirmed sales (count, value) | Class `confirmed`; value = the order total. Channels: the total includes shipping. Historical: the net after deductions. | Unpaid historical sales, register rows, cancelled or returned orders |
 | Confirmed shipping | Shipping of confirmed channel orders. Historical shipping is not recorded and is counted as `confirmed_shipping_not_recorded`. | Treated as zero |
-| Gross collections | Payment records only: Kent Fine Touch `payment` rows with a successful status; ledger rows marked paid with a total above zero (B039); Kent WNL payment attempts in a **verified** successful state (none verified, see §5). Dated by payment date. | Taken from an order total; taken from a Kent WNL order's payment status |
+| Gross collections | Payment records only: Kent Fine Touch `payment` rows with a successful status; ledger rows marked paid with a total above zero (B039); Kent WNL payment attempts in state `PAID` (gateway-verified, owner prompt 2026-12-17; the latest `PAID` attempt per order, so a repeated callback is counted once; see §5). Dated by payment date. Each collection carries an evidence basis (§3a). | Taken from an order total; taken from a Kent WNL order's payment status |
 | Confirmed refunds | Refund records with an amount and a successful status | Historical return entries; refunds without an amount |
 | Net collections | Gross collections − confirmed refunds | — |
 | Outstanding receivables | Confirmed channel orders whose mapped payment status is unpaid or failed: total − verified collections. An unknown payment status or an unverifiable amount gives **no value**; the order is counted in `receivables_unverified`. Historical: none (B039 confirmed sales are paid). | Estimated from incomplete evidence |
 | Not confirmed | `payment_unknown`, `not_paid` and `unclassified`, each with its count and value | Counted as sales |
 | Suspected test records | Orders whose channel identity has an **open** `suspected_test_record` review. They stay in every total, and their share is shown: orders, value, confirmed value, receivables. | Excluded, classified or deleted automatically. Only staff-confirmed test records (`crm.confirmed_test_record`) are excluded. |
 | Currency | `currency` is set only when every record in the figure carries the same recorded currency; otherwise it is null and the UI shows plain amounts. `without_currency` counts the records concerned. | A default currency (the UI default `EGP` was removed) |
+
+## 3a. Evidence basis and the payment workflow figures (2026-12-17)
+Owner prompt "Implement Payment & Collection Workflow and Business Dashboard Improvements"; B040 §15c; workflow: [payment-collection-workflow.md](../integration/payment-collection-workflow.md).
+
+| Figure | Definition |
+|---|---|
+| `collection_basis` / `verification` | `gateway_verified` (Kent WNL `PAID` attempt), `historical_ledger` (B039), `recorded_unverified` (every Kent Fine Touch payment row; a Kent WNL order flagged paid without a `PAID` attempt) |
+| Collected from completed sales (`completed_collected`) | Money recorded as collected for class `confirmed` only, split by basis. Returned and cancelled orders never count. |
+| Outstanding | = receivables (§3) |
+| Collection rate | collected from completed sales ÷ completed-sales value × 100, one decimal (half up); `null` without completed-sales value |
+| Average completed order | completed-sales value ÷ completed sales with an amount, 2 decimals; `null` without one |
+| Gross / net recorded collections | As §3, split by basis (`gross_verified`, `gross_ledger`, `gross_unverified`) |
+| Recorded payments to verify | Collected payment rows that are neither gateway-verified nor historical, plus Kent WNL orders flagged paid without a `PAID` attempt (counted, no amount) |
+| Returned orders for refund review | Class `returned`, money recorded as collected, no refund record (`returned_without_refund_record`) |
+| Refund status (per order) | `amount_missing`, `refunded`, `partly_refunded`, `review_needed`, `none` |
+
+A return is never proof of a refund; only a refund record with an amount reduces net collections. Delivery never implies collection. Nothing is inferred from an order total.
 
 ## 4. Completeness flags (`incomplete`)
 Every figure set carries `incomplete`, a map from metric to reasons. The UI labels each flagged figure as "Incomplete" and gives the reasons.
@@ -53,6 +70,7 @@ Every figure set carries `incomplete`, a map from metric to reasons. The UI labe
 | `returned_without_refund_record` | net collections | A returned order has a collected payment and no refund record |
 | `historical_returns_unverified` | net collections | Ledger return entries carry no refund evidence |
 | `currency_missing` | value figures | The currency is not recorded for a record in that figure |
+| `includes_unverified_records` | collected from completed sales, collection rate, gross and net collections | The figure includes money recorded by the website without verification (2026-12-17) |
 
 ## 5. Kent WNL payment amount (resolved)
 - **Source schema** (read-only, 2026-12-16):
@@ -64,7 +82,7 @@ Every figure set carries `incomplete`, a map from metric to reasons. The UI labe
   - Had the order been marked paid, that row would have counted as collected revenue equal to the order total. This inferred a payment amount.
 - **After:**
   - That row stays visible as `amount_basis = order_total_due` (the amount due). It is never collected.
-  - Collections come only from payment attempts in a state the owner confirms as "money received" (`KENT_WNL_COLLECTED_ATTEMPT_STATES`, empty today).
+  - Collections come only from payment attempts in a state the owner confirms as "money received" (`KENT_WNL_COLLECTED_ATTEMPT_STATES` = `PAID`, confirmed by the owner prompt of 2026-12-17 as the gateway's verified callback; previously empty).
   - A Kent WNL order marked paid without such an attempt counts in `paid_without_verified_amount`, and the collection figures are flagged incomplete.
 - **Today:** one order, `DELIVERED` / `PENDING`, total 8,520 (8,400 + 120 shipping). It is a confirmed sale (Option A), a receivable of 8,520, and 0 collected.
 
@@ -75,3 +93,4 @@ No source value or historical record is changed: the rules are read-only SQL ove
 | Date | Change |
 |---|---|
 | 2026-12-16 | Created: Option A, B039 historical rule, separate collections/refunds/receivables, completeness flags, suspected-test impact, Kent WNL payment amount resolution |
+| 2026-12-17 | §3a evidence basis and workflow figures; Kent WNL `PAID` attempts count as gateway-verified collections (previously no state was verified); flag `includes_unverified_records` |

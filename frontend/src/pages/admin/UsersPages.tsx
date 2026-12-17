@@ -9,6 +9,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { z } from "zod";
 
 import { CopyLink } from "../../components/CopyLink";
+import { useUnsavedChanges } from "../../components/SideDrawer";
 import {
   Alert,
   Avatar,
@@ -23,8 +24,10 @@ import {
   Spinner,
 } from "../../components/ui";
 import { type Role, useSession } from "../../features/auth/api";
+import { RecordLink, useDrill } from "../../features/crm/drill";
 import {
   type AccountStatus,
+  type AuditEvent,
   changeRole,
   createUser,
   getUser,
@@ -38,7 +41,7 @@ import {
   type UserFilters,
 } from "../../features/users/api";
 import { isAppLanguage } from "../../i18n";
-import { formatDateTime } from "../../lib/format";
+import { BUSINESS_TIME_ZONE, formatDateTime } from "../../lib/format";
 
 const STATUS_TONE: Record<AccountStatus, "green" | "sky" | "amber" | "red"> = {
   active: "green",
@@ -170,12 +173,13 @@ export function UsersPage() {
                       <td>
                         <span className="flex items-center gap-3">
                           <Avatar name={user.full_name} size="sm" />
-                          <Link
-                            to={`/admin/users/${user.id}`}
+                          <RecordLink
+                            to={{ kind: "user", id: user.id }}
                             className="font-medium whitespace-nowrap text-fg hover:text-walnut hover:underline hover:decoration-gold hover:underline-offset-4"
+                            testId="user-open"
                           >
                             {user.full_name}
-                          </Link>
+                          </RecordLink>
                           {user.locked && <Badge tone="red">{t("users.locked")}</Badge>}
                         </span>
                       </td>
@@ -316,10 +320,33 @@ interface ActionDef {
 }
 
 export function UserDetailPage() {
+  const { userId = "" } = useParams();
+  return <UserDetailView userId={userId} />;
+}
+
+/** First day of the current business month (employee activity link). */
+function monthStart(): string {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIME_ZONE }).format(
+    new Date(),
+  );
+  return `${today.slice(0, 8)}01`;
+}
+
+/**
+ * Employee details and the supported administration actions: the employee page, or the record
+ * drawer (layout "drawer"). An unapplied role choice counts as an unsaved change there.
+ */
+export function UserDetailView({
+  userId,
+  layout = "page",
+}: {
+  userId: string;
+  layout?: "page" | "drawer";
+}) {
   const { t } = useTranslation();
   const lang = useLang();
-  const { userId = "" } = useParams();
   const navigate = useNavigate();
+  const drill = useDrill();
   const queryClient = useQueryClient();
   const me = useSession().data?.user;
   const [link, setLink] = useState<{
@@ -368,15 +395,19 @@ export function UserDetailPage() {
       setNotice(t("users.done.role"));
     },
   });
+  useUnsavedChanges(Boolean(nextRole && nextRole !== user.data?.role));
+  const canCalls = Boolean(me?.permissions.includes("calls.view_operations"));
 
   if (user.isPending) return <Spinner />;
   if (user.isError) {
     return (
       <div className="space-y-4">
         <ErrorAlert error={user.error} />
-        <Button variant="secondary" onClick={() => void navigate("/admin/users")}>
-          {t("users.backToList")}
-        </Button>
+        {layout === "page" && (
+          <Button variant="secondary" onClick={() => void navigate("/admin/users")}>
+            {t("users.backToList")}
+          </Button>
+        )}
       </div>
     );
   }
@@ -428,18 +459,34 @@ export function UserDetailPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        leading={<Avatar name={u.full_name} size="lg" />}
-        title={u.full_name}
-        description={
-          <span className="flex flex-wrap items-center gap-2">
-            <span dir="ltr">{u.email}</span>
-            <StatusBadge status={u.status} />
-            {u.locked && <Badge tone="red">{t("users.locked")}</Badge>}
-          </span>
-        }
-      />
+    <div className="space-y-6" data-testid="user-detail">
+      {layout === "page" ? (
+        <PageHeader
+          leading={<Avatar name={u.full_name} size="lg" />}
+          title={u.full_name}
+          description={
+            <span className="flex flex-wrap items-center gap-2">
+              <span dir="ltr">{u.email}</span>
+              <StatusBadge status={u.status} />
+              {u.locked && <Badge tone="red">{t("users.locked")}</Badge>}
+            </span>
+          }
+        />
+      ) : (
+        <div className="flex items-center gap-3">
+          <Avatar name={u.full_name} size="lg" />
+          <div className="min-w-0 space-y-1">
+            <h3 className="text-base font-semibold text-fg">{u.full_name}</h3>
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              <span dir="ltr" className="text-fg-muted">
+                {u.email}
+              </span>
+              <StatusBadge status={u.status} />
+              {u.locked && <Badge tone="red">{t("users.locked")}</Badge>}
+            </p>
+          </div>
+        </div>
+      )}
       {notice && <Alert tone="success">{notice}</Alert>}
       {link && <CopyLink link={link.link} kind={link.kind} />}
       {u.privileged && !isSelf && <Alert tone="info">{t("users.privilegedRecovery")}</Alert>}
@@ -528,6 +575,31 @@ export function UserDetailPage() {
         {isSelf && <p className="mt-4 text-sm text-fg-muted">{t("users.selfNote")}</p>}
       </Card>
 
+      {canCalls && u.role === "agent" && drill && (
+        <Card title={t("users.activity")}>
+          <p className="ui-hint mb-3">{t("users.activityHint")}</p>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              drill.push({
+                kind: "calls",
+                title: t("performance.callsTitle", { name: u.full_name }),
+                params: {
+                  agent: u.id,
+                  date_from: monthStart(),
+                  date_to: new Intl.DateTimeFormat("en-CA", {
+                    timeZone: BUSINESS_TIME_ZONE,
+                  }).format(new Date()),
+                  include_test: false,
+                },
+              })
+            }
+          >
+            {t("users.callsThisMonth")}
+          </Button>
+        </Card>
+      )}
+
       {audit.data && (
         <Card title={t("audit.forUser")}>
           <AuditTable events={audit.data.results} />
@@ -546,18 +618,7 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function AuditTable({
-  events,
-}: {
-  events: {
-    id: string;
-    occurred_at: string;
-    actor: { email: string } | null;
-    actor_type: string;
-    action: string;
-    outcome: string;
-  }[];
-}) {
+export function AuditTable({ events }: { events: AuditEvent[] }) {
   const { t } = useTranslation();
   const lang = useLang();
   if (events.length === 0) return <EmptyState icon={ScrollText}>{t("audit.empty")}</EmptyState>;
@@ -578,7 +639,11 @@ export function AuditTable({
               <td className="whitespace-nowrap text-fg-muted">
                 {formatDateTime(event.occurred_at, lang)}
               </td>
-              <td>{t(`audit.actions.${event.action}`, { defaultValue: event.action })}</td>
+              <td>
+                <RecordLink to={{ kind: "audit", event }} testId="audit-open">
+                  {t(`audit.actions.${event.action}`, { defaultValue: event.action })}
+                </RecordLink>
+              </td>
               <td dir="ltr" className="text-fg-muted">
                 <span className="block text-start">
                   {event.actor?.email ?? t(`audit.actorType.${event.actor_type}`)}

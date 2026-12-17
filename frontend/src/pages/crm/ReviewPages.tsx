@@ -437,7 +437,16 @@ export function TestRecordsPage() {
                     </td>
                     <td>
                       {t(`crm.testEntity.${row.entity}`, { defaultValue: row.entity })}{" "}
-                      <Ltr>#{row.source_pk}</Ltr>
+                      {row.entity === "order" ? (
+                        // Orders keep their channel key (channel:order id), so they open directly.
+                        <RecordLink
+                          to={{ kind: "sale", key: `${row.channel_code}:${row.source_pk}` }}
+                        >
+                          <Ltr>#{row.source_pk}</Ltr>
+                        </RecordLink>
+                      ) : (
+                        <Ltr>#{row.source_pk}</Ltr>
+                      )}
                     </td>
                     <td>{row.reason || "—"}</td>
                     <td>

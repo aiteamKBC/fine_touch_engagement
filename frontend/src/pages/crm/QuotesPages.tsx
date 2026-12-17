@@ -1,6 +1,7 @@
 /** Quotation requests (awaiting assignment until an assignment rule exists) and opportunities. */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { FileQuestion, Target } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 
@@ -13,7 +14,13 @@ import {
   PageHeader,
   Spinner,
 } from "../../components/ui";
-import { fetchOpportunities, fetchQuote, fetchQuotes } from "../../features/crm/api";
+import {
+  fetchOpportunities,
+  fetchOpportunity,
+  fetchQuote,
+  fetchQuotes,
+  type OpportunityDetail,
+} from "../../features/crm/api";
 import { useLang } from "../../features/calls/components";
 import {
   ChannelBadge,
@@ -88,12 +95,9 @@ export function QuotesPage() {
                         <DateText value={row.requested_at} />
                       </td>
                       <td>
-                        <Link
-                          to={`/crm/quotes/${encodeURIComponent(row.quote_key)}`}
-                          className="ui-link"
-                        >
+                        <RecordLink to={{ kind: "quote", key: row.quote_key }} testId="quote-open">
                           <Ltr>{row.source_reference || "—"}</Ltr>
-                        </Link>
+                        </RecordLink>
                         {row.is_test && (
                           <span className="ms-2">
                             <TestBadge />
@@ -105,17 +109,21 @@ export function QuotesPage() {
                       </td>
                       <td>
                         {row.customer_id ? (
-                          <Link to={`/crm/customers/${row.customer_id}`} className="ui-link">
+                          <RecordLink to={{ kind: "customer", id: row.customer_id }}>
                             {row.customer_name || t("crm.customers.unnamed")}
-                          </Link>
+                          </RecordLink>
                         ) : (
                           <span className="text-fg-muted">{t("crm.quotes.unmatched")}</span>
                         )}
                       </td>
                       <td>
-                        {row.product_key
-                          ? name(row.product_name_ar, row.product_name_en)
-                          : t("crm.quotes.general")}
+                        {row.product_key ? (
+                          <RecordLink to={{ kind: "product", key: row.product_key }}>
+                            {name(row.product_name_ar, row.product_name_en)}
+                          </RecordLink>
+                        ) : (
+                          t("crm.quotes.general")
+                        )}
                       </td>
                       <td>
                         <Num value={row.quantity} />
@@ -273,12 +281,26 @@ export function QuoteDetailView({
                   {data.confidential ? t("common.yes") : t("common.no")}
                 </Item>
                 <Item label={t("crm.columns.customer")}>
-                  {data.customer_id ? (
+                  {data.customer_id && can(PERM.customers) ? (
                     <RecordLink to={{ kind: "customer", id: data.customer_id }}>
                       {data.customer_name || t("crm.customers.unnamed")}
                     </RecordLink>
+                  ) : data.customer_id ? (
+                    data.customer_name || t("crm.customers.unnamed")
                   ) : (
                     t("crm.quotes.unmatched")
+                  )}
+                </Item>
+                <Item label={t("crm.quotes.opportunity")}>
+                  {data.opportunity_id ? (
+                    <RecordLink
+                      to={{ kind: "opportunity", id: data.opportunity_id }}
+                      testId="quote-opportunity"
+                    >
+                      {t("crm.quotes.viewOpportunity")}
+                    </RecordLink>
+                  ) : (
+                    <span className="text-fg-muted">{t("crm.quotes.noOpportunity")}</span>
                   )}
                 </Item>
               </dl>
@@ -382,13 +404,19 @@ export function OpportunitiesPage() {
                   {query.data.results.map((row) => (
                     <tr key={row.id}>
                       <td>
-                        <DateText value={row.created_at} />
+                        <RecordLink
+                          to={{ kind: "opportunity", id: row.id }}
+                          testId="opportunity-open"
+                          label={t("crm.opportunities.open")}
+                        >
+                          <DateText value={row.created_at} />
+                        </RecordLink>
                       </td>
                       <td>
                         {row.customer_id ? (
-                          <Link to={`/crm/customers/${row.customer_id}`} className="ui-link">
+                          <RecordLink to={{ kind: "customer", id: row.customer_id }}>
                             {row.customer_name || t("crm.customers.unnamed")}
-                          </Link>
+                          </RecordLink>
                         ) : (
                           "—"
                         )}
@@ -414,5 +442,196 @@ export function OpportunitiesPage() {
         )}
       </Card>
     </div>
+  );
+}
+
+/**
+ * One opportunity (record drawer): who it is for, where it came from, its owner, the quotation
+ * requests assigned to it, the call it was captured in (with the agent's note) and its recorded
+ * dates. Only recorded facts are shown: no probability, forecast or expected revenue.
+ */
+export function OpportunityDetailView({ opportunityId }: { opportunityId: string }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const name = useBilingual();
+  const can = useCan();
+  const query = useQuery({
+    queryKey: ["crm", "opportunity", opportunityId],
+    queryFn: () => fetchOpportunity(opportunityId),
+  });
+  const data = query.data;
+  const time = (value: string | null | undefined) => (value ? formatDateTime(value, lang) : "—");
+  return (
+    <div className="space-y-6" data-testid="opportunity-detail">
+      <AccessError error={query.error} />
+      {query.isPending && <Spinner />}
+      {data && (
+        <>
+          <h3 className="text-base font-semibold text-fg">
+            {t(`crm.opportunityKind.${data.kind}`, { defaultValue: data.kind })}
+          </h3>
+          <Card
+            title={
+              <span className="flex flex-wrap items-center gap-2">
+                {data.channel_code && <ChannelBadge code={data.channel_code} />}
+                <Badge
+                  tone={
+                    data.status === "open" ? "amber" : data.status === "won" ? "green" : "neutral"
+                  }
+                >
+                  {t(`crm.opportunityStatus.${data.status}`, { defaultValue: data.status })}
+                </Badge>
+                {data.is_test && <TestBadge />}
+              </span>
+            }
+          >
+            <dl className="ui-dl">
+              <Item label={t("crm.columns.customer")}>
+                {data.customer_id && can(PERM.customers) ? (
+                  <RecordLink to={{ kind: "customer", id: data.customer_id }}>
+                    {data.customer_name || t("crm.customers.unnamed")}
+                  </RecordLink>
+                ) : (
+                  data.customer_name ||
+                  data.contact_name || (
+                    <span className="text-fg-muted">{t("crm.opportunities.noCustomer")}</span>
+                  )
+                )}
+              </Item>
+              <Item label={t("crm.opportunities.source")}>
+                {t(`crm.opportunitySource.${data.source_channel}`, {
+                  defaultValue: data.source_channel,
+                })}
+              </Item>
+              <Item label={t("crm.opportunities.interest")}>{data.interest_summary || "—"}</Item>
+              <Item label={t("crm.opportunities.owner")}>{data.owner_name || "—"}</Item>
+              <Item label={t("crm.opportunities.createdBy")}>{data.created_by_name || "—"}</Item>
+              <Item label={t("crm.opportunities.followUp")}>
+                <FollowUp data={data} />
+              </Item>
+            </dl>
+            <p className="ui-hint mt-4">{t("crm.opportunities.valueNote")}</p>
+          </Card>
+
+          <Card title={t("crm.opportunities.quotes")}>
+            {data.quote_requests.length === 0 ? (
+              <p className="ui-hint">{t("crm.opportunities.noQuotes")}</p>
+            ) : (
+              <ul className="space-y-2 text-sm" data-testid="opportunity-quotes">
+                {data.quote_requests.map((quote) => (
+                  <li key={quote.quote_key} className="flex flex-wrap items-center gap-3">
+                    <RecordLink to={{ kind: "quote", key: quote.quote_key }}>
+                      <Ltr>{quote.source_reference || t("crm.drill.openRecord")}</Ltr>
+                    </RecordLink>
+                    <DateText value={quote.requested_at} />
+                    {quote.product_key ? (
+                      <RecordLink to={{ kind: "product", key: quote.product_key }}>
+                        {name(quote.product_name_ar, quote.product_name_en)}
+                      </RecordLink>
+                    ) : (
+                      <span>{t("crm.quotes.general")}</span>
+                    )}
+                    {quote.quantity !== null && (
+                      <span className="text-fg-muted">
+                        {t("crm.products.quantity")}: <Num value={quote.quantity} />
+                      </span>
+                    )}
+                    {quote.is_test && <TestBadge />}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card title={t("crm.opportunities.originCall")}>
+            {data.origin_call ? (
+              <dl className="ui-dl" data-testid="opportunity-call">
+                <Item label={t("history.startedAt")}>
+                  {can(VIEW_OPERATIONS) ? (
+                    <RecordLink to={{ kind: "call", id: data.origin_call.id, scope: "all" }}>
+                      {time(data.origin_call.started_at)}
+                    </RecordLink>
+                  ) : (
+                    time(data.origin_call.started_at)
+                  )}
+                </Item>
+                <Item label={t("history.columns.agent")}>{data.origin_call.agent_name || "—"}</Item>
+                <Item label={t("outcome.choose")}>
+                  {data.origin_call.outcome
+                    ? t(`outcome.options.${data.origin_call.outcome}`, {
+                        defaultValue: data.origin_call.outcome,
+                      })
+                    : "—"}
+                </Item>
+                <Item label={t("outcome.note")}>
+                  {data.origin_call.note ? (
+                    <span className="whitespace-pre-wrap">{data.origin_call.note}</span>
+                  ) : (
+                    "—"
+                  )}
+                </Item>
+              </dl>
+            ) : (
+              <p className="ui-hint">{t("crm.opportunities.noCall")}</p>
+            )}
+          </Card>
+
+          <Card title={t("crm.opportunities.history")}>
+            <OpportunityHistory data={data} />
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+const VIEW_OPERATIONS = "calls.view_operations";
+
+function FollowUp({ data }: { data: OpportunityDetail }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  if (!data.follow_up_due_at) return <>{t("crm.opportunities.noFollowUp")}</>;
+  if (data.follow_up_done_at) {
+    return (
+      <>
+        {t("crm.opportunities.followUpDone", {
+          time: formatDateTime(data.follow_up_done_at, lang),
+        })}
+      </>
+    );
+  }
+  return (
+    <>{t("crm.opportunities.followUpDue", { time: formatDateTime(data.follow_up_due_at, lang) })}</>
+  );
+}
+
+/** Recorded dates of the opportunity in order (no events are inferred). */
+function OpportunityHistory({ data }: { data: OpportunityDetail }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const entries: { at: string; label: ReactNode }[] = [
+    { at: data.created_at, label: t("crm.opportunities.events.created") },
+  ];
+  if (data.follow_up_due_at)
+    entries.push({ at: data.follow_up_due_at, label: t("crm.opportunities.events.followUpDue") });
+  if (data.follow_up_done_at)
+    entries.push({ at: data.follow_up_done_at, label: t("crm.opportunities.events.followUpDone") });
+  if (data.closed_at)
+    entries.push({
+      at: data.closed_at,
+      label: t("crm.opportunities.events.closed", {
+        status: t(`crm.opportunityStatus.${data.status}`, { defaultValue: data.status }),
+      }),
+    });
+  entries.sort((a, b) => a.at.localeCompare(b.at));
+  return (
+    <ol className="space-y-2 text-sm" data-testid="opportunity-history">
+      {entries.map((entry) => (
+        <li key={`${entry.at}-${String(entry.label)}`} className="flex flex-wrap gap-x-3">
+          <span className="text-fg-muted tabular-nums">{formatDateTime(entry.at, lang)}</span>
+          <span className="font-medium">{entry.label}</span>
+        </li>
+      ))}
+    </ol>
   );
 }

@@ -8,8 +8,9 @@
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CheckCheck, Inbox } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 
 import { SideDrawer } from "../../components/SideDrawer";
 import { EmptyState, Spinner } from "../../components/ui";
@@ -36,33 +37,96 @@ import {
   TestBadge,
   useBilingual,
 } from "../../features/crm/components";
-import { DrillContext, type DrillTarget, RecordLink } from "../../features/crm/drill";
+import {
+  DrillContext,
+  type DrillTarget,
+  InDrawerContext,
+  RecordLink,
+  type SalesDrillAmount,
+} from "../../features/crm/drill";
+import { AuditEventView } from "../admin/AuditPage";
+import { UserDetailView } from "../admin/UsersPages";
+import { CallDrawerView, CallsDrill } from "../calls/CallHistoryPages";
 import { FinancialClassBadge, Incomplete } from "../../features/crm/finance";
+import { CollectionBasisBadge } from "../../features/crm/OrderFinancial";
 import { CustomerDetailView } from "./CustomersPages";
 import { ProductDetailView } from "./ProductsPages";
-import { QuoteDetailView } from "./QuotesPages";
+import { OpportunityDetailView, QuoteDetailView } from "./QuotesPages";
 import { IdentityReviewItem, SuggestionItem } from "./ReviewPages";
-import { SaleDetailView, useMethodLabel } from "./SalesPages";
+import { PaymentDetailView, SaleDetailView, useMethodLabel } from "./SalesPages";
 
 const PAGE_SIZE = 25;
+const NO_LAYERS: DrillTarget[] = [];
 
-/** Hosts the drawer for a screen: `open` starts a drill-down, records stack on top of it. */
-export function DrillProvider({ children }: { children: ReactNode }) {
+/**
+ * Hosts the drawer for a screen: `open` starts a drill-down, records stack on top of it.
+ *
+ * `keepLayers` (the application-wide drawer and the Customers page): records underneath stay
+ * mounted while a record is open on top, so "back" returns to them exactly as left (open tab,
+ * page, scroll position). The drawer closes when the route changes.
+ */
+export function DrillProvider({
+  children,
+  keepLayers = false,
+}: {
+  children: ReactNode;
+  keepLayers?: boolean;
+}) {
   const { t } = useTranslation();
-  const [stack, setStack] = useState<DrillTarget[]>([]);
-  const api = useMemo(
-    () => ({
-      open: (target: DrillTarget) => setStack([target]),
-      push: (target: DrillTarget) => setStack((current) => [...current, target]),
-    }),
-    [],
-  );
+  const { pathname } = useLocation();
+  // The stack belongs to the page it was opened on: a link that leaves the page (for example
+  // "open the review queue") closes the drawer.
+  const [state, setState] = useState<{ path: string; stack: DrillTarget[] }>({
+    path: pathname,
+    stack: [],
+  });
+  // Forget it once the page changed, so returning to the page does not reopen old records.
+  if (state.path !== pathname && state.stack.length > 0) setState({ path: pathname, stack: [] });
+  const stack = state.path === pathname ? state.stack : NO_LAYERS;
+  const setStack = (update: (current: DrillTarget[]) => DrillTarget[]) =>
+    setState((current) => ({
+      path: pathname,
+      stack: update(current.path === pathname ? current.stack : NO_LAYERS),
+    }));
+  const scrolls = useRef<number[]>([]);
+  const depth = useRef(0);
+  const api = useMemo(() => {
+    const body = () =>
+      document.querySelector<HTMLElement>('[data-testid="drill-drawer-body"]') ?? null;
+    return {
+      open: (target: DrillTarget) => {
+        scrolls.current = [];
+        setState({ path: pathname, stack: [target] });
+      },
+      push: (target: DrillTarget) => {
+        if (depth.current > 0) scrolls.current[depth.current - 1] = body()?.scrollTop ?? 0;
+        setState((current) => ({
+          path: pathname,
+          stack: [...(current.path === pathname ? current.stack : NO_LAYERS), target],
+        }));
+      },
+    };
+  }, [pathname]);
+  useLayoutEffect(() => {
+    const previous = depth.current;
+    depth.current = stack.length;
+    if (!keepLayers || stack.length === 0) return;
+    const element = document.querySelector<HTMLElement>('[data-testid="drill-drawer-body"]');
+    if (!element) return;
+    // A new record starts at the top; going back restores where the record below was left.
+    element.scrollTop = stack.length > previous ? 0 : (scrolls.current[stack.length - 1] ?? 0);
+  }, [stack.length, keepLayers]);
   const top = stack[stack.length - 1];
   const titles: Record<string, string> = {
     sale: t("crm.drill.orderDetails"),
     customer: t("crm.customers.profile"),
     product: t("crm.products.details"),
     quote: t("crm.quotes.details"),
+    payment: t("crm.payments.details"),
+    opportunity: t("crm.opportunities.details"),
+    call: t("history.details"),
+    user: t("users.details"),
+    audit: t("audit.details"),
   };
   const title = top ? ("title" in top ? top.title : titles[top.kind]) : "";
   return (
@@ -70,12 +134,24 @@ export function DrillProvider({ children }: { children: ReactNode }) {
       {children}
       <SideDrawer
         open={stack.length > 0}
-        onClose={() => setStack([])}
+        onClose={() => setStack(() => NO_LAYERS)}
         onBack={stack.length > 1 ? () => setStack((current) => current.slice(0, -1)) : undefined}
         title={title}
         testId="drill-drawer"
       >
-        {top && <DrillContent key={stack.length} target={top} />}
+        <InDrawerContext.Provider value={true}>
+          {keepLayers
+            ? stack.map((target, index) => (
+                <div
+                  key={index}
+                  hidden={index !== stack.length - 1}
+                  data-testid={`drill-layer-${index}`}
+                >
+                  <DrillContent target={target} />
+                </div>
+              ))
+            : top && <DrillContent key={stack.length} target={top} />}
+        </InDrawerContext.Provider>
       </SideDrawer>
     </DrillContext.Provider>
   );
@@ -99,6 +175,8 @@ function DrillContent({ target }: { target: DrillTarget }) {
       return <ProductReviewsDrill params={target.params} />;
     case "quotes":
       return <QuotesDrill params={target.params} />;
+    case "calls":
+      return <CallsDrill params={target.params} />;
     case "sale":
       return <SaleDetailView saleKey={target.key} layout="drawer" />;
     case "customer":
@@ -107,6 +185,16 @@ function DrillContent({ target }: { target: DrillTarget }) {
       return <ProductDetailView productKey={target.key} layout="drawer" />;
     case "quote":
       return <QuoteDetailView quoteKey={target.key} layout="drawer" />;
+    case "payment":
+      return <PaymentDetailView paymentKey={target.key} />;
+    case "opportunity":
+      return <OpportunityDetailView opportunityId={target.id} />;
+    case "call":
+      return <CallDrawerView callId={target.id} scope={target.scope} />;
+    case "user":
+      return <UserDetailView userId={target.id} layout="drawer" />;
+    case "audit":
+      return <AuditEventView event={target.event} />;
   }
 }
 
@@ -169,7 +257,7 @@ function SalesDrill({
   amount,
 }: {
   params: Record<string, string | number | boolean | null | undefined>;
-  amount: "net" | "receivable";
+  amount: SalesDrillAmount;
 }) {
   const { t } = useTranslation();
   const method = useMethodLabel();
@@ -178,11 +266,24 @@ function SalesDrill({
   );
   const data = query.data;
   const summary = data?.summary;
-  const total = amount === "receivable" ? summary?.receivables_value : summary?.order_value;
+  const total =
+    amount === "receivable"
+      ? summary?.receivables_value
+      : amount === "collected"
+        ? summary?.collected_value
+        : summary?.order_value;
   const reasons =
     amount === "receivable"
       ? summary?.incomplete.receivables_value
-      : summary?.incomplete.order_value;
+      : amount === "collected"
+        ? summary?.incomplete.completed_collected_value
+        : summary?.incomplete.order_value;
+  const amountLabel =
+    amount === "receivable"
+      ? t("crm.figures.receivables")
+      : amount === "collected"
+        ? t("crm.figures.recordedCollected")
+        : null;
   return (
     <div>
       {summary && (
@@ -190,9 +291,7 @@ function SalesDrill({
           <SummaryItem label={t("crm.drill.records")}>
             <Num value={data.count} />
           </SummaryItem>
-          <SummaryItem
-            label={amount === "receivable" ? t("crm.figures.receivables") : t("crm.drill.total")}
-          >
+          <SummaryItem label={amountLabel ?? t("crm.drill.total")}>
             <Money value={total} currency={summary.currency} />
           </SummaryItem>
           {summary.suspected_test_orders > 0 && (
@@ -213,9 +312,7 @@ function SalesDrill({
                 <th>{t("crm.columns.date")}</th>
                 <th>{t("crm.columns.source")}</th>
                 <th>{t("crm.columns.status")}</th>
-                <th>
-                  {amount === "receivable" ? t("crm.figures.receivables") : t("crm.columns.amount")}
-                </th>
+                <th>{amountLabel ?? t("crm.columns.amount")}</th>
               </tr>
             </thead>
             <tbody>
@@ -266,9 +363,20 @@ function SalesDrill({
                   </td>
                   <td>
                     <Money
-                      value={amount === "receivable" ? row.receivable_amount : row.net_amount}
+                      value={
+                        amount === "receivable"
+                          ? row.receivable_amount
+                          : amount === "collected"
+                            ? row.collected_amount
+                            : row.net_amount
+                      }
                       currency={row.currency}
                     />
+                    {amount === "collected" && (
+                      <p className="mt-1">
+                        <CollectionBasisBadge basis={row.collection_basis} />
+                      </p>
+                    )}
                     {amount === "receivable" && row.receivable_amount === null && (
                       <p className="text-xs text-gold">{t("crm.sales.notVerifiable")}</p>
                     )}
@@ -297,8 +405,12 @@ function PaymentsDrill({
   const data = query.data;
   const totals = data?.list_totals;
   const flags = data?.summary.incomplete ?? {};
-  const reasons =
-    params.basis === "net" ? flags.net_collections_value : flags.gross_collections_value;
+  const toVerify = params.basis === "to_verify";
+  const reasons = toVerify
+    ? undefined
+    : params.basis === "net"
+      ? flags.net_collections_value
+      : flags.gross_collections_value;
   return (
     <div>
       {data && totals && (
@@ -319,6 +431,13 @@ function PaymentsDrill({
           })}
         </p>
       )}
+      {toVerify && (data?.summary.payments_to_verify_without_amount ?? 0) > 0 && (
+        <p className="ui-hint mb-4" data-testid="to-verify-without-amount">
+          {t("crm.financeNotes.paidWithoutAmount", {
+            count: data?.summary.payments_to_verify_without_amount,
+          })}
+        </p>
+      )}
       <ListState query={query} empty={data?.count === 0} />
       {data && data.results.length > 0 && (
         <div className="ui-table-wrap">
@@ -336,7 +455,12 @@ function PaymentsDrill({
               {data.results.map((row) => (
                 <tr key={row.payment_key}>
                   <td>
-                    <DateText value={row.occurred_date} />
+                    <RecordLink
+                      to={{ kind: "payment", key: row.payment_key }}
+                      label={t("crm.payments.open")}
+                    >
+                      <DateText value={row.occurred_date} />
+                    </RecordLink>
                   </td>
                   <td>
                     <RecordLink to={{ kind: "sale", key: row.sale_key }}>
@@ -356,6 +480,11 @@ function PaymentsDrill({
                   </td>
                   <td>
                     <PaymentStatusBadge status={row.payment_status} />
+                    {row.verification && (
+                      <p className="mt-1">
+                        <CollectionBasisBadge basis={row.verification} />
+                      </p>
+                    )}
                   </td>
                   <td>
                     <Money
@@ -390,7 +519,9 @@ function BuyersDrill({
   const data = query.data;
   return (
     <div>
-      <p className="ui-hint mb-4">{t("crm.drill.buyersHint")}</p>
+      <p className="ui-hint mb-4">
+        {params.product ? t("crm.product360.buyersHint") : t("crm.drill.buyersHint")}
+      </p>
       {data && (
         <SummaryBar>
           <SummaryItem label={t("crm.drill.customers")}>
@@ -533,7 +664,9 @@ function ProductSalesDrill({
   const productKey = data?.results[0]?.product_key;
   return (
     <div>
-      <p className="ui-hint mb-4">{t("crm.drill.productHint")}</p>
+      <p className="ui-hint mb-4">
+        {params.product ? t("crm.product360.linesHint") : t("crm.drill.productHint")}
+      </p>
       {data && (
         <SummaryBar>
           <SummaryItem label={t("crm.drill.orders")}>
@@ -552,7 +685,7 @@ function ProductSalesDrill({
           )}
         </SummaryBar>
       )}
-      {productKey && (
+      {productKey && !params.product && (
         <p className="mb-4 text-sm">
           <RecordLink to={{ kind: "product", key: productKey }}>
             {t("crm.drill.openProduct")}

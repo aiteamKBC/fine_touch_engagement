@@ -12,7 +12,13 @@ urlpatterns = [
     path("crm/reports/sales/", v.SalesReportView.as_view()),
     path("crm/sales/", v.SalesView.as_view()),
     re_path(rf"^crm/sales/{KEY.format(name='sale_key')}/$", v.SaleDetailView.as_view()),
+    re_path(
+        rf"^crm/sales/{KEY.format(name='sale_key')}/financial-actions/"
+        r"(?P<action>confirm_delivery_and_collection|confirm_collection|confirm_manual_refund)/$",
+        v.SaleFinancialActionView.as_view(),
+    ),
     path("crm/payments/", v.PaymentsView.as_view()),
+    re_path(rf"^crm/payments/{KEY.format(name='payment_key')}/$", v.PaymentDetailView.as_view()),
     path("crm/customers/", v.CustomersView.as_view()),
     path("crm/customers/<uuid:customer_id>/", v.CustomerDetailView.as_view()),
     path("crm/customers/<uuid:customer_id>/contacts/", v.CustomerContactsView.as_view()),
@@ -25,6 +31,7 @@ urlpatterns = [
     path("crm/quotes/", v.QuotesView.as_view()),
     re_path(rf"^crm/quotes/{KEY.format(name='quote_key')}/$", v.QuoteDetailView.as_view()),
     path("crm/opportunities/", v.OpportunitiesView.as_view()),
+    path("crm/opportunities/<uuid:opportunity_id>/", v.OpportunityDetailView.as_view()),
     path("crm/review/identities/", v.IdentityReviewsView.as_view()),
     re_path(
         r"^crm/review/identities/(?P<review_id>[0-9a-f-]{36})/(?P<action>link|create|dismiss)/$",

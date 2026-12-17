@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Card, EmptyState, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
 import { formatDuration } from "../../features/calls/api";
 import { Stat, useLang } from "../../features/calls/components";
+import { useDrill } from "../../features/crm/drill";
 import { fetchAnalytics } from "../../features/operations/api";
 import { BUSINESS_TIME_ZONE, formatNumber } from "../../lib/format";
 
@@ -32,6 +33,7 @@ export function PerformancePage() {
   });
   const n = (value: number) => formatNumber(value, lang);
   const data = analytics.data;
+  const drill = useDrill();
 
   return (
     <div className="space-y-6">
@@ -146,7 +148,34 @@ export function PerformancePage() {
                   <tbody>
                     {data.agents.map((row) => (
                       <tr key={row.agent.id}>
-                        <td className="font-medium text-fg">{row.agent.full_name}</td>
+                        <td className="font-medium text-fg">
+                          {drill ? (
+                            <button
+                              type="button"
+                              className="ui-link text-start"
+                              data-testid="performance-agent"
+                              aria-label={t("performance.viewCalls", { name: row.agent.full_name })}
+                              onClick={() =>
+                                drill.open({
+                                  kind: "calls",
+                                  title: t("performance.callsTitle", {
+                                    name: row.agent.full_name,
+                                  }),
+                                  params: {
+                                    agent: row.agent.id,
+                                    date_from: range.from,
+                                    date_to: range.to,
+                                    include_test: range.includeTest,
+                                  },
+                                })
+                              }
+                            >
+                              {row.agent.full_name}
+                            </button>
+                          ) : (
+                            row.agent.full_name
+                          )}
+                        </td>
                         <td className="tabular-nums">{n(row.offered)}</td>
                         <td className="tabular-nums">{n(row.handled)}</td>
                         <td className="tabular-nums">{n(row.missed_offers)}</td>

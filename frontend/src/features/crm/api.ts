@@ -63,6 +63,18 @@ export const figuresSchema = z.looseObject({
   receivables: count,
   receivables_value: amount,
   receivables_unverified: count,
+  /** Money recorded as collected for completed (confirmed) sales, with its evidence basis. */
+  completed_collected: count,
+  completed_collected_value: amount,
+  completed_collected_verified: count,
+  completed_collected_verified_value: amount,
+  completed_collected_ledger: count,
+  completed_collected_ledger_value: amount,
+  completed_collected_unverified: count,
+  completed_collected_unverified_value: amount,
+  completed_collected_unknown: count,
+  collected_records: count,
+  collected_value: amount,
   unclassified: int,
   unclassified_value: amount,
   payment_unknown: count,
@@ -106,12 +118,26 @@ export const paymentFiguresSchema = z.looseObject({
   paid_without_verified_amount: count,
   returned_without_refund_record: count,
   returned_without_refund_value: amount,
+  gross_verified: count,
+  gross_verified_value: amount,
+  gross_ledger: count,
+  gross_ledger_value: amount,
+  gross_unverified: count,
+  gross_unverified_value: amount,
+  /** Website money recorded as received without verification evidence. */
+  payments_to_verify: count,
+  payments_to_verify_value: amount,
+  payments_to_verify_without_amount: count,
   incomplete,
 });
 export type Figures = z.infer<typeof figuresSchema>;
 export type PaymentFigures = z.infer<typeof paymentFiguresSchema>;
 export type AllFigures = Figures & PaymentFigures;
-const totalsSchema = figuresSchema.extend(paymentFiguresSchema.shape);
+const totalsSchema = figuresSchema.extend(paymentFiguresSchema.shape).extend({
+  /** Percentage (one decimal) of completed-sales value recorded as collected; null = no sales. */
+  collection_rate: text,
+  average_completed_value: amount,
+});
 
 const dataSourceSchema = z.object({
   code: z.string(),
@@ -209,6 +235,7 @@ export const dashboardSchema = z.object({
   work: z.object({
     quote_requests: int,
     quote_requests_suspected_test: count,
+    quote_requests_open: count,
     identity_reviews: int,
     identity_reviews_quote_contacts: count,
     identity_reviews_suspected_test: count,
@@ -332,6 +359,9 @@ export const saleRowSchema = z.object({
   payment_method: text,
   is_test: z.boolean(),
   shipping_amount: amount,
+  verified_collected_amount: amount,
+  collection_basis: text.default(null),
+  has_refund_record: z.boolean().optional().default(false),
 });
 export type SaleRow = z.infer<typeof saleRowSchema>;
 export const salesPageSchema = page(saleRowSchema).extend({ summary: figuresSchema });
@@ -375,6 +405,9 @@ const paymentRowSchema = z.object({
   sale_reference: text.default(null),
   collected: z.boolean().nullable().optional(),
   refund_confirmed: z.boolean().nullable().optional(),
+  /** Evidence basis of a collection: gateway_verified, historical_ledger, recorded_unverified. */
+  verification: text.default(null),
+  needs_verification: z.boolean().nullable().optional().default(false),
 });
 export type PaymentRow = z.infer<typeof paymentRowSchema>;
 
@@ -426,8 +459,79 @@ export const saleDetailSchema = z.object({
     .nullable()
     .optional()
     .default(null),
+  financial: z
+    .lazy(() => financialSummarySchema)
+    .nullable()
+    .optional()
+    .default(null),
 });
 export type SaleDetail = z.infer<typeof saleDetailSchema>;
+
+// --- order financial summary and staff financial actions (API_CONTRACTS §6.3) ----------------
+export const FINANCIAL_ACTIONS = [
+  "confirm_delivery_and_collection",
+  "confirm_collection",
+  "confirm_manual_refund",
+] as const;
+export type FinancialActionName = (typeof FINANCIAL_ACTIONS)[number];
+
+const actionStateSchema = z.object({
+  eligible: z.boolean(),
+  reason: text,
+  max_amount: amount,
+  /** True only when the website's financial API is connected and the order is eligible. */
+  available: z.boolean(),
+  unavailable_reason: text,
+});
+export type ActionState = z.infer<typeof actionStateSchema>;
+
+const financialSummarySchema = z.object({
+  order_amount: amount,
+  currency: text,
+  financial_class: text,
+  order_status: text,
+  source_order_status: text,
+  payment_method: text,
+  payment_status: text,
+  source_payment_status: text,
+  recorded_paid_amount: amount,
+  paid_without_verified_amount: z.boolean().optional().default(false),
+  verified_collected_amount: amount,
+  collection_basis: text.default(null),
+  outstanding_amount: amount,
+  refunded_amount: amount,
+  refund_status: z.string(),
+  manual_refundable_amount: amount,
+  payments_to_verify: count,
+  is_suspected_test: z.boolean().optional().default(false),
+  integration_available: z.boolean(),
+  collection_methods: z.array(z.string()),
+  refund_methods: z.array(z.string()),
+  /** Absent (null) for users without the confirmation permission. */
+  actions: z.record(z.string(), actionStateSchema).nullable().optional().default(null),
+});
+export type FinancialSummary = z.infer<typeof financialSummarySchema>;
+
+export interface FinancialActionInput {
+  idempotency_key: string;
+  amount: string;
+  occurred_on: string;
+  method: string;
+  reference: string;
+  note: string;
+}
+
+export function submitFinancialAction(
+  saleKey: string,
+  action: FinancialActionName,
+  input: FinancialActionInput,
+) {
+  return requestJson(
+    `${API}/sales/${encodeURIComponent(saleKey)}/financial-actions/${action}/`,
+    z.object({ status: z.literal("accepted_by_website"), website_reference: z.string() }).loose(),
+    { method: "POST", json: input },
+  );
+}
 
 export function fetchSale(saleKey: string) {
   return requestJson(`${API}/sales/${encodeURIComponent(saleKey)}/`, saleDetailSchema);
@@ -441,6 +545,44 @@ export const paymentsPageSchema = page(paymentRowSchema).extend({
 export type PaymentsPage = z.infer<typeof paymentsPageSchema>;
 export function fetchPayments(params: Query) {
   return requestJson(`${API}/payments/${qs(params)}`, paymentsPageSchema);
+}
+
+/** One payment record with its order and the order's other payment records (record drawer). */
+export const paymentDetailSchema = z.object({
+  payment: paymentRowSchema.omit({ sale_reference: true }).extend({
+    reference: text,
+    is_test: z.boolean().nullable().optional(),
+    removed_at_source: text,
+  }),
+  sale: z
+    .object({
+      sale_key: z.string(),
+      source_reference: text,
+      channel_code: text,
+      source_system: z.string(),
+      customer_id: nullableUuid,
+      customer_name: text,
+      sale_date: text,
+      currency: text,
+      net_amount: amount,
+      order_status: text,
+      payment_status: text,
+      payment_method: text,
+      financial_class: text,
+      collected_amount: amount,
+      verified_collected_amount: amount,
+      receivable_amount: amount,
+      collection_basis: text,
+      has_refund_record: z.boolean().nullable().optional(),
+      is_suspected_test: z.boolean().nullable().optional(),
+      is_test: z.boolean().nullable().optional(),
+    })
+    .nullable(),
+  related_payments: z.array(paymentRowSchema.omit({ sale_reference: true })),
+});
+export type PaymentDetail = z.infer<typeof paymentDetailSchema>;
+export function fetchPayment(paymentKey: string) {
+  return requestJson(`${API}/payments/${encodeURIComponent(paymentKey)}/`, paymentDetailSchema);
 }
 
 // --- customers -------------------------------------------------------------------------------
@@ -535,6 +677,23 @@ export const customerProfileSchema = z.object({
     currency: text,
     first_sale_date: text,
     last_sale_date: text,
+    /** Channel the figures cover (null: every channel and historical sales). */
+    channel: text,
+    /** With sales access only: the dashboard figures of this customer (API_CONTRACTS §6.4). */
+    completed_collected_value: amount,
+    completed_collected_verified_value: amount,
+    completed_collected_ledger_value: amount,
+    completed_collected_unverified_value: amount,
+    returns_value: amount,
+    cancelled_value: amount,
+    collection_rate: text,
+    gross_collections: count,
+    gross_collections_value: amount,
+    confirmed_refunds: count,
+    confirmed_refunds_value: amount,
+    net_collections_value: amount,
+    payments_to_verify: count,
+    returned_without_refund_record: count,
     incomplete,
   }),
   lifecycle_check: z
@@ -552,8 +711,8 @@ export const customerProfileSchema = z.object({
 });
 export type CustomerProfile = z.infer<typeof customerProfileSchema>;
 
-export function fetchCustomer(customerId: string) {
-  return requestJson(`${API}/customers/${customerId}/`, customerProfileSchema);
+export function fetchCustomer(customerId: string, params: Query = {}) {
+  return requestJson(`${API}/customers/${customerId}/${qs(params)}`, customerProfileSchema);
 }
 
 export const timelineRowSchema = z.object({
@@ -748,7 +907,24 @@ export const productDetailSchema = z.object({
       name_en: z.string(),
     }),
   ),
-  sales: z.object({ units: int, value: amount, orders: int }).optional(),
+  /** Product 360 figures (sales access only): confirmed sales, test records excluded. */
+  sales: z
+    .object({
+      units: int,
+      value: amount,
+      orders: int,
+      buyers: count,
+      unidentified_orders: count,
+      suspected_test_orders: count,
+      lines_without_quantity: count,
+      lines_without_value: count,
+      currency: text,
+      mixed_currency: z.boolean().nullable().optional(),
+      first_sale_date: text,
+      last_sale_date: text,
+      all_orders: count,
+    })
+    .optional(),
   quote_requests: int.optional(),
 });
 export type ProductDetail = z.infer<typeof productDetailSchema>;
@@ -846,10 +1022,54 @@ export const opportunityRowSchema = z.object({
   customer_name: text,
   interest_summary: z.string(),
   follow_up_due_at: text,
+  follow_up_done_at: text.default(null),
   created_at: z.string(),
 });
+export type OpportunityRow = z.infer<typeof opportunityRowSchema>;
 export function fetchOpportunities(params: Query) {
   return requestJson(`${API}/opportunities/${qs(params)}`, page(opportunityRowSchema));
+}
+
+/** One opportunity with its quotation requests and the call it was captured in. */
+export const opportunityDetailSchema = opportunityRowSchema.extend({
+  registration: text,
+  contact_name: text,
+  closed_at: text,
+  updated_at: text,
+  is_test: z.boolean(),
+  owner_name: text,
+  created_by_name: text,
+  origin_call_id: nullableUuid,
+  quote_requests: z.array(
+    z.object({
+      quote_key: z.string(),
+      channel_code: z.string(),
+      source_reference: text,
+      source_status: text,
+      requested_at: text,
+      product_key: text,
+      product_name_ar: text,
+      product_name_en: text,
+      quantity: z.number().nullable(),
+      is_test: z.boolean(),
+    }),
+  ),
+  origin_call: z
+    .object({
+      id: z.string(),
+      direction: z.string(),
+      status: z.string(),
+      started_at: text,
+      agent_name: text,
+      outcome: text,
+      note: text,
+      recorded_at: text,
+    })
+    .nullable(),
+});
+export type OpportunityDetail = z.infer<typeof opportunityDetailSchema>;
+export function fetchOpportunity(opportunityId: string) {
+  return requestJson(`${API}/opportunities/${opportunityId}/`, opportunityDetailSchema);
 }
 
 // --- reviews ---------------------------------------------------------------------------------

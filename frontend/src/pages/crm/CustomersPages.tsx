@@ -1,12 +1,13 @@
 /** Customers directory, new customer and the customer 360 profile. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Plus, UserRound } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 
 import {
   Alert,
+  Badge,
   Button,
   Card,
   EmptyState,
@@ -22,7 +23,6 @@ import {
   createCustomer,
   fetchCustomer,
   fetchCustomers,
-  fetchTimeline,
   type CustomerProfile,
   type NewCustomer,
 } from "../../features/crm/api";
@@ -38,7 +38,6 @@ import {
   Ltr,
   Money,
   Num,
-  OrderStatusBadge,
   Pagination,
   PERM,
   SearchBox,
@@ -47,7 +46,17 @@ import {
   useCan,
   useListState,
 } from "../../features/crm/components";
-import { FinancialClassBadge, Incomplete } from "../../features/crm/finance";
+import { Incomplete } from "../../features/crm/finance";
+import {
+  CustomerActivity,
+  CustomerCalls,
+  CustomerOrders,
+  CustomerPayments,
+  CustomerQuotes,
+  type CustomerTab,
+  ProfileTabs,
+} from "./Customer360";
+import { DrillProvider } from "./DashboardDrill";
 
 const PAGE_SIZE = 25;
 
@@ -62,7 +71,31 @@ export function BackLink({ to, label }: { to: string; label: string }) {
   );
 }
 
+/** Customers directory. A customer opens in the side drawer over the list, which keeps its
+ * search, filters, sorting, page and scroll position; the customer's page URL still works. */
 export function CustomersPage() {
+  return (
+    <DrillProvider keepLayers>
+      <CustomersDirectory />
+    </DrillProvider>
+  );
+}
+
+/** Customer name in the directory: opens the drawer; a modified click (new tab) follows the
+ * link to the customer page. */
+function CustomerOpenLink({ customerId, children }: { customerId: string; children: ReactNode }) {
+  return (
+    <RecordLink
+      to={{ kind: "customer", id: customerId }}
+      className="ui-link font-medium"
+      testId="customer-open"
+    >
+      {children}
+    </RecordLink>
+  );
+}
+
+function CustomersDirectory() {
   const { t } = useTranslation();
   const can = useCan();
   const showSales = can(PERM.sales);
@@ -148,12 +181,9 @@ export function CustomersPage() {
                   {query.data.results.map((row) => (
                     <tr key={row.customer_id}>
                       <td>
-                        <Link
-                          to={`/crm/customers/${row.customer_id}`}
-                          className="ui-link font-medium"
-                        >
+                        <CustomerOpenLink customerId={row.customer_id}>
                           {row.display_name || t("crm.customers.unnamed")}
-                        </Link>
+                        </CustomerOpenLink>
                         {row.customer_type === "business" && (
                           <span className="ms-2 text-xs text-fg-muted">
                             {t("crm.customerType.business")}
@@ -330,7 +360,11 @@ export function CustomerDetailPage() {
   return <CustomerDetailView customerId={customerId} />;
 }
 
-/** Customer 360: the customer page and the dashboard drawer (layout "drawer": one column). */
+/**
+ * Customer 360: the customer page (direct links) and the side drawer (Customers page, dashboard).
+ * Sections are tabs; a tab's content is loaded when first opened and kept while the profile is
+ * open, so returning from an order or quotation shows the profile as it was left.
+ */
 export function CustomerDetailView({
   customerId,
   layout = "page",
@@ -343,22 +377,68 @@ export function CustomerDetailView({
   const page = layout === "page";
   const showSales = can(PERM.sales);
   const { channel, channelName } = useChannel();
-  const [timelinePage, setTimelinePage] = useState(1);
+  const idBase = `customer-${useId().replaceAll(":", "")}`;
+  const [tab, setTab] = useState<CustomerTab>("overview");
+  const [visited, setVisited] = useState<ReadonlySet<CustomerTab>>(() => new Set(["overview"]));
   const profile = useQuery({
-    queryKey: ["crm", "customer", customerId],
-    queryFn: () => fetchCustomer(customerId),
-  });
-  const timeline = useQuery({
-    queryKey: ["crm", "customer", customerId, "timeline", channel, timelinePage],
-    queryFn: () => fetchTimeline(customerId, { channel, page: timelinePage, page_size: 20 }),
+    queryKey: ["crm", "customer", customerId, "profile", channel],
+    queryFn: () => fetchCustomer(customerId, { channel }),
     placeholderData: keepPreviousData,
   });
   const data = profile.data;
   const heading = data
     ? data.customer.full_name || data.customer.organization_name || t("crm.customers.unnamed")
     : t("crm.customers.profile");
+  const tabs: { key: CustomerTab; label: string }[] = [
+    { key: "overview", label: t("crm.customer360.tabs.overview") },
+    { key: "orders", label: t("crm.customer360.tabs.orders") },
+    ...(showSales ? [{ key: "payments" as const, label: t("crm.customer360.tabs.payments") }] : []),
+    { key: "contacts", label: t("crm.customer360.tabs.contacts") },
+    ...(can(PERM.quotes)
+      ? [{ key: "quotes" as const, label: t("crm.customer360.tabs.quotes") }]
+      : []),
+    { key: "calls", label: t("crm.customer360.tabs.calls") },
+    { key: "activity", label: t("crm.customer360.tabs.activity") },
+  ];
+  const select = (next: CustomerTab) => {
+    setTab(next);
+    setVisited((current) => (current.has(next) ? current : new Set([...current, next])));
+  };
+  const panel = (key: CustomerTab): ReactNode => {
+    if (!data) return null;
+    switch (key) {
+      case "overview":
+        return <CustomerOverview data={data} showSales={showSales} />;
+      case "orders":
+        return <CustomerOrders customerId={customerId} showSales={showSales} />;
+      case "payments":
+        return <CustomerPayments customerId={customerId} />;
+      case "contacts":
+        return (
+          <CustomerContacts
+            customerId={customerId}
+            data={data}
+            canManage={can(PERM.manageCustomers)}
+          />
+        );
+      case "quotes":
+        return <CustomerQuotes customerId={customerId} />;
+      case "calls":
+        return <CustomerCalls customerId={customerId} showFollowUps={can(PERM.quotes)} />;
+      case "activity":
+        return (
+          <CustomerActivity
+            customerId={customerId}
+            showSales={showSales}
+            canOpenSales={showSales}
+            canOpenQuotes={can(PERM.quotes)}
+          />
+        );
+    }
+  };
+  const channels = data?.channel_activity.map((activity) => activity.channel_code) ?? [];
   return (
-    <div className="space-y-6">
+    <div className="space-y-5" data-testid="customer-360">
       {page ? (
         <PageHeader
           title={heading}
@@ -366,220 +446,305 @@ export function CustomerDetailView({
           actions={<BackLink to="/crm/customers" label={t("crm.nav.customers")} />}
         />
       ) : (
-        <h3 className="text-base font-semibold text-fg">{heading}</h3>
+        <div className="space-y-2">
+          <h3 className="text-lg font-semibold text-fg" data-testid="customer-name">
+            {heading}
+          </h3>
+          {data && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+              <span>{t(`crm.customerType.${data.customer.customer_type}`)}</span>
+              <StageBadge stage={data.customer.lifecycle_stage} />
+              {channels.map((code) => (
+                <ChannelBadge key={code} code={code} />
+              ))}
+            </div>
+          )}
+        </div>
       )}
       <AccessError error={profile.error} />
       {profile.isPending && <Spinner />}
       {data && (
         <>
-          {(data.test_review_evidence?.length ?? 0) > 0 && (
-            <Alert tone="warning">
-              <p data-testid="customer-test-review-evidence">
-                {t("crm.drill.customerSharesTestContacts", {
-                  count: data.test_review_evidence?.length ?? 0,
-                })}
-              </p>
-            </Alert>
-          )}
-          <LifecycleNotice check={data.lifecycle_check} stage={data.customer.lifecycle_stage} />
-          <div className={page ? "grid gap-6 xl:grid-cols-3" : "grid gap-6"}>
-            <div className={page ? "space-y-6 xl:col-span-2" : "space-y-6"}>
-              <Card title={t("crm.customers.profile")}>
-                <dl className="ui-dl">
-                  <Item label={t("crm.columns.stage")}>
-                    <StageBadge stage={data.customer.lifecycle_stage} />
-                  </Item>
-                  {data.customer.organization_name && data.customer.full_name && (
-                    <Item label={t("crm.customers.organization")}>
-                      {data.customer.organization_name}
-                    </Item>
-                  )}
-                  <Item label={t("crm.customers.language")}>
-                    {data.customer.preferred_language === "ar"
-                      ? "العربية"
-                      : data.customer.preferred_language === "en"
-                        ? "English"
-                        : t("crm.customers.languageUnknown")}
-                  </Item>
-                  <Item label={t("crm.customers.origin")}>
-                    {t(`crm.source.${data.customer.source_system}`, {
-                      defaultValue: channelName(data.customer.source_system),
-                    })}
-                  </Item>
-                  <Item label={t("crm.customers.since")}>
-                    <DateText value={data.customer.created_at} />
-                  </Item>
-                  <Item label={t("crm.columns.orders")}>
-                    <Num value={data.summary.orders} />
-                  </Item>
-                  {showSales && (
-                    <Item label={t("crm.figures.confirmedSales")}>
-                      <Money
-                        value={data.summary.confirmed_sales_value}
-                        currency={data.summary.currency}
-                      />
-                      <Incomplete reasons={data.summary.incomplete.confirmed_sales_value} />
-                    </Item>
-                  )}
-                  {showSales && (
-                    <Item label={t("crm.figures.receivables")}>
-                      <Money
-                        value={data.summary.receivables_value}
-                        currency={data.summary.currency}
-                      />
-                      <Incomplete reasons={data.summary.incomplete.receivables_value} />
-                    </Item>
-                  )}
-                  {data.summary.payment_unknown + data.summary.not_paid > 0 && (
-                    <Item label={t("crm.figures.notConfirmed")}>
-                      <Num value={data.summary.payment_unknown + data.summary.not_paid} />
-                    </Item>
-                  )}
-                  {data.summary.register_records > 0 && (
-                    <Item label={t("crm.figures.registerRecords")}>
-                      <Num value={data.summary.register_records} />
-                    </Item>
-                  )}
-                  <Item label={t("crm.columns.lastSale")}>
-                    <DateText value={data.summary.last_sale_date} />
-                  </Item>
-                </dl>
-              </Card>
-              <Card title={t("crm.customers.activity")}>
-                <ErrorAlert error={timeline.error} />
-                {timeline.data &&
-                  (timeline.data.results.length === 0 ? (
-                    <p className="ui-hint">{t("crm.empty.activity")}</p>
-                  ) : (
-                    <div className="ui-table-wrap">
-                      <table className="ui-table" data-testid="customer-timeline">
-                        <thead>
-                          <tr>
-                            <th>{t("crm.columns.date")}</th>
-                            <th>{t("crm.columns.activity")}</th>
-                            <th>{t("crm.columns.source")}</th>
-                            <th>{t("crm.columns.status")}</th>
-                            {showSales && <th>{t("crm.columns.amount")}</th>}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {timeline.data.results.map((row) => (
-                            <tr key={row.entry_key}>
-                              <td>
-                                <DateText value={row.occurred_at} />
-                              </td>
-                              <td>
-                                {row.entry_type === "sale" && can(PERM.sales) ? (
-                                  <RecordLink to={{ kind: "sale", key: row.entry_key }}>
-                                    {t("crm.activity.sale")}
-                                  </RecordLink>
-                                ) : row.entry_type === "quote_request" && can(PERM.quotes) ? (
-                                  <RecordLink to={{ kind: "quote", key: row.entry_key }}>
-                                    {t("crm.activity.quote_request")}
-                                  </RecordLink>
-                                ) : (
-                                  t(`crm.activity.${row.entry_type}`, {
-                                    defaultValue: row.entry_type,
-                                  })
-                                )}
-                              </td>
-                              <td>
-                                {row.channel_code ? (
-                                  <ChannelBadge code={row.channel_code} />
-                                ) : row.source_system === "engagement_center" ? (
-                                  t("crm.source.engagement_center")
-                                ) : (
-                                  <ChannelBadge code={null} />
-                                )}
-                              </td>
-                              <td>
-                                {row.entry_type === "sale" && row.financial_class ? (
-                                  <FinancialClassBadge value={row.financial_class} />
-                                ) : row.entry_type === "sale" && row.status ? (
-                                  <OrderStatusBadge status={row.status} />
-                                ) : (
-                                  t(`crm.activityStatus.${(row.status ?? "").toLowerCase()}`, {
-                                    defaultValue: row.status ?? "—",
-                                  })
-                                )}
-                              </td>
-                              {showSales && (
-                                <td>
-                                  <Money value={row.amount} />
-                                </td>
-                              )}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ))}
-                {timeline.data && (
-                  <Pagination
-                    page={timelinePage}
-                    pageSize={20}
-                    count={timeline.data.count}
-                    onPage={setTimelinePage}
-                  />
-                )}
-              </Card>
-            </div>
-            <div className="space-y-6">
-              <ContactsCard
-                customerId={customerId}
-                contacts={data.contacts}
-                canManage={can(PERM.manageCustomers)}
-              />
-              {data.addresses.length > 0 && (
-                <Card title={t("crm.customers.addresses")}>
-                  <ul className="space-y-3 text-sm">
-                    {data.addresses.map((address) => (
-                      <li key={address.id}>
-                        {[
-                          address.street_line1,
-                          address.street_line2,
-                          address.district,
-                          address.city,
-                          address.region,
-                        ]
-                          .filter(Boolean)
-                          .join("، ")}
-                      </li>
-                    ))}
-                  </ul>
-                </Card>
-              )}
-              <Card title={t("crm.customers.channels")}>
-                {data.channel_activity.length === 0 ? (
-                  <p className="ui-hint">{t("crm.customers.noChannels")}</p>
-                ) : (
-                  <ul className="space-y-3 text-sm">
-                    {data.channel_activity.map((activity) => (
-                      <li key={activity.channel_code} className="space-y-1">
-                        <ChannelBadge code={activity.channel_code} />
-                        <p className="text-fg-muted">
-                          {t("crm.customers.channelSummary", {
-                            orders: activity.orders,
-                            quotes: activity.quote_requests,
-                          })}
-                        </p>
-                        {activity.last_activity_at && (
-                          <p className="text-fg-muted">
-                            {t("crm.customers.lastActivity")}{" "}
-                            <DateText value={activity.last_activity_at} />
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Card>
-            </div>
-          </div>
+          <p className="ui-hint" data-testid="customer-scope">
+            {t("crm.customer360.scope", {
+              scope: channel === "all" ? t("crm.customer360.allChannels") : channelName(channel),
+            })}
+          </p>
+          <ProfileTabs tabs={tabs} active={tab} onChange={select} idBase={idBase} />
+          {tabs
+            .filter((item) => visited.has(item.key))
+            .map((item) => (
+              <div
+                key={item.key}
+                role="tabpanel"
+                id={`${idBase}-panel-${item.key}`}
+                aria-labelledby={`${idBase}-tab-${item.key}`}
+                hidden={item.key !== tab}
+                data-testid={`customer-panel-${item.key}`}
+              >
+                {panel(item.key)}
+              </div>
+            ))}
         </>
       )}
     </div>
   );
+}
+
+function CustomerOverview({ data, showSales }: { data: CustomerProfile; showSales: boolean }) {
+  const { t } = useTranslation();
+  const { channelName } = useChannel();
+  const summary = data.summary;
+  const currency = summary.currency;
+  const reasons = summary.incomplete;
+  return (
+    <div className="space-y-6" data-testid="customer-overview">
+      {(data.test_review_evidence?.length ?? 0) > 0 && (
+        <Alert tone="warning">
+          <p data-testid="customer-test-review-evidence">
+            {t("crm.drill.customerSharesTestContacts", {
+              count: data.test_review_evidence?.length ?? 0,
+            })}
+          </p>
+        </Alert>
+      )}
+      <LifecycleNotice check={data.lifecycle_check} stage={data.customer.lifecycle_stage} />
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card title={t("crm.customer360.profile")}>
+          <dl className="ui-dl">
+            <Item label={t("crm.customer360.type")}>
+              {t(`crm.customerType.${data.customer.customer_type}`)}
+            </Item>
+            <Item label={t("crm.columns.stage")}>
+              <StageBadge stage={data.customer.lifecycle_stage} />
+            </Item>
+            {data.customer.organization_name && data.customer.full_name && (
+              <Item label={t("crm.customers.organization")}>{data.customer.organization_name}</Item>
+            )}
+            <Item label={t("crm.customers.origin")}>
+              {t(`crm.source.${data.customer.source_system}`, {
+                defaultValue: channelName(data.customer.source_system),
+              })}
+            </Item>
+            <Item label={t("crm.customers.channels")}>
+              {data.channel_activity.length === 0 ? (
+                <span className="text-fg-muted">{t("crm.customers.noChannels")}</span>
+              ) : (
+                <span className="flex flex-wrap gap-1" data-testid="customer-channels">
+                  {data.channel_activity.map((activity) => (
+                    <ChannelBadge key={activity.channel_code} code={activity.channel_code} />
+                  ))}
+                </span>
+              )}
+            </Item>
+            <Item label={t("crm.customer360.registered")}>
+              <DateText value={data.customer.created_at} />
+            </Item>
+            <Item label={t("crm.customers.language")}>
+              {data.customer.preferred_language === "ar"
+                ? "العربية"
+                : data.customer.preferred_language === "en"
+                  ? "English"
+                  : t("crm.customers.languageUnknown")}
+            </Item>
+            <Item label={t("crm.customer360.firstPurchase")}>
+              <DateText value={summary.first_sale_date} />
+            </Item>
+            <Item label={t("crm.customer360.lastPurchase")}>
+              <DateText value={summary.last_sale_date} />
+            </Item>
+          </dl>
+        </Card>
+        <Card title={t("crm.customer360.purchasing")}>
+          <dl className="ui-dl" data-testid="customer-figures">
+            <Item label={t("crm.columns.orders")}>
+              <span data-testid="customer-figure-orders">
+                <Num value={summary.orders} />
+              </span>
+            </Item>
+            {showSales && (
+              <Item label={t("crm.figures.confirmedSales")}>
+                <span data-testid="customer-figure-confirmed">
+                  <Num value={summary.confirmed_sales} />
+                  {" · "}
+                  <Money value={summary.confirmed_sales_value} currency={currency} />
+                </span>
+                <Incomplete reasons={reasons.confirmed_sales_value} />
+              </Item>
+            )}
+            {showSales && (
+              <Item label={t("crm.figures.completedCollected")}>
+                <span data-testid="customer-figure-collected">
+                  <Money value={summary.completed_collected_value} currency={currency} />
+                </span>
+                <BasisLines summary={summary} />
+                <Incomplete reasons={reasons.completed_collected_value} />
+              </Item>
+            )}
+            {showSales && (
+              <Item label={t("crm.orderFinance.verifiedCollected")}>
+                <span data-testid="customer-figure-verified">
+                  <Money value={summary.completed_collected_verified_value} currency={currency} />
+                </span>
+              </Item>
+            )}
+            {showSales && (
+              <Item label={t("crm.figures.outstanding")}>
+                <span data-testid="customer-figure-outstanding">
+                  <Money value={summary.receivables_value} currency={currency} />
+                </span>
+                <Incomplete reasons={reasons.receivables_value} />
+              </Item>
+            )}
+            {showSales && (
+              <Item label={t("crm.customer360.returnedOrders")}>
+                <span data-testid="customer-figure-returns">
+                  <Num value={summary.returns} />
+                  {" · "}
+                  <Money value={summary.returns_value} currency={currency} />
+                </span>
+              </Item>
+            )}
+            {showSales && (
+              <Item label={t("crm.figures.confirmedRefunds")}>
+                <span data-testid="customer-figure-refunds">
+                  <Num value={summary.confirmed_refunds} />
+                  {" · "}
+                  <Money value={summary.confirmed_refunds_value} currency={currency} />
+                </span>
+                {summary.returned_without_refund_record > 0 && (
+                  <p className="text-xs text-gold">
+                    {t("crm.financeNotes.returnedWithoutRefund", {
+                      count: summary.returned_without_refund_record,
+                    })}
+                  </p>
+                )}
+              </Item>
+            )}
+            {showSales && (
+              <Item label={t("crm.figures.netCollections")}>
+                <span data-testid="customer-figure-net">
+                  <Money value={summary.net_collections_value} currency={currency} />
+                </span>
+                <Incomplete reasons={reasons.net_collections_value} />
+              </Item>
+            )}
+            {summary.payment_unknown + summary.not_paid > 0 && (
+              <Item label={t("crm.figures.notConfirmed")}>
+                <Num value={summary.payment_unknown + summary.not_paid} />
+              </Item>
+            )}
+            {summary.register_records > 0 && (
+              <Item label={t("crm.figures.registerRecords")}>
+                <Num value={summary.register_records} />
+              </Item>
+            )}
+          </dl>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+/** Collected money by evidence basis (only the bases that apply). */
+function BasisLines({ summary }: { summary: CustomerProfile["summary"] }) {
+  const { t } = useTranslation();
+  const parts = [
+    ["gateway_verified", summary.completed_collected_verified_value],
+    ["historical_ledger", summary.completed_collected_ledger_value],
+    ["recorded_unverified", summary.completed_collected_unverified_value],
+  ] as const;
+  const shown = parts.filter(([, value]) => (value ?? 0) > 0);
+  if (shown.length === 0) return null;
+  return (
+    <ul className="mt-1 space-y-0.5 text-xs text-fg-muted" data-testid="customer-basis-split">
+      {shown.map(([basis, value]) => (
+        <li key={basis}>
+          {t(`crm.collectionBasis.${basis}`)}: <Money value={value} currency={summary.currency} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CustomerContacts({
+  customerId,
+  data,
+  canManage,
+}: {
+  customerId: string;
+  data: CustomerProfile;
+  canManage: boolean;
+}) {
+  const { t } = useTranslation();
+  const sourceName = useSourceName();
+  return (
+    <div className="space-y-6" data-testid="customer-contact-details">
+      <ContactsCard customerId={customerId} contacts={data.contacts} canManage={canManage} />
+      <Card title={t("crm.customers.addresses")}>
+        {data.addresses.length === 0 ? (
+          <p className="ui-hint">{t("crm.customer360.noAddresses")}</p>
+        ) : (
+          <ul className="space-y-3 text-sm" data-testid="customer-addresses">
+            {data.addresses.map((address) => (
+              <li key={address.id} className="space-y-1">
+                <p>
+                  {[
+                    address.street_line1,
+                    address.street_line2,
+                    address.district,
+                    address.city,
+                    address.region,
+                  ]
+                    .filter(Boolean)
+                    .join("، ") || "—"}
+                </p>
+                <p className="flex flex-wrap gap-2 text-xs text-fg-muted">
+                  {address.is_default && <Badge tone="sky">{t("crm.customer360.default")}</Badge>}
+                  {typeof address.source_system === "string" && (
+                    <span>
+                      {t("crm.customer360.source")}: {sourceName(address.source_system)}
+                    </span>
+                  )}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <Card title={t("crm.customer360.identities")}>
+        {data.channel_identities.length === 0 ? (
+          <p className="ui-hint">{t("crm.customer360.noIdentities")}</p>
+        ) : (
+          <ul className="space-y-2 text-sm" data-testid="customer-identities">
+            {data.channel_identities.map((identity) => (
+              <li
+                key={`${identity.channel_code}-${identity.reference_type}-${identity.linked_at}`}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <ChannelBadge code={identity.channel_code} />
+                <span>
+                  {t(`crm.customer360.referenceType.${identity.reference_type}`, {
+                    defaultValue: identity.reference_type,
+                  })}
+                </span>
+                <span className="text-xs text-fg-muted">
+                  {t("crm.customer360.linkedOn")} <DateText value={identity.linked_at} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+/** Name of a record's source system (a sales channel, the Engagement Center or the history). */
+function useSourceName() {
+  const { t } = useTranslation();
+  const { channelName } = useChannel();
+  return (code: string) => t(`crm.source.${code}`, { defaultValue: channelName(code) });
 }
 
 /**
@@ -632,7 +797,7 @@ function ContactsCard({
   canManage,
 }: {
   customerId: string;
-  contacts: { id: string; kind: string; value: string; is_primary: boolean; verified: boolean }[];
+  contacts: CustomerProfile["contacts"];
   canManage: boolean;
 }) {
   const { t } = useTranslation();
@@ -666,6 +831,11 @@ function ContactsCard({
             {contact.is_primary && (
               <span className="text-xs text-walnut">{t("crm.customers.primary")}</span>
             )}
+            {contact.verified && <Badge tone="green">{t("crm.customer360.verified")}</Badge>}
+            <span className="text-xs text-fg-muted">
+              {t("crm.customer360.source")}:{" "}
+              {t(`crm.source.${contact.source_system}`, { defaultValue: contact.source_system })}
+            </span>
           </li>
         ))}
         {contacts.length === 0 && <li className="ui-hint">{t("crm.customers.noContacts")}</li>}

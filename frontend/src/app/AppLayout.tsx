@@ -31,6 +31,8 @@ import { BrandLogo } from "../components/BrandLogo";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { Avatar, Button } from "../components/ui";
 import { logout, SESSION_QUERY_KEY, setPreferredLanguage, useSession } from "../features/auth/api";
+import { ChannelProvider } from "../features/crm/channel";
+import { DrillProvider } from "../pages/crm/DashboardDrill";
 import { RequireAuth } from "./guards";
 
 /**
@@ -154,6 +156,13 @@ function Shell() {
 
   if (!user) return null;
   const can = (permission: string) => user.permissions.includes(permission);
+  // Same rule as the channel list endpoint (any business view permission).
+  const businessAccess = [
+    "business.view_customers",
+    "business.view_catalogue",
+    "business.view_sales",
+    "business.view_reports",
+  ].some(can);
   const section = SECTIONS.find(([prefix]) => pathname.startsWith(prefix));
   const Separator = i18n.dir() === "rtl" ? ChevronLeft : ChevronRight;
   const roleLabel = t(`roles.${user.role ?? "none"}`);
@@ -335,7 +344,12 @@ function Shell() {
           className="flex-1 px-4 py-6 outline-none sm:px-6 lg:px-5 lg:pt-5 lg:pb-8"
         >
           <div className="mx-auto w-full max-w-[90rem]">
-            <Outlet />
+            {/* One channel selection and one record drawer for every page (record-drawer.md). */}
+            <ChannelProvider enabled={businessAccess}>
+              <DrillProvider keepLayers>
+                <Outlet />
+              </DrillProvider>
+            </ChannelProvider>
           </div>
         </main>
       </div>

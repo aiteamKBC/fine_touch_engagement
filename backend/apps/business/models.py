@@ -3,7 +3,8 @@
 `BusinessAccess` is an unmanaged model with no table: it only gives the permissions a content
 type. Role grants (business.0002, D13):
 - Agent: view_customers, manage_customers, view_catalogue (restricted, work-related access).
-- Super Admin: every permission below (comprehensive access).
+- Super Admin: every permission below (comprehensive access); `confirm_payments` is granted by
+  business.0003 (prepared 2026-12-17, not applied).
 """
 
 from django.db import models
@@ -16,6 +17,7 @@ PERMISSIONS = (
     ("view_quotes", "View quotation requests and opportunities"),
     ("view_reports", "View the business dashboard and reports"),
     ("review_data", "Review identities, product links, test records and held historical rows"),
+    ("confirm_payments", "Confirm collections and manual refunds through the website"),
 )
 
 

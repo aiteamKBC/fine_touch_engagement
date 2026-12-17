@@ -9,6 +9,7 @@ Authorisation (D13), enforced on every endpoint:
 - business.view_quotes      quotation requests and opportunities (with requester contact)
 - business.view_reports     business dashboard and reports
 - business.review_data      identity review, product links, test records, held historical rows
+- business.confirm_payments collection and manual refund confirmations (through the website)
 The channel filter narrows data; it never widens access.
 """
 
@@ -22,7 +23,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.business import finance, selectors, services
+from apps.business import finance, financial_actions, selectors, services
 from apps.business import permissions as p
 from apps.business.api import serializers as s
 from apps.core.errors import DomainError
@@ -114,9 +115,13 @@ class SalesView(APIView):
                 financial_classes=q["financial_classes"] or None,
                 orders_only=q["orders_only"],
                 receivable=q.get("receivable") or None,
+                collection=q.get("collection") or None,
                 suspected_test=q["suspected_test"],
                 qualifying_only=q["qualifying_only"],
                 product_ref=q["product_ref"] or None,
+                product_key=q["product"] or None,
+                identified=q["identified"],
+                payment_method=q["payment_method"] or None,
                 q=q["q"],
                 include_test=q["include_test"],
                 sort=q["sort"],
@@ -133,7 +138,28 @@ class SaleDetailView(APIView):
         data = selectors.sale_detail(sale_key, with_contact=True)
         if not _can(request, p.REVIEW_DATA):
             data["identity_review"] = None  # review details belong to data reviewers
+        if data.get("financial") and not _can(request, p.CONFIRM_PAYMENTS):
+            data["financial"]["actions"] = None  # actions only for authorised staff
         return _ok(data)
+
+
+class SaleFinancialActionView(APIView):
+    """Confirm a collection or a manual refund. Validated here and handed to the website, which
+    records it; refused with `website_integration_unavailable` (503) while the website has no
+    financial API. Nothing is recorded or counted in the CRM either way."""
+
+    permission_classes = [p.CanViewSales, p.CanConfirmPayments]
+
+    def post(self, request, sale_key: str, action: str):
+        data = _body(s.FinancialAction, request)
+        result = financial_actions.submit(
+            sale_key,
+            action,
+            data,
+            actor=request.user,
+            context=RequestContext.from_request(request),
+        )
+        return _ok(result, status.HTTP_202_ACCEPTED)
 
 
 class BuyersView(APIView):
@@ -150,6 +176,7 @@ class BuyersView(APIView):
                 date_from=q["date_from"],
                 date_to=q["date_to"],
                 min_purchases=q["min_purchases"],
+                product_key=q["product"] or None,
                 page=q["page"],
                 page_size=q["page_size"],
                 with_sales=_can(request, p.VIEW_SALES),
@@ -158,20 +185,22 @@ class BuyersView(APIView):
 
 
 class ProductSalesView(APIView):
-    """Confirmed sale lines behind one dashboard top-products entry."""
+    """Confirmed sale lines behind one dashboard top-products entry, or of one channel product
+    (`product`, Product 360)."""
 
     permission_classes = [p.CanViewSales]
 
     def get(self, request):
         q = _query(s.SalesQuery, request)
-        if not q["product_ref"]:
+        if not q["product_ref"] and not q["product"]:
             raise DomainError(code="product_ref_required", fields={"product_ref": ["required"]})
         return _ok(
             selectors.product_sales(
                 channel=q["channel"],
                 date_from=q["date_from"],
                 date_to=q["date_to"],
-                product_ref=q["product_ref"],
+                product_ref=q["product_ref"] or None,
+                product_key=q["product"] or None,
                 page=q["page"],
                 page_size=q["page_size"],
             )
@@ -192,10 +221,20 @@ class PaymentsView(APIView):
                 kind=q.get("kind") or None,
                 status=q.get("payment_status") or None,
                 basis=q.get("basis") or None,
+                customer_id=q["customer"],
                 page=q["page"],
                 page_size=q["page_size"],
             )
         )
+
+
+class PaymentDetailView(APIView):
+    """One payment record, its order and the order's other payment records (record drawer)."""
+
+    permission_classes = [p.CanViewSales]
+
+    def get(self, request, payment_key: str):
+        return _ok(selectors.payment_detail(payment_key))
 
 
 # --- customers ----------------------------------------------------------------------------------
@@ -236,11 +275,13 @@ class CustomerDetailView(APIView):
         )
 
     def get(self, request, customer_id: UUID):
+        q = _query(s.ListQuery, request)
         return _ok(
             selectors.customer_profile(
                 customer_id,
                 with_sales=_can(request, p.VIEW_SALES),
                 with_review=_can(request, p.REVIEW_DATA),
+                channel=q["channel"],
             )
         )
 
@@ -272,9 +313,13 @@ class CustomerTimelineView(APIView):
     permission_classes = [p.CanViewCustomers]
 
     def get(self, request, customer_id: UUID):
-        q = _query(s.ListQuery, request)
+        q = _query(s.TimelineQuery, request)
         data = selectors.customer_timeline(
-            customer_id, channel=q["channel"], page=q["page"], page_size=q["page_size"]
+            customer_id,
+            channel=q["channel"],
+            entry_type=q.get("entry_type") or None,
+            page=q["page"],
+            page_size=q["page_size"],
         )
         if not _can(request, p.VIEW_SALES):
             for row in data["results"]:
@@ -305,7 +350,7 @@ class CustomerSalesView(APIView):
                 for field in selectors.SALE_AMOUNT_FIELDS:
                     row[field] = None
             data["summary"] = {
-                key: (None if key.endswith("_value") else value)
+                key: (None if selectors.is_money_key(key) else value)
                 for key, value in data["summary"].items()
             }
             data["summary"]["incomplete"] = finance.without_values(
@@ -365,6 +410,9 @@ class QuotesView(APIView):
             selectors.quote_requests(
                 channel=q["channel"],
                 include_test=q["include_test"],
+                open_only=q["open_only"],
+                customer_id=q["customer"],
+                product_key=q["product"] or None,
                 page=q["page"],
                 page_size=q["page_size"],
             )
@@ -384,8 +432,22 @@ class OpportunitiesView(APIView):
     def get(self, request):
         q = _query(s.ListQuery, request)
         return _ok(
-            selectors.opportunities(channel=q["channel"], page=q["page"], page_size=q["page_size"])
+            selectors.opportunities(
+                channel=q["channel"],
+                customer_id=q["customer"],
+                page=q["page"],
+                page_size=q["page_size"],
+            )
         )
+
+
+class OpportunityDetailView(APIView):
+    """One opportunity with its quotation requests and originating call (record drawer)."""
+
+    permission_classes = [p.CanViewQuotes]
+
+    def get(self, request, opportunity_id: UUID):
+        return _ok(selectors.opportunity_detail(opportunity_id))
 
 
 # --- reviews ------------------------------------------------------------------------------------

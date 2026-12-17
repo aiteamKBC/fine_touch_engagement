@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from apps.business import finance, selectors
+from apps.business import finance, financial_actions, selectors
 from apps.crm import vocabulary as cv
 
 
@@ -12,9 +12,17 @@ class ListQuery(serializers.Serializer):
     page_size = serializers.IntegerField(required=False, min_value=1, max_value=100, default=25)
     q = serializers.CharField(required=False, allow_blank=True, max_length=100, default="")
     sort = serializers.CharField(required=False, allow_blank=True, max_length=30, default="")
+    # Customer 360: one customer's records (payments, quotation requests, opportunities).
+    customer = serializers.UUIDField(required=False, allow_null=True, default=None)
 
     def validate_channel(self, value):
         return selectors.validate_channel(value)
+
+
+class TimelineQuery(ListQuery):
+    entry_type = serializers.ChoiceField(
+        choices=selectors.TIMELINE_ENTRY_TYPES, required=False, allow_blank=True
+    )
 
 
 class SalesQuery(ListQuery):
@@ -54,6 +62,20 @@ class SalesQuery(ListQuery):
     )
     basis = serializers.ChoiceField(
         choices=selectors.PAYMENT_BASES, required=False, allow_blank=True
+    )
+    collection = serializers.ChoiceField(
+        choices=("completed_collected", "refund_review"), required=False, allow_blank=True
+    )
+    open_only = serializers.BooleanField(required=False, default=False)
+    # Product 360: one channel product (orders with a line of it, its buyers, its quotations).
+    product = serializers.RegexField(
+        r"^[a-z_]+:[A-Za-z0-9_:.\-]{1,200}$", required=False, allow_blank=True, default=""
+    )
+    # True: orders linked to a CRM customer; False: purchaser not identified.
+    identified = serializers.BooleanField(required=False, allow_null=True, default=None)
+    # Report drill-down by payment method (the report's key; `unknown` when none is recorded).
+    payment_method = serializers.RegexField(
+        r"^[a-z0-9_ -]{1,40}$", required=False, allow_blank=True, default=""
     )
 
     def validate_financial_classes(self, value):
@@ -149,3 +171,19 @@ class NewMaster(serializers.Serializer):
 
 class LinkToMaster(serializers.Serializer):
     master_product_id = serializers.UUIDField()
+
+
+class FinancialAction(serializers.Serializer):
+    """A staff collection or manual refund confirmation (API_CONTRACTS §6.3). The employee is the
+    authenticated user, never a field."""
+
+    idempotency_key = serializers.RegexField(r"^[A-Za-z0-9._:-]{8,100}$")
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
+    occurred_on = serializers.DateField()
+    method = serializers.ChoiceField(
+        choices=sorted(
+            set(financial_actions.COLLECTION_METHODS) | set(financial_actions.REFUND_METHODS)
+        )
+    )
+    reference = serializers.CharField(max_length=200, allow_blank=True, required=False, default="")
+    note = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
