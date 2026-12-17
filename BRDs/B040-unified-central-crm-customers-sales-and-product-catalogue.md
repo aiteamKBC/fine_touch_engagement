@@ -1,0 +1,174 @@
+# B040 — Unified multi-channel central CRM: customers, sales history and product catalogue
+
+| Field | Value |
+|---|---|
+| **ID** | B040 |
+| **Created** | 2026-12-15 |
+| **Last updated** | 2026-12-15 |
+| **Status** | **Approved** 2026-12-15 (owner prompt "Phase 3 — Central CRM Database Implementation", subject to the final decisions in §4). Database foundation **implemented**; synchronisation, initial load and CRM screens not implemented (§14). |
+| **Priority** | P1 |
+| **Approval basis** | Requirements from the owner prompts "Phase 2 — Central CRM Database Investigation, Unified Data Model & Master ERD", "Phase 2 — Additional Read-Only Business Investigation" and "Phase 2 — Final Architecture Alignment"; approval and decisions D2–D16 from "Phase 3 — Central CRM Database Implementation" (all 2026-12-15). |
+
+## 1. Business context
+Phase 1 (B039) made the Engagement Center database the **central CRM** and imported 524 historical customers and 555 historical sales. Fine Touch sells online through **two permanent sales channels** (owner, 2026-12-15):
+
+| Channel | Website | Verified content (read-only, 2026-12-15) |
+|---|---|---|
+| **Kent WNL** | 3D e-commerce website | 335 products incl. 29 furniture sets with explicit components; quote-led (3 priced products); quotation requests; no customer accounts; 1 order |
+| **Kent Fine Touch** | 2D e-commerce website | 222 products, 259 variants with per-variant prices and stock; customer accounts; 8 orders; payments |
+
+The catalogues partially overlap; Kent WNL also has newly added products and sets. Identical catalogues are not a requirement. No product identifier is shared between the channels, and no customer currently appears in more than one system ([source-databases.md](../Engineering/integration/source-databases.md)).
+
+## 2. Problem statement
+Customers, purchases, quotations and products are spread over three databases. Staff cannot see a customer's full history across channels and historical invoices, cannot report on all sales together or per channel, and cannot search the full product range of both channels when advising a customer.
+
+## 3. Business requirements
+**Multi-channel CRM**
+1. One central CRM for all sales channels; **no separate CRM application per channel**.
+2. A **Global Channel Selector** in the future CRM interface: **All Channels** (consolidated), **Kent WNL** (its products, customers, orders, sales, payments and quotations) and **Kent Fine Touch** (its products, customers, orders, sales and payments). The selection applies consistently across relevant modules, dashboards, searches, filters and reports.
+3. **Historical sales** are included in consolidated reporting and remain independently filterable.
+4. Every order and commercial record keeps its **original sales channel**.
+5. Additional sales channels can be added later without a major redesign.
+
+**Customers and sales**
+
+6. One **Customer Directory** and **Customer 360** across both channels and historical records, with **no duplicate customers** (reliable identity resolution; uncertain cases reviewed, never merged automatically).
+7. One **Sales History** with channel, date, source and status filters; imported records, provenance and reconciliation evidence preserved.
+8. **Quotation requests are leads or sales opportunities**, never completed sales.
+9. The CRM creates and manages its own customers **independently of storefront account creation**.
+10. **Selective two-way synchronisation** where technically feasible and authorised, particularly customer creation and updates.
+
+**Product catalogue**
+
+11. Both channels' catalogue data is **stored locally** in the CRM: products, variants, furniture sets and components, categories, specifications, prices, media references and available inventory information, with source identifiers and relationships preserved.
+12. A **Master Product Catalogue** with **gradual, verified linking** of equivalent products; matching never blocks import or synchronisation; channel-exclusive products are preserved.
+13. Channel-specific prices, availability and furniture-set configurations are preserved.
+14. **2D images and 3D media**, including future Supabase-hosted assets, are supported.
+15. **Product administration remains in the channel applications.** Factory, warehouse and manufacturing management are out of scope.
+
+**Application**
+
+16. The CRM supports customer management, sales reporting, Customer 360, the product catalogue, leads, opportunities, quotations, support cases, follow-ups and employee management.
+17. The comprehensive CRM is restricted to **Super Admin**; **agents** have restricted access to what their assigned work needs.
+18. A professional business application; user-facing language follows AGENTS §9.
+
+## 4. Decisions (approved 2026-12-15 unless stated)
+External dependencies are requests E1–E9 in the [sync doc](../Engineering/integration/central-crm-synchronization.md) §7.
+
+| # | Decision | Owner decision | How the design applies it |
+|---|---|---|---|
+| D1 | Which storefronts stay | Both permanent: Kent WNL and Kent Fine Touch (answered 2026-12-15, "Final Architecture Alignment") | Registry rows `kent_wnl`, `kent_fine_touch` (`crm.source_system`). |
+| D2 | CRM → channel customer changes | **Approved:** customer creation and approved contact updates from the CRM, with selective two-way synchronisation where supported. | Outbound commands (`sync.outbound_command`) delivered only through a channel API: Kent Fine Touch account invitation/creation and contact updates (E3). Kent WNL has no customer accounts, so nothing is sent there until it has them (E6). |
+| D3 | Automatic customer linking | **Approved:** link automatically on a valid, unique normalised phone number only when no conflicting identity evidence exists; uncertain matches go to review. | `crm.identity_review` queue; never merged automatically (resolver: synchronisation implementation). |
+| D4 | Change capture | **Approved:** database triggers with a durable change log are the primary mechanism, not periodic fingerprint polling. Triggers never connect to remote databases or make network requests. | Channel-side `crm_sync.change_event` written by triggers in the same transaction (proposed installation SQL, not applied: needs separate authorisation, E7). Replaces the earlier technical resolution (polling). |
+| D5 | Synchronisation speed | **Approved:** near-real-time (target: seconds) with periodic reconciliation. | Worker wakes on notifications with a short fallback poll; nightly and post-recovery reconciliation. Cost: channel Neon computes stay active while the worker runs (B017). |
+| D6 | Order and payment statuses | **Approved:** unified statuses, original source statuses preserved. | `crm.channel_status_map` (data, not code); unmapped values report as `unknown` and are listed in `unified.unmapped_status`. |
+| D7 | Test records | **Approved:** exclude confirmed test records from business reporting. | `crm.confirmed_test_record` → `is_test` on every unified view; reporting excludes it. Channel flags (E5) can feed it later. |
+| D8 | Product media | References only, 2D and 3D, future Supabase (technical resolution, accepted with T028) | `unified.product_media` with media kind and storage provider. |
+| D9 | Privacy and data access | **Approved:** restricted access and data minimisation. **Open:** final retention and privacy policies (B016/B025). | Allow-listed mirror columns (no credentials, secrets or channel staff notes); views expose CRM keys, not channel contact data; retention of mirrored personal data pending B025. |
+| D10 | Channel-team agreements | Replaced by external requests E1–E9 (unchanged principle: owner-level credentials are never used by synchronisation). | Sync doc §7. |
+| D11 | Cross-channel product equivalence | Gradual, verified linking; non-blocking; exclusives preserved (answered 2026-12-15) | `crm.master_product` + `crm.channel_product_link` (suggested → confirmed/rejected by staff). |
+| D12 | Revenue measures | **Approved:** separate order values, confirmed sales, collected payments, refunds and returns. | Separate columns in `unified.sale` and `unified.payment`. Which channel statuses count as a confirmed sale is status-map data: only delivered/invoiced are marked today; other statuses stay "not decided" until the owner sets them. |
+| D13 | Access | **Approved:** agents have restricted, work-related access; Super Admins have comprehensive CRM access. | Enforced in the future selectors/API (the selector never widens access). |
+| D14 | Historical sales | **Approved:** part of consolidated reporting and independently filterable. | `source_system = 'historical_import'`, no channel; included in All Channels, excluded from single-channel views. |
+| D15 | Shared product codes | **Approved:** supported without blocking initial synchronisation. | Optional unique `crm.master_product.product_code`; channel codes kept on listings (E8). |
+| D16 | Calls and follow-ups | **Approved:** company-wide, with channel association where known. | No channel on calls; `leads_opportunity.channel_code` where an opportunity comes from a channel; Customer 360 entries show their channel when known. |
+
+## 5. Options and trade-offs
+See [T028](../TDR/T028-central-crm-unified-data-model-and-selective-two-way-synchronisation.md) §4, the [master model](../Engineering/schema/central-crm-master-model.md) §1 and the [sync doc](../Engineering/integration/central-crm-synchronization.md) §3.
+
+## 6. Agent recommendation
+Approved; see §8. Next: authorise the channel-side change-capture installation and read-only roles (E1, E7), the synchronisation worker, and the initial load (with a dry run), in that order.
+
+## 7. Reasoning
+- **One engine, many channels.** A registry row plus a mirror schema and adapter adds a channel; nothing else changes.
+- **History and channel provenance stay intact.** Unification happens in views; every row keeps its channel.
+- **No silent merges** of customers or products.
+- **Durable change capture that tolerates reordering.** Trigger events are committed with the business change; the worker always re-reads the current row, so event order and repetition cannot corrupt the copy.
+
+## 8. Final owner-approved decision
+**Approved 2026-12-15** (owner prompt "Phase 3 — Central CRM Database Implementation"): B040 with decisions D2–D16 as in §4; T028 accepted with trigger-based change capture (D4) and near-real-time synchronisation (D5). Authorised: additive migrations on the central CRM database only. Not authorised: changes to either channel database, live synchronisation, the initial external import, CRM screens.
+
+## 9. Acceptance criteria
+- Every sale, payment, quotation, opportunity and channel product carries its channel; the channel selector gives the same totals in every module for the same filters; All Channels = sum of channels + unattributed (historical) records.
+- A customer present in both channels and/or history appears **once**, with every channel identity listed; ambiguous cases appear in a review queue.
+- Quote requests appear as leads/opportunities and never in sales or revenue.
+- Both catalogues are visible locally in full, including channel-exclusive products, specifications, availability, set configurations and 2D/3D media; product links never change channel prices or configurations.
+- A deleted or changed product never alters what an earlier purchase shows.
+- Synchronisation survives downtime without losing or duplicating changes; System status (Super Admin) shows freshness, conflicts and paused channels.
+- No product can be edited in the CRM; a CRM customer change reaches a channel only through its approved interface and never echoes back.
+- Agents cannot open the comprehensive directory, reporting or export.
+
+## 10. Dependencies and related BRDs
+B039 (central CRM, historical import), B038 (partially superseded), B035/B036 (customer master, one customer per phone, guest checkout), B027 (CRM/order integration), B031 (reporting), B016/B025 (residency, retention), B017 (budget: Neon compute), B002/B030 (roles).
+
+## 11. Related technical decisions
+T028 (Accepted 2026-12-15), T027, T022, T023, T020, T005, T010.
+
+## 12. Impact on existing requirements
+- **B027:** the order-system integration question is answered by this BRD.
+- **B035/T022:** the hard-coded `source_system` lists are replaced by the registry (contract 2.2.0); the legacy `ecommerce` website code stays as a registry row (kind `integration`) for the existing operations. The on-hold website role is unchanged.
+- **B038:** storefront customer and sales ownership is refined field by field (sync doc §2).
+- **B039:** unchanged; historical sales stay CRM-owned and unattributed to a channel (D14).
+
+## 13. Decision and revision history
+| Date | Change | Notes |
+|---|---|---|
+| 2026-12-15 | Created (Draft) from the Phase 2 owner prompt and the read-only investigation | Requirements recorded; D1–D13 proposed, none approved |
+| 2026-12-15 | Revised for the multi-channel alignment | Title changed (was "Unified central CRM: customers, sales history and product catalogue"). Channels named Kent WNL / Kent Fine Touch (were the "e-commerce"/"products" storefronts). D1 answered (was open: which storefront is live). D11 answered (was: optional staff-confirmed links, no matching). D4, D8 marked resolved (technical). D10 replaced by external requests E1–E8. D14–D16 added. Requirements 1–5, 8–9 and 11–15 added from the owner prompt; earlier requirements kept. |
+| 2026-12-15 | **Approved** with final decisions D2–D16 (owner prompt "Phase 3 — Central CRM Database Implementation") | Previous states: D2 open (recommended: invitation and name/phone/email updates to Kent Fine Touch only); D3 open (recommended: link on phone when names do not conflict); **D4 resolved (technical) as Stage 1 hash-diff polling with an optional Stage 2 trigger outbox — replaced by the owner: triggers with a durable change log are primary**; D5 open (recommended: every 15 minutes in business hours) — replaced by near-real-time; D6 open (mapping in master model §4.2); D7 open (channel flags); D9 open; D12 open (recommended a single net revenue figure) — replaced by separate measures; D13 open (recommended scope as approved); D14 open (recommended unattributed) — approved as consolidated and filterable; D15 open; D16 open (recommended "not channel-specific" indicator). D10 now E1–E9. |
+| 2026-12-16 | Implementation status updated (owner prompt "Synchronization and Data Quality Hardening") | Safeguards and monitoring implemented; migration prepared, not applied; decisions unchanged |
+| 2026-12-16 | **Financial reporting rules approved** (owner prompt "Central CRM — Production-Grade Financial Data Quality and Synchronization Readiness"), §15 | Previously: D12 required separate measures without defining them; historical sales were counted as confirmed by the status map (540 sales), against B039 (337). Now: Option A for channel orders, B039 for historical sales, separate confirmed sales / collections / receivables (F1–F4) |
+| 2026-12-16 | Implementation status updated (owner prompt "Central CRM — Controlled Production Synchronization Implementation") | Capture not installed, M12 not applied | Capture installed, channels live, worker pending |
+| 2026-12-15 | Implementation status updated (owner prompt "Integrated CRM Implementation") | Initial snapshot, identity resolution, product suggestions, engine, API and screens implemented and verified; decisions unchanged; §14 previously listed these as not implemented |
+| 2026-12-16 | **Dashboard rules approved and implemented** (owner prompt "Business Dashboard — Approved Implementation"), §15b | Previously: the dashboard showed a single "customers" total (all CRM records) beside buyers without a definition; channel purchases never advanced the lifecycle stage. Now: G1–G6. The lifecycle rule (G3) is prepared but inactive: crm.0008 is not applied |
+
+## 14. Implementation and verification status
+- **Database foundation implemented 2026-12-15** (M1–M6: `crm.0006`, `channel_sync.0001`, `channel_mirror.0001`/`0002`, `leads.0003`, `unified.0001`), then **M9–M11** (`crm.0007`, `unified.0002`, `business.0001`/`0002`) on 2026-12-15 (owner prompt "Integrated CRM Implementation"). Existing records verified byte-identical by read-only fingerprints (524 pre-existing customers, 555 historical sales, 857 source rows including the 179 held rows). Details: [central-crm-master-model.md](../Engineering/schema/central-crm-master-model.md).
+- **Implemented 2026-12-15 (Integrated CRM Implementation):**
+  - one-time initial snapshot of both channels through the existing connections in enforced read-only transactions (Kent Fine Touch 2,739 rows, Kent WNL 1,701; integrity re-verified);
+  - D3 identity resolution (1 customer created from Kent Fine Touch with 2 channel links; 6 records queued for review as suspected test records) and D11 product suggestions (6, awaiting staff confirmation; none confirmed automatically);
+  - the synchronisation engine (built, not live), the business API (`/api/v1/crm/`, [API_CONTRACTS.md §6](../Engineering/API_CONTRACTS.md)) and the bilingual CRM screens with the Global Channel Selector (D2 view filter; D13 roles: agents see customers and the catalogue without sales amounts; Super Admins see everything; D14 historical sales in All channels only).
+- **Verified:** backend offline suite 508 passed (1 skipped); frontend 128 tests, lint, typecheck and build pass; agent permissions scanned against the real data (no sales amount reaches an agent; 13 Super Admin endpoints answer 403); real-browser check of every screen in Arabic and English against the real data through a read-only harness; dashboard figures reconcile with the database per channel. Database tests: **BLOCKED** (no isolated test database).
+- **Not implemented or not started:** channel-side change capture and reader roles (E1, E7, E9: separate owner authorisation), recurring synchronisation (needs those and Redis/Celery, T010), outbound customer delivery (E3), the quotation assignment rule, retention of mirrored personal data (D9, B025), Kent WNL media (E2), CRM roles M7 (deferred: no consumer yet).
+- Record: [implementation checkpoint](../Engineering/integration/central-crm-integrated-implementation-checkpoint.md).
+- **Hardening 2026-12-16:** synchronisation correctness and data-quality safeguards and the Super Admin monitoring panel implemented (migration `channel_sync.0002_hardening` prepared, not applied; nothing activated). Open business decisions surfaced: historical "confirmed sale" definition (reports count 540 sales, the approved import rule 337), confirmed-but-unpaid channel orders, returns without refund records, Kent WNL refund amounts, suspected test records, the quotation assignment rule. Record: [hardening checkpoint](../Engineering/integration/central-crm-sync-hardening-checkpoint.md).
+- **Financial data quality 2026-12-16:** the §15 rules are implemented in every report, list, profile and filter, and reconciled read-only against the CRM and both channel databases (34 of 34 checks). Before → after: confirmed sales 543 / 3,599,978.52 → 340 / 3,246,913.52; the difference is the 160 register rows, 40 January sales with unknown payment status (349,765.00) and 3 unpaid sales (3,300.00). Incomplete figures are labelled; open decisions are listed in the checkpoint. Inbound and two-way synchronisation: NO-GO. Record: [financial readiness checkpoint](../Engineering/integration/central-crm-financial-readiness-checkpoint.md).
+- **Controlled production synchronisation 2026-12-16** (owner prompt "Central CRM — Controlled Production Synchronization Implementation"): M12 applied; change capture and the read-only reader installed on both channel databases (channel owners' authorisation confirmed by the owner); starting positions set; both channels live with verified capture. Business data unchanged in the CRM and both channels; financial figures identical (34 of 34 checks). **Inbound: NO-GO for unattended operation** (no continuous worker; failure recovery not verified in production). **Two-way: NO-GO.** Record: [production synchronisation checkpoint](../Engineering/integration/central-crm-production-sync-checkpoint.md).
+- **Business dashboard 2026-12-16** (owner prompt "Business Dashboard — Approved Implementation"): the §15b rules, the order-status breakdown, the three customer metrics and the side-drawer drill-downs are implemented. They were reconciled read-only against the central CRM (243 of 243 checks; Kent Fine Touch status baseline matched exactly). The lifecycle rule is implemented but **inactive**: `crm.0008` is prepared and **not applied**, the setting is off, and there is no production backfill. Integration tests against a database: **NOT VERIFIED** (no isolated test database). Record: [business-dashboard.md](../Engineering/integration/business-dashboard.md).
+
+## 15. Financial reporting rules (owner decision 2026-12-16)
+Approved by the owner in the prompt "Central CRM — Production-Grade Financial Data Quality and Synchronization Readiness" (Option A). Definitions and field-level detail: [central-crm-financial-reporting.md](../Engineering/schema/central-crm-financial-reporting.md).
+
+| # | Rule |
+|---|---|
+| F1 | A delivered channel order that was not returned is a **confirmed sale**, whatever its payment status. |
+| F2 | **Confirmed sales**, **collected payments** and **outstanding receivables** are separate figures, never added together. An unpaid delivered order is a receivable, never collected revenue. |
+| F3 | Historical sales follow B039: a confirmed purchase is paid with a total above zero. Returned, not-paid, unknown-status and zero-value rows are not purchases. |
+| F4 | Customer-register rows are past relationships, not orders or purchases. |
+
+Also required (same prompt):
+- cancelled and returned orders are never confirmed sales;
+- gross collections, confirmed refunds and net collections are distinguished;
+- receivables come only from reliable source evidence;
+- missing amounts, unknown payment states and missing currencies are never turned into zero or a default, and affected figures are marked incomplete;
+- payment amounts are never inferred from order totals without an approved, verified source rule;
+- records under review as possible tests stay in the totals with their impact shown, and are never classified or deleted automatically.
+
+## 15b. Business dashboard, customer metrics and channel-purchase lifecycle (owner decision 2026-12-16)
+Approved by the owner in the prompt "Business Dashboard — Approved Implementation". Screen, drawer and verification: [business-dashboard.md](../Engineering/integration/business-dashboard.md); API: [API_CONTRACTS.md §6.2](../Engineering/API_CONTRACTS.md).
+
+| # | Rule |
+|---|---|
+| G1 | **Suspected test records:** these stay in the totals, with a prominent warning and their impact shown. Customers who share identity evidence with them (customer C1 on 2026-12-16) are surfaced for the review workflow. Nothing is classified, merged, deleted or deactivated automatically. |
+| G2 | **Qualifying purchase:** a confirmed sale (§15) with a resolved customer that is not a suspected test record. Cancelled, returned, confirmed-test and unresolved suspected-test orders never qualify. Payment is not required (Option A). |
+| G3 | **Website lifecycle:** the first delivered, non-returned qualifying website order makes the customer a Customer; two or more distinct qualifying purchases make a Repeat Customer. The rule is idempotent, never downgrades a stage, preserves history, and does not backfill production. |
+| G4 | **Three customer metrics, never mixed:** <br>• **CRM contacts:** all-time, active, every stage. <br>• **Buyers:** distinct customers with qualifying purchases in the selected channel and period. <br>• **Repeat buyers:** buyers with two or more qualifying purchases. <br>Customers are deduplicated by CRM customer; unresolved identities are not buyers. The screen explains the difference between confirmed sales and buyers: confirmed sales = qualifying purchases + suspected-test sales + sales without an identified customer. |
+| G5 | **Order status breakdown:** count, value and share for each status, with website orders and historical sales kept apart. Nothing is hard-coded. |
+| G6 | **Drill-down:** every figure with records behind it opens them in a side drawer without leaving the dashboard. The drawer's count and total equal the figure, regardless of paging. Permissions are enforced by the backend. |
+
+**Activation of G3:**
+- G3 is implemented, but writes nothing until both of these happen:
+  - migration `crm.0008_channel_purchase_lifecycle` (prepared, **not applied**) is applied through the guarded procedure;
+  - `FTEC_CRM_CHANNEL_LIFECYCLE_ENABLED` is turned on.
+- Applying the migration and any production evaluation need separate owner authorisation.

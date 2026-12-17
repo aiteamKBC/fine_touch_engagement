@@ -85,4 +85,5 @@ Redis 8 licence (AGPLv3/SSPL/RSAL tri-licence) is fine for internal unmodified u
 | 2026-12-12 | Foundation implementation recorded | Accepted |
 | 2026-12-12 | Revised: cloud-first development and collaboration model (B034). Previous: local Docker services + native app processes. Title updated. | Accepted (production Blocked) |
 | 2026-12-12 | Revised: existing Linux server designated | Accepted (deployment pending) |
+| 2026-12-14 | Revised: production settings module `config.settings.production` and VPS deployment configuration (`deploy/`: nginx, Daphne, Celery worker and beat, Redis on the VPS, read-only pre-flight). Owner prompt "Final Pre-Deployment Preparation": deployment by the designated engineer to the existing VPS against the existing Neon database; Redis, WebSockets and workers on the VPS. Previous: production settings not created (B016/B017). The VPS is not approved for telephone media or recordings. Not deployed. | Accepted (deployment pending) |
 

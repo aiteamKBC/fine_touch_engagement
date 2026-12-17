@@ -1,0 +1,509 @@
+"""Business CRM API (B040 / T028). Views handle HTTP only: validation, permissions and delegation
+to selectors and services (T003). Contracts: Engineering/API_CONTRACTS.md §10.
+
+Authorisation (D13), enforced on every endpoint:
+- business.view_customers   customers directory, Customer 360 (agents and Super Admins)
+- business.manage_customers create customers, update names and add contacts
+- business.view_catalogue   product catalogue and product details
+- business.view_sales       sales, orders and payments; sales figures inside other screens
+- business.view_quotes      quotation requests and opportunities (with requester contact)
+- business.view_reports     business dashboard and reports
+- business.review_data      identity review, product links, test records, held historical rows
+The channel filter narrows data; it never widens access.
+"""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from rest_framework import status
+from rest_framework.permissions import BasePermission
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.business import finance, selectors, services
+from apps.business import permissions as p
+from apps.business.api import serializers as s
+from apps.core.errors import DomainError
+from apps.core.request_context import RequestContext
+
+
+def _query(serializer_class, request: Request) -> dict:
+    serializer = serializer_class(data=request.query_params)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
+
+
+def _body(serializer_class, request: Request) -> dict:
+    serializer = serializer_class(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
+
+
+def _ok(data, code=status.HTTP_200_OK) -> Response:
+    response = Response(data, status=code)
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def _can(request: Request, permission: str) -> bool:
+    return request.user.has_perm(permission)
+
+
+class AnyBusinessAccess(BasePermission):
+    def has_permission(self, request, view):
+        return any(
+            perm().has_permission(request, view)
+            for perm in (p.CanViewCustomers, p.CanViewCatalogue, p.CanViewSales, p.CanViewReports)
+        )
+
+
+# --- reference ----------------------------------------------------------------------------------
+class ChannelsView(APIView):
+    permission_classes = [AnyBusinessAccess]
+
+    def get(self, request):
+        return _ok({"channels": selectors.channels()})
+
+
+# --- dashboard and reports ----------------------------------------------------------------------
+class DashboardView(APIView):
+    permission_classes = [p.CanViewReports]
+
+    def get(self, request):
+        q = _query(s.SalesQuery, request)
+        return _ok(
+            selectors.dashboard(
+                channel=q["channel"], date_from=q["date_from"], date_to=q["date_to"]
+            )
+        )
+
+
+class SalesReportView(APIView):
+    permission_classes = [p.CanViewReports]
+
+    def get(self, request):
+        q = _query(s.SalesQuery, request)
+        return _ok(
+            selectors.sales_report(
+                channel=q["channel"],
+                source=q["source"],
+                date_from=q["date_from"],
+                date_to=q["date_to"],
+                group=q["group"],
+            )
+        )
+
+
+# --- sales and payments -------------------------------------------------------------------------
+class SalesView(APIView):
+    permission_classes = [p.CanViewSales]
+
+    def get(self, request):
+        q = _query(s.SalesQuery, request)
+        return _ok(
+            selectors.sales(
+                channel=q["channel"],
+                source=q["source"],
+                date_from=q["date_from"],
+                date_to=q["date_to"],
+                order_status=q.get("order_status") or None,
+                payment_status=q.get("payment_status") or None,
+                financial_class=q.get("financial_class") or None,
+                financial_classes=q["financial_classes"] or None,
+                orders_only=q["orders_only"],
+                receivable=q.get("receivable") or None,
+                suspected_test=q["suspected_test"],
+                qualifying_only=q["qualifying_only"],
+                product_ref=q["product_ref"] or None,
+                q=q["q"],
+                include_test=q["include_test"],
+                sort=q["sort"],
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
+
+
+class SaleDetailView(APIView):
+    permission_classes = [p.CanViewSales]
+
+    def get(self, request, sale_key: str):
+        data = selectors.sale_detail(sale_key, with_contact=True)
+        if not _can(request, p.REVIEW_DATA):
+            data["identity_review"] = None  # review details belong to data reviewers
+        return _ok(data)
+
+
+class BuyersView(APIView):
+    """Customers behind the dashboard Buyers / Repeat buyers figures (names: customer access;
+    purchase values: sales access)."""
+
+    permission_classes = [p.CanViewReports, p.CanViewCustomers]
+
+    def get(self, request):
+        q = _query(s.BuyersQuery, request)
+        return _ok(
+            selectors.buyers(
+                channel=q["channel"],
+                date_from=q["date_from"],
+                date_to=q["date_to"],
+                min_purchases=q["min_purchases"],
+                page=q["page"],
+                page_size=q["page_size"],
+                with_sales=_can(request, p.VIEW_SALES),
+            )
+        )
+
+
+class ProductSalesView(APIView):
+    """Confirmed sale lines behind one dashboard top-products entry."""
+
+    permission_classes = [p.CanViewSales]
+
+    def get(self, request):
+        q = _query(s.SalesQuery, request)
+        if not q["product_ref"]:
+            raise DomainError(code="product_ref_required", fields={"product_ref": ["required"]})
+        return _ok(
+            selectors.product_sales(
+                channel=q["channel"],
+                date_from=q["date_from"],
+                date_to=q["date_to"],
+                product_ref=q["product_ref"],
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
+
+
+class PaymentsView(APIView):
+    permission_classes = [p.CanViewSales]
+
+    def get(self, request):
+        q = _query(s.SalesQuery, request)
+        return _ok(
+            selectors.payments(
+                channel=q["channel"],
+                source=q["source"],
+                date_from=q["date_from"],
+                date_to=q["date_to"],
+                kind=q.get("kind") or None,
+                status=q.get("payment_status") or None,
+                basis=q.get("basis") or None,
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
+
+
+# --- customers ----------------------------------------------------------------------------------
+class CustomersView(APIView):
+    def get_permissions(self):
+        return [p.CanManageCustomers()] if self.request.method == "POST" else [p.CanViewCustomers()]
+
+    def get(self, request):
+        q = _query(s.CustomerQuery, request)
+        return _ok(
+            selectors.customers(
+                channel=q["channel"],
+                q=q["q"],
+                stage=q.get("stage") or None,
+                status=q["status"],
+                sort=q["sort"],
+                page=q["page"],
+                page_size=q["page_size"],
+                with_sales=_can(request, p.VIEW_SALES),
+            )
+        )
+
+    def post(self, request):
+        data = _body(s.CustomerCreate, request)
+        registration = services.create_customer(
+            **data, actor=request.user, context=RequestContext.from_request(request)
+        )
+        return _ok(
+            {"customer_id": registration.customer_id, "created": registration.created},
+            status.HTTP_201_CREATED if registration.created else status.HTTP_200_OK,
+        )
+
+
+class CustomerDetailView(APIView):
+    def get_permissions(self):
+        return (
+            [p.CanManageCustomers()] if self.request.method == "PATCH" else [p.CanViewCustomers()]
+        )
+
+    def get(self, request, customer_id: UUID):
+        return _ok(
+            selectors.customer_profile(
+                customer_id,
+                with_sales=_can(request, p.VIEW_SALES),
+                with_review=_can(request, p.REVIEW_DATA),
+            )
+        )
+
+    def patch(self, request, customer_id: UUID):
+        data = _body(s.CustomerUpdate, request)
+        version = data.pop("expected_version")
+        new_version = services.update_customer(
+            customer_id,
+            expected_version=version,
+            changes=data,
+            actor=request.user,
+            context=RequestContext.from_request(request),
+        )
+        return _ok({"version": new_version})
+
+
+class CustomerContactsView(APIView):
+    permission_classes = [p.CanManageCustomers]
+
+    def post(self, request, customer_id: UUID):
+        data = _body(s.ContactCreate, request)
+        contact_id = services.add_contact(
+            customer_id, **data, actor=request.user, context=RequestContext.from_request(request)
+        )
+        return _ok({"contact_id": contact_id}, status.HTTP_201_CREATED)
+
+
+class CustomerTimelineView(APIView):
+    permission_classes = [p.CanViewCustomers]
+
+    def get(self, request, customer_id: UUID):
+        q = _query(s.ListQuery, request)
+        data = selectors.customer_timeline(
+            customer_id, channel=q["channel"], page=q["page"], page_size=q["page_size"]
+        )
+        if not _can(request, p.VIEW_SALES):
+            for row in data["results"]:
+                row["amount"] = None
+        return _ok(data)
+
+
+class CustomerSalesView(APIView):
+    """A customer's orders and sales (agents included: work-related, D13)."""
+
+    permission_classes = [p.CanViewCustomers]
+
+    def get(self, request, customer_id: UUID):
+        q = _query(s.SalesQuery, request)
+        data = selectors.sales(
+            channel=q["channel"],
+            source=q["source"],
+            date_from=None,
+            date_to=None,
+            customer_id=customer_id,
+            include_test=True,
+            page=q["page"],
+            page_size=q["page_size"],
+        )
+        if not _can(request, p.VIEW_SALES):
+            # Agents see which orders exist and their status, never the amounts (D13).
+            for row in data["results"]:
+                for field in selectors.SALE_AMOUNT_FIELDS:
+                    row[field] = None
+            data["summary"] = {
+                key: (None if key.endswith("_value") else value)
+                for key, value in data["summary"].items()
+            }
+            data["summary"]["incomplete"] = finance.without_values(
+                data["summary"].get("incomplete")
+            )
+        return _ok(data)
+
+
+# --- catalogue ----------------------------------------------------------------------------------
+class ProductsView(APIView):
+    permission_classes = [p.CanViewCatalogue]
+
+    def get(self, request):
+        q = _query(s.ProductQuery, request)
+        return _ok(
+            selectors.products(
+                channel=q["channel"],
+                q=q["q"],
+                status=None if q["status"] == "all" else q["status"],
+                product_type=q["product_type"] or None,
+                is_set=q["is_set"],
+                availability=q.get("availability") or None,
+                linked=q["linked"],
+                sort=q["sort"],
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
+
+
+class ProductDetailView(APIView):
+    permission_classes = [p.CanViewCatalogue]
+
+    def get(self, request, product_key: str):
+        return _ok(selectors.product_detail(product_key, with_sales=_can(request, p.VIEW_SALES)))
+
+
+class MasterCatalogueView(APIView):
+    permission_classes = [p.CanViewCatalogue]
+
+    def get(self, request):
+        q = _query(s.ListQuery, request)
+        return _ok(
+            selectors.master_catalogue(
+                channel=q["channel"], q=q["q"], page=q["page"], page_size=q["page_size"]
+            )
+        )
+
+
+# --- quotation requests, opportunities ------------------------------------------------------------
+class QuotesView(APIView):
+    permission_classes = [p.CanViewQuotes]
+
+    def get(self, request):
+        q = _query(s.SalesQuery, request)
+        return _ok(
+            selectors.quote_requests(
+                channel=q["channel"],
+                include_test=q["include_test"],
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
+
+
+class QuoteDetailView(APIView):
+    permission_classes = [p.CanViewQuotes]
+
+    def get(self, request, quote_key: str):
+        return _ok(selectors.quote_detail(quote_key))
+
+
+class OpportunitiesView(APIView):
+    permission_classes = [p.CanViewQuotes]
+
+    def get(self, request):
+        q = _query(s.ListQuery, request)
+        return _ok(
+            selectors.opportunities(channel=q["channel"], page=q["page"], page_size=q["page_size"])
+        )
+
+
+# --- reviews ------------------------------------------------------------------------------------
+class IdentityReviewsView(APIView):
+    permission_classes = [p.CanReviewData]
+
+    def get(self, request):
+        q = _query(s.ListQuery, request)
+        status_value = request.query_params.get("status") or "open"
+        if status_value not in ("open", "linked", "created", "dismissed"):
+            status_value = "open"
+        return _ok(
+            selectors.identity_reviews(
+                channel=q["channel"], status=status_value, page=q["page"], page_size=q["page_size"]
+            )
+        )
+
+
+class IdentityReviewActionView(APIView):
+    permission_classes = [p.CanReviewData]
+
+    def post(self, request, review_id: UUID, action: str):
+        if action == "link":
+            data = _body(s.ReviewLink, request)
+            review = services.review_link(
+                review_id,
+                data["customer_id"],
+                actor=request.user,
+                context=RequestContext.from_request(request),
+            )
+        elif action == "create":
+            review = services.review_create(review_id, actor=request.user)
+        else:
+            data = _body(s.ReviewDismiss, request)
+            review = services.review_dismiss(
+                review_id, mark_test=data["mark_test"], actor=request.user
+            )
+        return _ok({"id": review.pk, "status": review.status, "customer_id": review.customer_id})
+
+
+class ProductSuggestionsView(APIView):
+    permission_classes = [p.CanReviewData]
+
+    def get(self, request):
+        q = _query(s.ListQuery, request)
+        return _ok(
+            selectors.product_suggestions(
+                channel=q["channel"], page=q["page"], page_size=q["page_size"]
+            )
+        )
+
+
+class MasterDecisionView(APIView):
+    permission_classes = [p.CanReviewData]
+
+    def post(self, request, master_id: UUID):
+        data = _body(s.Decision, request)
+        decided = services.decide_master(master_id, confirm=data["confirm"], actor=request.user)
+        return _ok({"decided_links": decided})
+
+
+class ProductLinkView(APIView):
+    """Link a listing to an existing master product, or create one from the listing."""
+
+    permission_classes = [p.CanReviewData]
+
+    def post(self, request, product_key: str):
+        if "master_product_id" in request.data:
+            data = _body(s.LinkToMaster, request)
+            link = services.link_listing_to_master(
+                product_key=product_key, master_id=data["master_product_id"], actor=request.user
+            )
+            return _ok({"master_product_id": link.master_product_id}, status.HTTP_201_CREATED)
+        data = _body(s.NewMaster, request)
+        master = services.link_listing_to_new_master(
+            product_key=product_key,
+            kind=data["kind"],
+            name_ar=data["name_ar"],
+            name_en=data["name_en"],
+            product_code=data.get("product_code") or None,
+            actor=request.user,
+        )
+        return _ok({"master_product_id": master.pk}, status.HTTP_201_CREATED)
+
+
+class TestRecordsView(APIView):
+    permission_classes = [p.CanReviewData]
+
+    def get(self, request):
+        q = _query(s.ListQuery, request)
+        return _ok(
+            selectors.test_records(channel=q["channel"], page=q["page"], page_size=q["page_size"])
+        )
+
+    def post(self, request):
+        from apps.crm import review_services
+
+        data = _body(s.TestMark, request)
+        mark = review_services.mark_test_record(**data, actor=request.user)
+        return _ok({"id": mark.pk, "status": mark.status}, status.HTTP_201_CREATED)
+
+
+class TestRecordWithdrawView(APIView):
+    permission_classes = [p.CanReviewData]
+
+    def post(self, request, mark_id: UUID):
+        from apps.crm import review_services
+
+        mark = review_services.withdraw_test_mark(mark_id, actor=request.user)
+        return _ok({"id": mark.pk, "status": mark.status})
+
+
+class HeldHistoricalRowsView(APIView):
+    permission_classes = [p.CanReviewData]
+
+    def get(self, request):
+        q = _query(s.ListQuery, request)
+        reason = request.query_params.get("reason") or None
+        return _ok(
+            selectors.held_historical_rows(reason=reason, page=q["page"], page_size=q["page_size"])
+        )

@@ -76,7 +76,7 @@ Fields:
 | Column | PostgreSQL type | Null | Default | Key | Constraints / notes |
 |---|---|---|---|---|---|
 | id | uuid | no | `uuid7()` (app) | PK | — |
-| customer_id | uuid | no | — | FK → `customers_customer.id` | `PROTECT` |
+| customer_id | uuid | no | — | FK → `crm.customer.id` (schema `crm`, B035) | `PROTECT` |
 | assignee_id | uuid | no | — | FK → `accounts_user.id` | `PROTECT` |
 | source_call_id | uuid | yes | — | FK → `calls_call.id` | `PROTECT`; originating call, if any |
 | source | varchar(16) | no | — | — | CHECK IN (`manual`,`automation`) |

@@ -4,8 +4,8 @@
 |---|---|
 | **ID** | T012 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
-| **Status** | **Blocked** |
+| **Last updated** | 2026-12-14 |
+| **Status** | **Blocked** (B016, B024, B025) · storage port with `disabled` and `filesystem` backends built in [T026](./T026-recording-processing-and-quality-evaluation-foundation.md) |
 | **Approved by owner** | No |
 
 ## 1. Technical context
@@ -59,3 +59,4 @@ Not applicable until unblocked.
 | Date | Change | Status |
 |---|---|---|
 | 2026-12-12 | Created in Phase 1 Stage A | Blocked |
+| 2026-12-14 | Storage port and disabled/filesystem backends built (T026); location and policy still undecided | Blocked |

@@ -104,6 +104,7 @@ export function completePasswordReset(token: string, password: string) {
 
 /** Where a signed-in user lands (UX only; the backend enforces access). */
 export function homePathFor(user: CurrentUser): string {
+  if (user.permissions.includes("calls.view_operations")) return "/operations";
   if (user.permissions.includes("accounts.manage_users")) return "/admin/users";
   if (user.permissions.includes("accounts.access_agent_workspace")) return "/agent";
   return "/account";

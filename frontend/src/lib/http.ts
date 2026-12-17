@@ -36,6 +36,20 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The server answered, but its response does not match the expected contract. Kept distinct
+ * from network failures so the interface does not report a connection problem.
+ */
+export class UnexpectedResponseError extends Error {
+  readonly path: string;
+
+  constructor(path: string, cause: z.ZodError) {
+    super(`Unexpected response from ${path}`, { cause });
+    this.name = "UnexpectedResponseError";
+    this.path = path;
+  }
+}
+
 export function readCookie(name: string): string | null {
   for (const part of document.cookie.split(";")) {
     const [key, ...rest] = part.trim().split("=");
@@ -127,7 +141,9 @@ export async function requestJson<S extends z.ZodType>(
 ): Promise<z.infer<S>> {
   const response = await send(path, options);
   const body: unknown = await response.json();
-  return schema.parse(body);
+  const result = schema.safeParse(body);
+  if (!result.success) throw new UnexpectedResponseError(path, result.error);
+  return result.data;
 }
 
 /** For endpoints that answer 204 No Content. */

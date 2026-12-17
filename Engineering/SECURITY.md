@@ -59,6 +59,9 @@ Last updated: 2026-12-12. Governed by:
 | Agent workspace | `accounts.access_agent_workspace` | ❌ (own account page instead) | ✅ |
 | Own account: details, language, password; recovery codes (only with MFA enabled, i.e. Super Admins) | signed in | ✅ | ✅ (no MFA for Agents) |
 | System status: detailed diagnostics (`GET /api/v1/system/status/`, page `/status`) | role rule: Super Admin with an MFA-verified session (`IsMfaVerifiedSuperAdmin`) | ✅ | ❌ |
+| Set **own** availability; place, answer, decline, hold, resume, mute, unmute and end **own** calls; own call history and details; simulate the customer on own simulated calls (Phase 3A) | `calls.handle_calls` | ❌ | ✅ |
+| Operations overview (agent availability, today's figures, calls in progress), organisation-wide call history and details (Phase 3A) | `calls.view_operations` | ✅ | ❌ |
+| Start a simulated incoming call for an agent; simulate caller/customer behaviour on any simulated call (Phase 3A; only while the simulated provider is active) | `calls.run_simulation` (with `calls.view_operations`) | ✅ | ❌ |
 
 **Privilege-escalation guards** (service layer):
 - A user cannot change their own role, or suspend or reset their own account.
@@ -72,6 +75,17 @@ Last updated: 2026-12-12. Governed by:
 
 **System status access (2026-12-12, owner request "Restrict System Status Access"):** technical diagnostics (dependency checks, version, server time) are served only to a signed-in Super Admin whose current session completed MFA. The rule is about the role itself, so it checks the role and the session's `mfa_verified` flag rather than a permission codename (no new permission or migration). The session middleware already rejects Super Admin sessions without MFA; the permission repeats the check at the view. Anonymous visitors and Agents are refused (403) and the frontend never requests the diagnostics for them. The public `GET /api/v1/health/` probe remains for monitoring and returns the overall state only. The WebSocket `/ws/health/` reveals only whether the caller is signed in. Regression tests: `apps/core/tests/test_health.py`, `SystemStatusAccessDbTests` (tag `cloud`, BLOCKED), `frontend/src/pages/HomePage.test.tsx`.
 
+**Operations data ownership (Phase 3A, 2026-12-12, [T021](../TDR/T021-simulated-telephony-presence-and-call-operations.md)):**
+- Agent endpoints always act on `request.user`. Another agent's call returns 404 (no existence leak), and no endpoint changes another agent's availability. Agents cannot reach the overview, organisation history or simulation-start endpoints (403).
+- Super Admins see every call and every agent's availability. They cannot act on an agent's call (answer, hold, end); they can only simulate the remote party on simulated calls.
+- Monitoring is read-only: no listening in, whispering or barging.
+- Simulation endpoints return 404 unless `TELEPHONY_PROVIDER = "simulated"`. Simulation controls apply only to calls whose `provider` is `simulated`.
+- Starting a simulated incoming call is audited (`calls.simulated_incoming_call`, agent id and `simulated: true`). Phone numbers are never written to the audit log or to call-event payloads.
+- Sign-out, session revocation, expiry and role change end the agent's open call and set them Offline (`accounts.signals.sessions_ended`). A lost connection (no workspace refresh for 150 s) does the same.
+- The permissions were seeded additively by migration `calls.0002`. MFA, CSRF, session policy and audit are unchanged.
+
+Regression tests: `apps/calls/tests/test_api_offline.py` (offline) and `apps/calls/tests/test_operations_db.py` (tag `cloud`, BLOCKED); frontend `src/pages/Operations.test.tsx`.
+
 The Supervisor role (B030) does not exist yet. Frontend route guards are UX only.
 
 ## 5. Production hardening (Proposed, T014; not yet applicable)
@@ -79,6 +93,27 @@ The Supervisor role (B030) does not exist yet. Frontend route guards are UX only
 
 ## 6. Data protection
 Personal data: staff identities now; customer phone numbers and names, recordings and transcripts later. Regulated by Egypt PDPL (Law 151/2020). Legal review required (B016, B024, B026). No external AI calls and no recordings exist.
+
+## 6a. Shared CRM access (B035/T022, 🟢 schema · 🟡 external role)
+- Schema `crm` holds the shared customer master. Only the schema owner (the Engagement Center) has privileges on it; PUBLIC has none (schema `USAGE` revoked, EXECUTE revoked on every function). Verified read-only 2026-12-13.
+- All reads and writes go through 19 `SECURITY DEFINER` operations (17 from `crm.0002`; `resolve_customer_by_phone` and `advance_lifecycle_stage` from `crm.0004`, B036/T023) with `search_path` pinned to `pg_catalog, pg_temp`, schema-qualified objects and no dynamic SQL. They identify the caller by `session_user` (schema owner → Engagement Center; member of `crm_ecommerce` → e-commerce; anyone else refused, `CRM07`), force the e-commerce provenance, and refuse `agent_confirmed` verification and other systems' identities for the website.
+- Audit: every insert and update in `crm` writes `crm.customer_event` (changed field names only, DB login, caller context); deletes and audit tampering are refused by triggers.
+- Guest checkout (B036): a phone match never discloses or changes a profile. `resolve_customer_by_phone` returns only `(customer_id, created)`, never overwrites names, addresses or verification, and stores checkout numbers unverified. `get_customer` and `advance_lifecycle_stage` refuse the website even if granted. Purchase lifecycle stages need order-system evidence (trigger-enforced). The website must not reveal `created` to visitors.
+- Agents (B036): caller identification and call outcomes are limited to the agent's own calls (`calls.handle_calls`; another agent's call is 404). Identification shows only name, type, lifecycle stage, status and language; staff verify the caller before discussing sensitive information. Opportunities and call outcomes live in `public` and are never reachable by the website role.
+- Historical sales (B037/T024, built, not applied): schema `sales_history` with PUBLIC access revoked; Engagement Center only; no endpoint and no website grant. `crm.resolve_historical_customer` and `crm.record_historical_purchase` are Engagement Center only (CRM07 for anyone else) and never granted to the website. The import prints aggregates only; review files list row locations and reasons only; source workbooks and evidence stay in git-ignored `.local/`. The .xlsx reader refuses DTDs/entities and caps part sizes.
+- Proposed (not created, needs owner approval): group role `crm_ecommerce` (USAGE on `crm`, EXECUTE on 3 guest-checkout functions; narrowed from 18 on 2026-12-13) and login `ftec_ecommerce_app` (connection limit 10, timeouts, password set out of band). No table privileges, no DELETE/TRUNCATE/DDL, no access to employee, MFA, session, call, call-outcome, opportunity, presence or audit data. SQL and permission matrix: [integration/shared-crm/](./integration/shared-crm/README.md#11-proposed-database-role-and-permission-matrix).
+- Existing database-wide defaults inspected 2026-12-13: PUBLIC has `CONNECT` and `TEMPORARY` on the database and `USAGE` on schema `public` (object names visible, no data). Revoking them is optional hardening that changes existing permissions — separate approval.
+- Matching a phone number or e-mail returns candidate IDs only and never proves identity; customers are never merged automatically (B035 rules 1–3).
+
+## 6b. Telephony, real-time, recordings and diagnostics (🟢 implemented 2026-12-14, [T025](../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md), [T026](../TDR/T026-recording-processing-and-quality-evaluation-foundation.md))
+- **Provider event endpoint** (`POST /api/v1/telephony/providers/<code>/events/`): closed (404) unless the active adapter supports webhooks and `FTEC_TELEPHONY_WEBHOOK_SECRET` is set — closed in every environment today. When open: HMAC-SHA256 over timestamp and raw body with constant-time comparison, ±300 s window, one-time signatures, 64 KiB body limit, dedicated throttle, idempotent event ids (database unique constraint), and rejections without detail. **Limitation:** the one-time-signature cache is the Django cache, which is per process until cloud Redis exists; duplicate events are still neutralised by the database. Production exposure needs the provider's documented signature scheme, TLS, and ideally a source-IP allow-list at the proxy.
+- **DTMF:** keypad digits may be PINs or card numbers. They are sent to the provider and **never stored or logged**; only the digit count is recorded.
+- **Real-time** (`/ws/live/`): session-authenticated, same-origin, per-user and operations groups; messages carry no data (refresh hints only), so a leaked message reveals nothing.
+- **Diagnostics** (`operations/diagnostics/`, the System status page): MFA-verified Super Admin only; shows states and counters, never secrets, URLs, keys, numbers or customer records (`secret_configured` is a boolean).
+- **Recordings:** playback needs `recordings.play_recording` (Super Admin), is audited on every attempt, streamed with `no-store`, and only fetched after the user presses Play. Capture, storage and processing are switched off; only allow-listed engines can ever be configured, and none is external.
+- **Browser audio:** the device check runs locally (level meter and test tone); no audio leaves the browser. Only the result category (for example `ready`, `no_permission`) is sent.
+- **Test calls** never create or update customers in any directory and are excluded from figures by default.
+- **Permissions added:** `recordings.play_recording`, `recordings.manage_processing`, `quality.evaluate_calls` (seeded to Super Admin only).
 
 ## 7. Cloud development safety (B034)
 - Only the dedicated Fine Touch Neon project designated for development is used; connections to any other Neon project, LMS V2 / KBC resources or production are refused by endpoint pinning.
@@ -95,3 +130,4 @@ Personal data: staff identities now; customer phone numbers and names, recording
 - **Production settings:** no `config.settings.production` module exists yet (HSTS, SSL redirect, `SECURE_PROXY_SSL_HEADER`, shared Redis cache for throttling). Required before deployment.
 - **Database tests:** the flows are not covered by automated database tests, because no isolated test database exists (owner decision). See TDR T015.
 - **Server hardening:** HSTS, CSP, TLS and `check --deploy` are pending deployment on the existing Linux server.
+- **Operations (Phase 3A):** presence and call updates reach screens by polling (no WebSockets until cloud Redis exists). Lost-connection detection runs only when someone has the agent workspace or the overview open; the overview always shows the effective state. Call metadata retention is undecided (B025). Real telephony security (signed provider callbacks, SIP credentials, TLS/SRTP) applies only once B018 is decided.

@@ -69,11 +69,35 @@ Source: owner message of 2026-12-12, “Final Owner Authorization: Execute Phase
 - Least-privilege database roles before go-live.
 - Whether an isolated test database will ever be allowed (database-backed tests remain blocked).
 
+## Phase 3A — Operations and simulated telephony · status: ✅ **Implemented 2026-12-12** (owner prompt "Phase 3A — Engagement Center Operations & Simulated Telephony")
+Implemented under [T021](../TDR/T021-simulated-telephony-presence-and-call-operations.md): presence (interim B022 states), agent workspace, operations overview, call history, simulated provider, and additive migrations applied to Neon.
+
+**Outstanding decisions raised by Phase 3A** (none is approved by the implementation):
+1. **T011 acceptance:** accept the provider-neutral boundary pattern now in use (status stays Proposed until accepted).
+2. **B022:** wrap-up (after-call work) and its duration, an Away state, auto-away after a missed offer; confirm the interim state list (Available, Busy, On a call, On break, Offline).
+3. **Transfer:** not implemented. It needs B018 (PBX model), CallLeg (blocked) and B030 (who may receive transfers): warm or blind, and to agents or to external numbers?
+4. **B020 routing:** automatic distribution of incoming calls (in Phase 3A the Super Admin picks the agent for a simulated call).
+5. **Real-time push (T009/T010):** provision cloud Redis and workers so presence and calls can move from polling to WebSockets, and the disconnected-agent sweep can run on a schedule.
+6. **B025:** retention of call metadata, call events and presence history.
+7. **B030 / T005:** call and presence visibility for a future Supervisor role.
+8. **Simulation in production:** whether the simulated provider and its controls are disabled in production (`TELEPHONY_PROVIDER`), and whether simulated records are excluded from future KPIs (they are distinguishable by `provider`).
+9. **Isolated test database:** the Phase 3A database tests (`apps/calls/tests/test_operations_db.py`, tag `cloud`) remain BLOCKED until one is allowed.
+
+**Remaining Orange requirements before real calls (B018/B019, Phase 3B, not started):**
+- Carrier product and connectivity: SIP trunk, hosted PBX or CPaaS API.
+- Browser softphone and WebRTC gateway, and the media path.
+- Business phone numbers and concurrent channels.
+- The provider call and event identifiers and their vocabulary, mapped onto the implemented statuses and events.
+- Webhook or event delivery with signature verification.
+- Call-control API capabilities: hold, mute, transfer.
+- Recording availability and consent (B024).
+- Credentials and secret storage, network and TLS/SRTP requirements, costs (B017) and data residency (B016).
+
 ## Batch 3 — Owner discovery and legal input (in parallel; long lead time) · status: ⏳ Awaiting owner
 [B016](./B016-hosting-location-data-residency-and-regulatory-compliance.md) · [B017](./B017-infrastructure-budget-and-paid-service-approval.md) · [B018](./B018-telephony-carrier-and-connectivity-model-orange.md) · [B027](./B027-customer-master-data-and-crm-order-system-integration.md).
 
-## Batch 4 — Telephony pilot (Phase 3) · status: Blocked on B018
-B019, B020, B021, B022, B023, B024, B033, T009 (feature design), T011, T012.
+## Batch 4 — Telephony pilot (Phase 3B, real calls) · status: Blocked on B018
+B019, B020, B021, B022 (beyond the Phase 3A interim states), B023, B024, B033, T009 (feature design), T011, T012.
 
 ## Batch 5 — Later phases · status: Queued
 B025, B026, B028, B029, B030, B031, B032, T013.

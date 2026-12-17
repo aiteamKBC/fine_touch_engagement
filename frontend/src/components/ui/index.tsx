@@ -15,11 +15,12 @@ import {
   type ButtonHTMLAttributes,
   forwardRef,
   type InputHTMLAttributes,
+  type Ref,
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ApiError } from "../../lib/http";
+import { ApiError, UnexpectedResponseError } from "../../lib/http";
 
 export function Card({
   title,
@@ -54,7 +55,7 @@ export function Button({
   variant = "primary",
   className = "",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; ref?: Ref<HTMLButtonElement> }) {
   return <button type="button" {...props} className={`${VARIANTS[variant]} ${className}`} />;
 }
 
@@ -132,6 +133,7 @@ export function useErrorMessage() {
       if (error.status === 429) return t("errors.throttled");
       return t(`errors.${error.code}`, { defaultValue: t("errors.generic") });
     }
+    if (error instanceof UnexpectedResponseError) return t("errors.unexpected_response");
     return t("errors.network");
   };
 }

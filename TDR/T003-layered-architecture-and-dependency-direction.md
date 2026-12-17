@@ -68,4 +68,5 @@ Developers bypassing services. Mitigation: code review.
 | 2026-12-12 | Created in Phase 1 Stage A | Proposed |
 | 2026-12-12 | Owner approval (Batch 1). Approved as recommended. | Accepted |
 | 2026-12-12 | Foundation implementation recorded | Accepted |
+| 2026-12-13 | Scoped exception (owner decision B035, recorded in T022): the e-commerce backend may connect to PostgreSQL, but only to execute the approved operations in schema `crm`. All other integrations still use APIs or events. | Accepted |
 

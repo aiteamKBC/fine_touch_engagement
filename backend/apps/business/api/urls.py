@@ -1,0 +1,38 @@
+from django.urls import path, re_path
+
+from apps.business.api import views as v
+
+KEY = r"(?P<{name}>[a-z_]+:[A-Za-z0-9_:.\-]{{1,200}})"
+
+urlpatterns = [
+    path("crm/channels/", v.ChannelsView.as_view()),
+    path("crm/dashboard/", v.DashboardView.as_view()),
+    path("crm/dashboard/buyers/", v.BuyersView.as_view()),
+    path("crm/dashboard/product-sales/", v.ProductSalesView.as_view()),
+    path("crm/reports/sales/", v.SalesReportView.as_view()),
+    path("crm/sales/", v.SalesView.as_view()),
+    re_path(rf"^crm/sales/{KEY.format(name='sale_key')}/$", v.SaleDetailView.as_view()),
+    path("crm/payments/", v.PaymentsView.as_view()),
+    path("crm/customers/", v.CustomersView.as_view()),
+    path("crm/customers/<uuid:customer_id>/", v.CustomerDetailView.as_view()),
+    path("crm/customers/<uuid:customer_id>/contacts/", v.CustomerContactsView.as_view()),
+    path("crm/customers/<uuid:customer_id>/timeline/", v.CustomerTimelineView.as_view()),
+    path("crm/customers/<uuid:customer_id>/sales/", v.CustomerSalesView.as_view()),
+    path("crm/products/", v.ProductsView.as_view()),
+    re_path(rf"^crm/products/{KEY.format(name='product_key')}/$", v.ProductDetailView.as_view()),
+    re_path(rf"^crm/products/{KEY.format(name='product_key')}/link/$", v.ProductLinkView.as_view()),
+    path("crm/catalogue/", v.MasterCatalogueView.as_view()),
+    path("crm/quotes/", v.QuotesView.as_view()),
+    re_path(rf"^crm/quotes/{KEY.format(name='quote_key')}/$", v.QuoteDetailView.as_view()),
+    path("crm/opportunities/", v.OpportunitiesView.as_view()),
+    path("crm/review/identities/", v.IdentityReviewsView.as_view()),
+    re_path(
+        r"^crm/review/identities/(?P<review_id>[0-9a-f-]{36})/(?P<action>link|create|dismiss)/$",
+        v.IdentityReviewActionView.as_view(),
+    ),
+    path("crm/review/products/", v.ProductSuggestionsView.as_view()),
+    path("crm/review/products/<uuid:master_id>/decide/", v.MasterDecisionView.as_view()),
+    path("crm/review/test-records/", v.TestRecordsView.as_view()),
+    path("crm/review/test-records/<uuid:mark_id>/withdraw/", v.TestRecordWithdrawView.as_view()),
+    path("crm/review/historical/", v.HeldHistoricalRowsView.as_view()),
+]

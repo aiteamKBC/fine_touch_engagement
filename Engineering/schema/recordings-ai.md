@@ -4,9 +4,11 @@ Scope: metadata for call recordings and the AI pipeline (recording → transcrip
 
 Governing: [T012](../../TDR/T012-call-recording-storage.md) (Blocked), [T013](../../TDR/T013-ai-processing-boundary-speech-to-text-llm.md) (Proposed), [T010](../../TDR/T010-background-processing-celery.md) (Proposed), [B016](../../BRDs/B016-hosting-location-data-residency-and-regulatory-compliance.md), [B024](../../BRDs/B024-call-recording-coverage-and-consent.md), [B025](../../BRDs/B025-data-retention-and-deletion-periods.md), [B026](../../BRDs/B026-ai-transcription-summaries-and-qa-processing-location-and-co.md). Conventions: [database.md](../database.md).
 
-Last updated: 2026-12-12 · Status legend: 🟢 Implemented · 🔵 Approved requirement · 🟡 Proposed · 🔴 Blocked
+Last updated: 2026-12-14 ([T026](../../TDR/T026-recording-processing-and-quality-evaluation-foundation.md): recording metadata, processing jobs and quality evaluation implemented as a switched-off foundation) · Status legend: 🟢 Implemented · 🔵 Approved requirement · 🟡 Proposed · 🔴 Blocked
 
-> **Design proposal. No table in this document exists or may be created until it is approved (later batches).** Every entity here is 🔴 **Blocked**: field lists are **indicative** and exist so dependencies are visible. Recording coverage and consent (B024), storage location and residency (B016/T012), retention (B025) and AI provider and processing location (B026/T013) are undecided. Development data is synthetic only: no real recordings or transcripts in Neon.
+> **Update 2026-12-14 ([T026](../../TDR/T026-recording-processing-and-quality-evaluation-foundation.md)).** Three tables now exist as a **switched-off foundation**: `recordings_recording` (§1, replacing the proposal below), `recordings_processingjob` (§5) and `quality_qualityevaluation` (§6). Migrations `recordings.0001`/`0002` and `quality.0001`/`0002` were applied to the Fine Touch Neon database on 2026-12-14; they created **empty** tables and seeded the permissions `recordings.play_recording`, `recordings.manage_processing` and `quality.evaluate_calls` (Super Admin only). Recording policy is `off`, storage is `disabled` and no transcription or summary engine is approved, so no row can be created by real use until B024, B025, B026 and B016 are decided. The transcript and analysis tables (§2–§4) remain 🔴 Blocked: job results are held in `recordings_processingjob.result` until their design is approved.
+>
+> **Original note (2026-12-12): Design proposal. No table in this document exists or may be created until it is approved (later batches).** Every entity here is 🔴 **Blocked**: field lists are **indicative** and exist so dependencies are visible. Recording coverage and consent (B024), storage location and residency (B016/T012), retention (B025) and AI provider and processing location (B026/T013) are undecided. Development data is synthetic only: no real recordings or transcripts in Neon.
 
 ## ERD
 
@@ -65,7 +67,11 @@ erDiagram
 
 ---
 
-### 1. Recording — `recordings_recording` · 🔴 Blocked
+### 1. Recording — `recordings_recording` · 🟢 Implemented 2026-12-14 as a switched-off foundation ([T026](../../TDR/T026-recording-processing-and-quality-evaluation-foundation.md))
+
+Implemented columns: `id` uuid PK; `call_id` FK → `calls_call` PROTECT; `provider` varchar; `provider_recording_id` varchar (UNIQUE with provider, `recordings_recording_provider_unique`); `status` (`pending`, `available`, `failed`; CHECK `recordings_recording_status_valid`); `is_test` boolean; `storage_backend`, `storage_key`, `content_type` varchar; `size_bytes` bigint null; `sha256` varchar; `duration_seconds` integer null; `error_code` varchar; `announced_at` timestamptz; `stored_at` timestamptz null; timestamps. CHECK `recordings_recording_available_stored`: `available` requires a storage backend and key, a size, `stored_at` and a SHA-256 of 64 lowercase hex characters. Index `recording_call_idx` (call_id, announced_at). Playback is permission-gated and audited (`recordings.playback`). The proposal below is kept for the decisions still open.
+
+#### Original proposal (2026-12-12) · 🔴 Blocked
 | Attribute | Value |
 |---|---|
 | Owning module | `recordings` |
@@ -243,6 +249,40 @@ Indexes and access patterns
 
 Relationships and cardinality
 - Transcript 1 — 0..1 CallAnalysis.
+
+### 5. ProcessingJob — `recordings_processingjob` · 🟢 Implemented 2026-12-14 as a switched-off foundation ([T026](../../TDR/T026-recording-processing-and-quality-evaluation-foundation.md))
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | PK |
+| recording_id | uuid | FK → `recordings_recording` PROTECT |
+| kind | varchar | CHECK IN ('transcription','summary') |
+| language | varchar | CHECK IN ('ar-EG','en','auto') |
+| status | varchar | CHECK IN ('queued','running','succeeded','failed') |
+| engine | varchar | code of an approved engine; only `disabled` exists, which refuses every request |
+| attempts | integer | |
+| error_code | varchar | no raw error text |
+| result | jsonb null | CHECK `recordings_job_succeeded_has_result` |
+| requested_by_id | uuid | FK → `accounts_user` PROTECT |
+| started_at, finished_at, created_at, updated_at | timestamptz | |
+
+Partial UNIQUE `recordings_job_one_active_per_kind` (recording_id, kind) WHERE status IN ('queued','running').
+
+### 6. QualityEvaluation — `quality_qualityevaluation` · 🟢 Implemented 2026-12-14 ([T026](../../TDR/T026-recording-processing-and-quality-evaluation-foundation.md))
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | PK |
+| call_id | uuid | FK → `calls_call` PROTECT |
+| agent_id | uuid | FK → `accounts_user` PROTECT; the evaluated agent |
+| evaluator_id | uuid | FK → `accounts_user` PROTECT; CHECK `quality_evaluation_not_self` |
+| scorecard_version | varchar | e.g. `v1` (proposed scorecard awaiting owner confirmation) |
+| scores | jsonb | criterion → score |
+| score_percent | numeric null | CHECK `quality_evaluation_percent_range` (0–100) |
+| comment | varchar | |
+| status | varchar | CHECK IN ('draft','submitted'); `quality_evaluation_submitted_scored` |
+| is_test | boolean | evaluation of a test call |
+| submitted_at, created_at, updated_at | timestamptz | |
+
+UNIQUE `quality_evaluation_one_per_evaluator` (call_id, evaluator_id). Index `quality_eval_agent_idx`.
 
 ## Open questions
 1. B024: are all calls recorded? What notice or consent wording applies, and who may listen?

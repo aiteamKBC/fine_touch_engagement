@@ -1,0 +1,23 @@
+[Unit]
+Description=Fine Touch Engagement Center - Celery beat (call-centre maintenance every 5 s)
+After=network-online.target redis-server.service
+Wants=network-online.target
+Requires=redis-server.service
+
+[Service]
+# Exactly ONE beat instance may run against the database.
+User=finetouch
+Group=finetouch
+WorkingDirectory=/opt/finetouch-ec/backend
+EnvironmentFile=/etc/finetouch-ec/production.env
+StateDirectory=finetouch-ec
+ExecStart=/opt/finetouch-ec/backend/.venv/bin/celery -A config beat --schedule=/var/lib/finetouch-ec/celerybeat-schedule --loglevel=INFO
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

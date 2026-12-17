@@ -1,0 +1,77 @@
+# Central CRM — financial reporting definitions
+
+Status: **Implemented 2026-12-16** (owner prompt "Central CRM — Production-Grade Financial Data Quality and Synchronization Readiness"). Governing: [B040 §15](../../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md#15-financial-reporting-rules-owner-decision-2026-12-16), [T028](../../TDR/T028-central-crm-unified-data-model-and-selective-two-way-synchronisation.md), B039 import rules ([sales-history.md §9](./sales-history.md)).
+
+Code: `backend/apps/business/finance.py`. Every business selector uses it: dashboard, sales report, sales list and detail, payments, customer list, profile and timeline, product sales, top products and the channel filter. The Super Admin synchronisation monitor uses it as well. API fields: [API_CONTRACTS.md §6.1](../API_CONTRACTS.md#61-financial-figures-2026-12-16).
+
+## 1. Approved decisions
+| # | Decision | Source |
+|---|---|---|
+| F1 | **Option A (channel orders).** A delivered order that was not returned is a confirmed sale, whatever its payment status. | Owner, 2026-12-16 |
+| F2 | Confirmed sales, collected payments and outstanding receivables are separate figures. They are never added together. An unpaid delivered order is a receivable, never collected revenue. | Owner, 2026-12-16 |
+| F3 | **Historical sales follow B039.** A confirmed purchase is a sale with `payment_status = paid` and `total_amount > 0`. Returned, not-paid, unknown-status and zero-value rows are not purchases. | B039 (2026-12-15), confirmed 2026-12-16 |
+| F4 | Customer-register rows (layout `customer_register`) record a past relationship. They are not orders and not purchases. | B039 (sales-history.md §2.2) |
+
+## 2. Classification of every sale (`financial_class`)
+| Class | Channel orders | Historical sales |
+|---|---|---|
+| `confirmed` | Status mapped `counts_as_confirmed_sale` (Kent Fine Touch `delivered`; Kent WNL `DELIVERED`, not cancelled or refunded) | Paid and total above zero |
+| `returned` | Kent Fine Touch `returned`; Kent WNL `refunded_at` set | Payment status `returned` (ledger return entries) |
+| `cancelled` | Kent Fine Touch `cancelled`; Kent WNL `cancelled_at` set | — |
+| `open` | In progress (pending, confirmed, preparing, shipped) | — |
+| `not_paid` | — | Payment status `not_paid` |
+| `payment_unknown` | — | Payment status `unknown`: the January ledger, with no status column. The owner has not yet decided whether these sales were paid. |
+| `unclassified` | A status the owner has not mapped | Paid with a total of zero or less (none today) |
+| `register_record` | — | Customer-register row |
+
+The order of the rules is significant: cancelled and returned are decided before the confirmed flag, and the register check comes before every historical rule.
+
+## 3. Figures
+| Figure | Definition | Never |
+|---|---|---|
+| Orders, order value | Every order except register records (all classes) | — |
+| Confirmed sales (count, value) | Class `confirmed`; value = the order total. Channels: the total includes shipping. Historical: the net after deductions. | Unpaid historical sales, register rows, cancelled or returned orders |
+| Confirmed shipping | Shipping of confirmed channel orders. Historical shipping is not recorded and is counted as `confirmed_shipping_not_recorded`. | Treated as zero |
+| Gross collections | Payment records only: Kent Fine Touch `payment` rows with a successful status; ledger rows marked paid with a total above zero (B039); Kent WNL payment attempts in a **verified** successful state (none verified, see §5). Dated by payment date. | Taken from an order total; taken from a Kent WNL order's payment status |
+| Confirmed refunds | Refund records with an amount and a successful status | Historical return entries; refunds without an amount |
+| Net collections | Gross collections − confirmed refunds | — |
+| Outstanding receivables | Confirmed channel orders whose mapped payment status is unpaid or failed: total − verified collections. An unknown payment status or an unverifiable amount gives **no value**; the order is counted in `receivables_unverified`. Historical: none (B039 confirmed sales are paid). | Estimated from incomplete evidence |
+| Not confirmed | `payment_unknown`, `not_paid` and `unclassified`, each with its count and value | Counted as sales |
+| Suspected test records | Orders whose channel identity has an **open** `suspected_test_record` review. They stay in every total, and their share is shown: orders, value, confirmed value, receivables. | Excluded, classified or deleted automatically. Only staff-confirmed test records (`crm.confirmed_test_record`) are excluded. |
+| Currency | `currency` is set only when every record in the figure carries the same recorded currency; otherwise it is null and the UI shows plain amounts. `without_currency` counts the records concerned. | A default currency (the UI default `EGP` was removed) |
+
+## 4. Completeness flags (`incomplete`)
+Every figure set carries `incomplete`, a map from metric to reasons. The UI labels each flagged figure as "Incomplete" and gives the reasons.
+
+| Reason | Raised on | When |
+|---|---|---|
+| `amount_missing` | order value, returns, payment-unknown value, collections | A record in the figure has no amount: it is counted, not taken as zero |
+| `payment_status_unknown` | confirmed sales | Historical sales with unknown payment status exist in the scope (decision pending) |
+| `payment_evidence_missing` | receivables | A confirmed order's outstanding amount cannot be established |
+| `paid_without_verified_amount` | gross and net collections | A channel order is marked paid with no verified payment amount (Kent WNL) |
+| `refund_amount_missing` | net collections | A refund has no amount (Kent WNL records only the refund time) |
+| `returned_without_refund_record` | net collections | A returned order has a collected payment and no refund record |
+| `historical_returns_unverified` | net collections | Ledger return entries carry no refund evidence |
+| `currency_missing` | value figures | The currency is not recorded for a record in that figure |
+
+## 5. Kent WNL payment amount (resolved)
+- **Source schema** (read-only, 2026-12-16):
+  - `orders_order` carries `subtotal`, `shipping_fee`, `total` (= subtotal + shipping on every row), `payment_status`, `paid_at`, `refunded_at` and `cancel_fee`.
+  - `orders_paymentattempt` carries `amount_cents` (CHECK ≥ 0), `currency` and `state`.
+  - No CHECK constraint, enum or comment defines the `state` values, and the table has 0 rows.
+- **Before:**
+  - `unified.payment` built one "payment" row per order from `orders_order.total`.
+  - Had the order been marked paid, that row would have counted as collected revenue equal to the order total. This inferred a payment amount.
+- **After:**
+  - That row stays visible as `amount_basis = order_total_due` (the amount due). It is never collected.
+  - Collections come only from payment attempts in a state the owner confirms as "money received" (`KENT_WNL_COLLECTED_ATTEMPT_STATES`, empty today).
+  - A Kent WNL order marked paid without such an attempt counts in `paid_without_verified_amount`, and the collection figures are flagged incomplete.
+- **Today:** one order, `DELIVERED` / `PENDING`, total 8,520 (8,400 + 120 shipping). It is a confirmed sale (Option A), a receivable of 8,520, and 0 collected.
+
+## 6. Preserved data
+No source value or historical record is changed: the rules are read-only SQL over the `unified` views and the mirror and `sales_history` tables. Original statuses stay visible beside the unified ones (`source_order_status`, `source_payment_status`). `unified.customer_directory` (view) still holds its pre-rule sums. No API or screen reads them: the customer list recomputes them with these rules, so no view migration is needed.
+
+## Revision history
+| Date | Change |
+|---|---|
+| 2026-12-16 | Created: Option A, B039 historical rule, separate collections/refunds/receivables, completeness flags, suspected-test impact, Kent WNL payment amount resolution |

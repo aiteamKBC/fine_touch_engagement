@@ -10,6 +10,7 @@ const ACTION_GROUPS = [
   ["", "all"],
   ["auth.", "auth"],
   ["accounts.", "accounts"],
+  ["calls.", "calls"],
 ] as const;
 
 /** Read-only audit log (B015; audit.view_auditevent). */

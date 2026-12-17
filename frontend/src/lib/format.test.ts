@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDateTime, formatNumber } from "./format";
+import { formatDateTime, formatNumber, plainText } from "./format";
 
 const ARABIC_INDIC_DIGITS = /[٠-٩۰-۹]/;
 
@@ -30,5 +30,22 @@ describe("formatNumber (B009: Western digits)", () => {
     const text = formatNumber(1234567, "ar");
     expect(text).not.toMatch(ARABIC_INDIC_DIGITS);
     expect(text.replace(/\D/g, "")).toBe("1234567");
+  });
+});
+
+describe("plainText (channel descriptions that contain HTML)", () => {
+  it("turns tags into plain text with line breaks", () => {
+    expect(plainText("<strong>Title</strong><br />Line two<p>Para</p>")).toBe(
+      "Title\nLine two\nPara",
+    );
+  });
+  it("decodes entities and never keeps markup or runs scripts", () => {
+    const text = plainText('A &amp; B<script>window.hacked = 1</script><img src=x onerror="x">');
+    expect(text).toBe("A & Bwindow.hacked = 1");
+    expect((window as unknown as { hacked?: number }).hacked).toBeUndefined();
+  });
+  it("leaves plain text alone", () => {
+    expect(plainText("  Plain  ")).toBe("Plain");
+    expect(plainText(null)).toBe("");
   });
 });

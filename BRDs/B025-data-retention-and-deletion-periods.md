@@ -4,8 +4,8 @@
 |---|---|
 | **ID** | B025 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
-| **Status** | **Open** |
+| **Last updated** | 2026-12-14 |
+| **Status** | **Open** · no retention period applied yet |
 | **Priority** | P3 |
 | **Approval basis** | Not approved |
 
@@ -53,6 +53,7 @@ T006, T010, T012.
 | Date | Change | Notes |
 |---|---|---|
 | 2026-12-12 | Created | Created during Phase 1 Stage A discovery. Awaiting owner decision. |
+| 2026-12-14 | Foundation built switched off (T026): calls, events, outcomes, recordings, processing jobs and evaluations are kept without a retention period until this BRD is decided. No decision made. | Owner prompt "Pre-Telecom Integration Implementation" (2026-12-14), §11. The decision remains Open; the foundation cannot record, store or process anything until it is decided. |
 
 ## 14. Implementation and verification status
 Not started.

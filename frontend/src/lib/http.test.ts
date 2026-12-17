@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { ApiError, CSRF_BOOTSTRAP_PATH, CSRF_COOKIE_NAME, requestJson } from "./http";
+import {
+  ApiError,
+  CSRF_BOOTSTRAP_PATH,
+  CSRF_COOKIE_NAME,
+  requestJson,
+  UnexpectedResponseError,
+} from "./http";
 
 const schema = z.object({ ok: z.boolean() });
 
@@ -29,7 +35,10 @@ describe("requestJson", () => {
 
   it("rejects payloads that do not match the contract", async () => {
     stubFetch(200, { ok: "yes" });
-    await expect(requestJson("/api/v1/x/", schema)).rejects.toThrow();
+    const failure = requestJson("/api/v1/x/", schema);
+    // A contract mismatch is its own error type, never reported as a network failure.
+    await expect(failure).rejects.toBeInstanceOf(UnexpectedResponseError);
+    await expect(failure).rejects.not.toBeInstanceOf(ApiError);
   });
 
   it("throws ApiError for unexpected statuses", async () => {

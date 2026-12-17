@@ -1,12 +1,14 @@
 # API Contracts
 
-Last updated: 2026-12-12. Governed by:
+Last updated: 2026-12-14 (§5: pre-telecom operations, T025/T026). Governed by:
 - [T008](../TDR/T008-api-design-conventions.md) (**Accepted 2026-12-12**)
 - [T007](../TDR/T007-validation-strategy.md) (Accepted)
 - [T018](../TDR/T018-same-origin-frontend-backend-topology.md) (Accepted)
 - [T004](../TDR/T004-authentication-session-cookies-email-login-argon2.md) and [T005](../TDR/T005-authorization-and-roles.md) (Implemented)
 
-> **Implemented:** health (public minimal probe, Super Admin system status, WebSocket) and the complete Phase 2 identity and access API (§3). Frontend contracts (Zod): `frontend/src/features/auth/api.ts` and `frontend/src/features/users/api.ts`.
+> **Implemented:** health (public minimal probe, Super Admin system status, WebSocket), the complete Phase 2 identity and access API (§3), and the Phase 3A operations, presence and simulated-call API (§4, [T021](../TDR/T021-simulated-telephony-presence-and-call-operations.md)). Frontend contracts (Zod): `frontend/src/features/auth/api.ts`, `frontend/src/features/users/api.ts` and `frontend/src/features/calls/api.ts`.
+
+> **Database integration contract (not HTTP).** The shared CRM (B035/T022) exposes no HTTP endpoint. Its cross-application contract is a set of SQL operations in schema `crm` (contract 2.0.0 since 2026-12-13, B036/T023: guest checkout uses `crm.resolve_customer_by_phone`), documented in [integration/shared-crm/README.md](./integration/shared-crm/README.md). The agent endpoints for caller identification and call outcomes (§4.1) were added on 2026-12-13 (B036/T023). Historical sales (B037/T024) have **no** HTTP endpoint; they are imported by a management command and are not exposed to the website.
 
 ## 1. Conventions
 | Convention | Status |
@@ -16,8 +18,9 @@ Last updated: 2026-12-12. Governed by:
 | Session-cookie auth (`ftec_session`, HttpOnly, SameSite=Lax, Secure by default). Unsafe methods require `X-CSRFToken` from the `ftec_csrftoken` cookie, **including the anonymous sign-in and link endpoints** | 🟢 Implemented |
 | Default permission `IsAuthenticated` (deny by default); permission classes check permission codenames (T005) | 🟢 Implemented |
 | UTC ISO-8601 timestamps; `snake_case` keys; UUID string IDs | 🟢 Implemented |
-| Cursor pagination: `{"next", "previous", "results"}`, with `page_size` up to 100 (users) or 200 (audit) | 🟢 Implemented |
+| Cursor pagination: `{"next", "previous", "results"}`, with `page_size` up to 100 (users, calls) or 200 (audit) | 🟢 Implemented |
 | Error envelope `{"error": {"code", "message", "fields"}}`, always `Cache-Control: no-store`. Unexpected errors return `server_error` and never leak internals | 🟢 Implemented |
+| Frontend response validation (T007): a successful response that does not match its Zod contract raises `UnexpectedResponseError` (`frontend/src/lib/http.ts`) and is shown as “the server returned information that could not be displayed”, never as a connection failure (added 2026-12-13) | 🟢 Implemented |
 | `X-Request-ID` response header (echoes a well-formed request header, otherwise generated); also stored on audit events | 🟢 Implemented |
 | Rate limit: scope `auth`, 10 requests/min per client IP, on sign-in, MFA, link, password and logout endpoints → `429 throttled` | 🟢 Implemented (in-process cache until server Redis exists) |
 | Authentication responses are `Cache-Control: no-store` | 🟢 Implemented |
@@ -119,3 +122,222 @@ Tokens are never placed in URLs that reach the server. Links use the fragment (`
 | Method and path | Query | Response |
 |---|---|---|
 | `GET audit-events/` | `action` (prefix, e.g. `auth.`), `outcome`, `actor`, `user`, `cursor` | Page of `AuditEvent` = `{"id", "occurred_at", "actor": {"id", "email"} \| null, "actor_type", "action", "outcome", "target_type", "target_id", "ip_address", "metadata"}` |
+
+## 4. Phase 3A: operations, presence and simulated calls (🟢 implemented 2026-12-12, [T021](../TDR/T021-simulated-telephony-presence-and-call-operations.md))
+Frontend contracts (Zod): `frontend/src/features/calls/api.ts`. Every response is `Cache-Control: no-store`. Phone numbers are accepted with spaces, dashes, dots or brackets, and with a leading `00`; they are stored and returned in E.164 (`^\+[1-9][0-9]{6,14}$`).
+
+### 4.1 Agent workspace (requires `calls.handle_calls`; own data only, always `request.user`)
+| Method and path | Request | Response |
+|---|---|---|
+| `GET agent/workspace/` | — | `{"server_time", "simulation": bool, "presence": Presence, "active_call": Call \| null, "recent_calls": [Call ×5, ended calls]}`. Doubles as the heartbeat: the frontend polls it every 4 s, also in background tabs. |
+| `PUT agent/presence/` | `{"state"}` ∈ available, busy, break, offline | `Presence`. 409 `presence_on_call` during a call; 400 `invalid_presence_state`. |
+| `GET agent/calls/?direction=&status=&search=&date_from=&date_to=&cursor=&page_size=` | `status` also accepts `missed` = inbound missed **and** declined; `search` matches the digits of the number; dates are Cairo business days (inclusive) | Page of `Call` (25 per page, maximum 100), newest first. Own calls only. |
+| `POST agent/calls/` | `{"number", "request_key"?: uuid}` | 201 `Call` (outbound, `ringing`). The same `request_key` returns the same call. 400 `invalid_phone_number`; 409 `presence_not_ready` (not Available or Busy) or `call_in_progress`. |
+| `GET agent/calls/{id}/` | — | `CallDetail`; 404 if it is not the caller's call |
+| `POST agent/calls/{id}/{action}/` | action ∈ answer, decline, hold, resume, mute, unmute, hangup | `Call`. A repeat of an action already applied is a no-op (200). 409 `invalid_call_state` or `call_ended`; 404 not own call or unknown action. |
+| `POST agent/calls/{id}/simulate/{event}/` | event ∈ answered, no_answer, hangup, abandoned. Simulation mode and simulated calls only. | `Call`. 409 `invalid_call_state` when the event does not fit the call's state; 404 when simulation is disabled or it is not the caller's call. |
+| `GET agent/calls/{id}/customer/` (B036) | — | `CallerIdentification`. Read-only lookup of the call's number in the shared CRM; an unknown caller is `identified: false` and **no customer is created**. 404 if it is not the caller's call. |
+| `GET agent/calls/{id}/outcome/` (B036) | — | `{"outcome": CallOutcome or null}`; 404 if it is not the caller's call. |
+| `POST agent/calls/{id}/outcome/` (B036) | `{"outcome", "full_name"?, "preferred_language"?: "", ar or en, "interest_summary"? (≤ 500), "follow_up_due_at"?: ts, "note"? (≤ 2000)}`. `outcome` ∈ interested, follow_up_required, wants_to_order, general_enquiry, not_interested, closed_without_saving. `full_name`, `interest_summary` and `follow_up_due_at` only with the first three. | 201 `{"outcome": CallOutcome}`; 200 when the same outcome was already recorded (retry). 400 `invalid_choice`, `not_allowed_for_outcome`, `number_required`, `required` (`fields.full_name`: needed to create a new customer), `too_long`; 409 `outcome_not_available` (call still ringing), `outcome_already_recorded` (a different outcome exists); 404 not own call. The three saving outcomes resolve the caller's number in the shared CRM (an existing customer is kept unchanged; an unknown caller is created as a lead) and open an opportunity owned by the agent; `wants_to_order` also qualifies an active customer as prospect. The call record is never changed. |
+
+### 4.2 Operations (requires `calls.view_operations`; Super Admin)
+| Method and path | Request | Response |
+|---|---|---|
+| `GET operations/overview/` | — | `Overview` (below). Polled every 10 s. |
+| `GET operations/calls/?direction=&status=&search=&agent=&date_from=&date_to=&cursor=` | as 4.1, plus `agent` (uuid) | Page of `Call` with `agent`. All calls. |
+| `GET operations/calls/{id}/` | — | `CallDetail` |
+| `POST operations/simulation/incoming-calls/` | `{"agent_id", "number", "request_key": uuid}`. Also requires `calls.run_simulation`. | 201 `Call` (inbound, `ringing`, presented to that agent). The same `request_key` returns the same call. 409 `agent_unavailable` (the agent is not connected and Available); 404 unknown agent, or simulation disabled. Audited as `calls.simulated_incoming_call` (agent id and `simulated: true`; never the number). |
+| `POST operations/simulation/calls/{id}/{event}/` | event ∈ answered, no_answer, hangup, abandoned. Also requires `calls.run_simulation`. | `Call`; 409 `invalid_call_state`; 404 when disabled |
+
+### 4.3 Shapes
+- `Presence` = `{"state": offline|available|busy|break|on_call, "since": ts | null}`. The *effective* state is returned: an agent with no workspace refresh for 150 s is reported `offline`, with `since: null`.
+- `Call`:
+  - Fields: `{"id", "direction": inbound|outbound, "status", "remote_number", "agent": {"id", "full_name"} | null, "started_at", "answered_at", "ended_at", "end_reason", "on_hold", "muted", "simulated": bool, "total_seconds": int, "talk_seconds": int | null}`.
+  - `status` ∈ ringing, in_progress, completed, missed, declined, no_answer, cancelled, failed.
+  - `end_reason` is `""` while the call is open.
+  - `agent` is null in the agent's own endpoints.
+  - Durations: total = end − start; talk = end − answer. Both are computed against the server time while the call is open.
+  - `talk_seconds` is **null until the call is answered**: while a call rings, and for calls never answered (missed, declined, no answer, cancelled). Clients must accept null and show it as “no talk time”. (Clarified 2026-12-13: an earlier version of this line said 0, which did not match the implemented backend and caused the frontend to reject ringing calls.)
+- `CallerIdentification` = `{"identified": bool, "customer": {"id", "display_name", "customer_type", "lifecycle_stage": lead|prospect|customer|repeat_customer, "status": active|archived|merged, "preferred_language"} | null}`. Deliberately no contact details, addresses, orders or payment data: a number match is not proof of identity.
+- `CallOutcome` = `{"id", "call_id", "outcome", "customer_id": uuid | null, "customer_created": bool, "opportunity_id": uuid | null, "note", "recorded_at"}`.
+- `CallDetail` = `Call` + `{"initiated_by": person | null, "events": [{"id", "event_type", "source": provider|agent|system, "occurred_at", "actor": person | null, "applied": bool}]}`.
+- `Overview`:
+  - Fields: `{"server_time", "day_start", "simulation", "agents", "calls", "agent_rows", "live_calls": [Call], "recent_calls": [Call ×8]}`.
+  - `agents` = `{"total", "available", "busy", "on_call", "on_break", "offline"}`, counting active users with `calls.handle_calls` by effective state.
+  - `calls` = `{"incoming", "outgoing", "active", "completed", "missed", "average_talk_seconds": int | null}`. These are today's figures since `day_start` (00:00 Cairo). `missed` = inbound missed + declined. `active` = all calls open now. The average covers today's completed calls.
+  - `agent_rows`: `[{"id", "full_name", "state", "state_since", "connection_lost", "current_call": Call | null, "calls_today", "last_call_at"}]`.
+
+Error codes added on 2026-12-13 (B036): `not_allowed_for_outcome`, `number_required` (400), `outcome_not_available`, `outcome_already_recorded` (409); CRM codes passed through: `required`, `too_long`, `invalid_choice`, `invalid_phone` (400), `phone_belongs_to_another_customer`, `idempotency_conflict` (409).
+
+Error codes added in Phase 3A: `invalid_phone_number` (400, `fields.number`), `invalid_presence_state` (400), `presence_on_call`, `presence_not_ready`, `agent_unavailable`, `call_in_progress`, `invalid_call_state`, `call_ended` (all 409).
+
+## 5. Pre-telecom operations (🟢 implemented 2026-12-14, [T025](../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md), [T026](../TDR/T026-recording-processing-and-quality-evaluation-foundation.md))
+Frontend contracts (Zod): `frontend/src/features/calls/api.ts` and `frontend/src/features/operations/api.ts`. Every response is `Cache-Control: no-store`. This section **revises** §4 where they differ (marked "changed").
+
+### 5.1 Agent workspace additions (requires `calls.handle_calls`; own data only)
+| Method and path | Request | Response |
+|---|---|---|
+| `GET agent/workspace/` (changed) | — | §4.1 fields plus `"telephony": {"configured": bool, "test_mode": bool}`, `"settings": {"wrap_up_seconds", "offer_timeout_seconds", "dialing_mode"}`; `active_call` is an `ActiveCall` (below). |
+| `POST agent/presence/ready/` | `{}` | `Presence`. Ends after-call work now. 409 `not_in_wrap_up`. |
+| `PUT agent/devices/` | `{"status"}` ∈ ready, no_permission, no_microphone, unsupported, error | `Presence`. The browser's audio-check result; no audio is sent. |
+| `POST agent/calls/` (changed) | Exactly one of `{"number"}`, `{"callback_id"}` or `{"follow_up_id"}`, plus `"request_key"?: uuid` | 201 `Call`. Callback and follow-up calls take the number from their record (preview dialling). 400 when none or more than one source is given; 409 `wrap_up_in_progress`, `presence_not_ready`, `call_in_progress`, `callback_unavailable`, `capacity_reached`; 503 `telephony_not_configured`. |
+| `POST agent/calls/{id}/{action}/` (changed) | action ∈ answer, decline, hold, resume, mute, unmute, hangup | `Call`. **Decline returns an inbound call to the queue** (it no longer ends it). |
+| `POST agent/calls/{id}/dtmf/` | `{"digits"}` matching `[0-9*#]{1,32}` | `Call`. Connected and not on hold only. Only the digit count is recorded. 400 `invalid_digits`; 409 `invalid_call_state`. |
+| `GET agent/transfer-targets/` | — | `{"targets": [{"id", "full_name", "state", "available": bool}]}`: other active agents. |
+| `POST agent/calls/{id}/transfer/` | `{"target_agent_id": uuid, "mode": "blind" \| "attended"}` | `{"call": ActiveCall \| null}`. Blind: the caller is handed over and this leg ends (`transferred`). Attended: the caller is held and a consultation rings at the colleague. 409 `transfer_not_allowed`, `transfer_target_unavailable`. |
+| `POST agent/calls/{id}/transfer/{step}/` | step ∈ complete, cancel | `{"call": ActiveCall \| null}`. 409 `no_transfer_in_progress`, `transfer_not_ready` (colleague has not answered). |
+| `GET agent/calls/{id}/customer/` (changed) | — | `CallerIdentification` (below). Read-only; never creates a customer. |
+| `POST agent/calls/{id}/outcome/` (changed) | as §4.1 | `{"outcome": CallOutcome}` (below). Saving ends after-call work when `wrap_up_ends_on_outcome` is on. An unavailable customer directory never loses a lead: it is kept with registration `pending`. |
+| `GET agent/callbacks/` | — | `{"callbacks": [Callback]}`: open callbacks and the agent's own reservation. |
+| `POST agent/callbacks/{id}/{action}/` | action ∈ reserve, release, close; `close` takes `{"resolved": bool}` | `Callback`. 409 `callback_unavailable`, `callback_reservation_exists` (one reservation per agent). |
+| `GET agent/follow-ups/` | — | `{"follow_ups": [FollowUp]}`: the agent's open opportunities with a due date. |
+| `POST agent/follow-ups/{id}/{action}/` | action ∈ schedule (`{"due_at": ts}`), done (`{}`) | `FollowUp`. |
+| `GET agent/evaluations/` | — | The agent's own **submitted** quality evaluations. |
+| `POST agent/calls/{id}/simulate/{event}/` (changed) | event ∈ answered, no_answer, busy, failed, hangup, abandoned (each only when it fits the call). Test calls only. | `Call`. 404 unless the test adapter is active. |
+
+### 5.2 Operations additions (requires `calls.view_operations` unless stated)
+| Method and path | Request | Response |
+|---|---|---|
+| `GET operations/overview/` (changed) | — | §4.2 `Overview` plus `telephony`, `settings` (`max_concurrent_calls`, `queue_max_length`, `wrap_up_seconds`), `queued_calls: [Call]`; `agents.wrap_up`; `calls.queued`, `calls.test_calls_today`, `calls.open_callbacks`; `agent_rows[]` gain `wrap_up_until` and `device_status`. Test calls are excluded from today's figures. |
+| `GET operations/analytics/?date_from=&date_to=&include_test=` | dates `YYYY-MM-DD` (Cairo business days), at most 92 days; `include_test` default false | `{"date_from", "date_to", "include_test", "agents": [per-agent offered, handled, missed offers, outbound, talk and handling averages, leads, quality], "queue": {"arrived", "answered", "abandoned", "queue_timeout", "capacity_exceeded", "average_wait_seconds", "longest_wait_seconds", "service_level_percent", "service_level_seconds"}, "callbacks": {…}}`. 400 `invalid_range`. |
+| `GET operations/diagnostics/` | **MFA-verified Super Admin** | Telephony adapter and health, event-intake state and counters, routing and queue state, platform services (real-time, worker, last maintenance), customer directory, recording/storage/engine switches, call-centre settings. Never secrets, connection strings, numbers or customer data (only `secret_configured: bool`). |
+| `GET operations/calls/{id}/` (changed) | — | `CallDetail` plus `"outcome": CallOutcome \| null`. |
+| `POST operations/simulation/incoming-calls/` (changed) | `{"number", "request_key": uuid}` (no `agent_id`). Also requires `calls.run_simulation`; test adapter only. | 201 `Call`: the test call enters the queue and is routed like any inbound call (`ringing` with an agent, `queued`, or `missed`/`capacity_exceeded`). |
+| `POST operations/simulation/calls/{id}/{event}/` (changed) | event ∈ answered, no_answer, busy, failed, hangup, abandoned | `Call`. |
+| `GET operations/calls/{id}/recordings/` | — | `{"capture": {"policy", "storage", "transcription": bool, "summary": bool}, "recordings": [Recording with jobs]}`. Empty while recording is off. |
+| `GET operations/recordings/{id}/audio/` | requires `recordings.play_recording` | Audio stream, `no-store`; every attempt on an existing recording is audited (`recordings.playback`). 409 `recording_not_available`. |
+| `POST operations/recordings/{id}/processing/` | requires `recordings.manage_processing`; `{"kind": transcription\|summary, "language": ar-EG\|en\|auto}` | 202 job. 409 `processing_unavailable` (no engine approved — always today), `recording_not_available`. |
+| `GET quality/scorecard/` | — | The current scorecard version with criteria and weights (`v1`, proposed). |
+| `GET/PUT operations/calls/{id}/evaluations/` | PUT also requires `quality.evaluate_calls`; `{"scores": {criterion: score}, "comment", "submit": bool}` | Evaluations of the call. 400 `invalid_scores`; 400 `self_evaluation`; 409 `evaluation_submitted`, `call_not_evaluable`. |
+
+### 5.3 Provider event intake (machine-to-machine)
+`POST /api/v1/telephony/providers/{provider_code}/events/`
+- **Closed by default:** returns **404** unless the active adapter supports webhooks, its code matches `provider_code`, **and** `FTEC_TELEPHONY_WEBHOOK_SECRET` is set. Today no adapter supports webhooks, so the endpoint is closed in every environment.
+- **Authentication:** no session or CSRF. The default verifier (`apps/telephony/webhooks.py`) requires `x-ftec-timestamp` (Unix seconds) and `x-ftec-signature` = hex HMAC-SHA256 of `timestamp + "." + raw body` with the shared secret; constant-time comparison; ±300 s window; each signature accepted once. A real adapter may replace this with the provider's documented scheme (to be confirmed with the provider; none is assumed).
+- **Limits:** body ≤ 64 KiB (413 `payload_too_large`); throttle scope `telephony_webhook` (`FTEC_TELEPHONY_WEBHOOK_RATE`, default 600/min).
+- **Responses:** 200 `{"received", "applied", "duplicates", "unknown_calls"}`; 401 `webhook_rejected` and 400 `webhook_malformed` with no detail. A repeated provider event id is counted as a duplicate and has no effect (database unique constraint).
+
+### 5.4 Real-time hints
+`WS /ws/live/` (session cookie, same origin). On connect the server sends `{"type": "ready"}`; afterwards it sends data-free `{"type": "refresh", "topic"}` hints (`calls`, `presence`, `operations`) after commit, and clients refetch through the REST API. Close codes: **4401** not allowed (no retry), **4503** live updates unavailable (no channel layer: clients keep polling). Clients send `{"type": "ping"}` periodically and receive `{"type": "pong"}`.
+
+### 5.5 Shapes (changed or new)
+- `Presence` = `{"state": offline|available|busy|break|on_call|wrap_up, "since", "wrap_up_until": ts|null, "wrap_up_call_id": uuid|null, "device_status": unknown|ready|no_permission|no_microphone|unsupported|error, "device_checked_at": ts|null}`.
+- `Call` adds `"leg": customer|transfer|consult, "parent_call_id", "transfer_mode", "queued_at", "offered_at", "callback_id", "follow_up_id"`; `status` adds `queued`; `end_reason` adds `busy`, `queue_timeout`, `capacity_exceeded`, `transferred`, `transfer_cancelled`, `provider_failure`. `simulated: true` marks a **test call**.
+- `ActiveCall` = `Call` + `{"transfer": {"call_id", "leg", "mode", "status", "target": person|null} | null, "transferred_from": person|null}`.
+- `CallDetail.events[]` adds `"details": {}` with safe keys only (`digit_count`, `mode`, `reason`, `target_agent`, `offer`, `code`); never numbers or keypad digits.
+- `CallerIdentification` = `{"identified": bool, "state": identified|unidentified|unavailable|not_checked_test, "customer": {"reference", "display_name", "customer_type", "lifecycle_stage", "status", "preferred_language"} | null}`. **Replaces** `customer.id` with the directory `reference`.
+- `CallOutcome` = `{"id", "call_id", "outcome", "customer_reference", "registration": ""|registered|pending|not_registered_test, "customer_created", "opportunity_id", "note", "recorded_at"}`. **Replaces** `customer_id`.
+- `Callback` = `{"id", "number", "status": open|reserved|completed|cancelled, "source", "source_call_id", "simulated", "missed_count", "attempt_count", "reserved", "reserved_by_me", "reserved_until", "created_at", "updated_at"}`.
+- `FollowUp` = `{"id", "kind", "status", "contact_name", "contact_number", "interest_summary", "registration", "simulated", "origin_call_id", "follow_up_due_at", "follow_up_done_at", "overdue", "created_at"}`.
+
+### 5.6 Additions of 2026-12-14 (second round)
+- `telephony` in the workspace and overview gains `"state"` (simulated, not_configured, configured, healthy, unreachable) and `"available": bool`. While `available` is false, `POST agent/calls/`, answer, hold, resume, mute, unmute, DTMF and transfer return **503 `telephony_unavailable`** (or `telephony_not_configured`); decline and hang up stay possible. Diagnostics gain `telephony.available`.
+- A provider command that fails after it was accepted corrects the call: a failed originate or answer ends it `failed/provider_failure`; a failed hold, resume, mute or unmute is undone (system `resumed`/`held`/`unmuted`/`muted` event). Connectivity failures mark the service unreachable.
+- `POST agent/preview/next/` (`calls.handle_calls`): body `{"skip_callbacks": [uuid], "skip_follow_ups": [uuid]}` → `{"kind": "callback" | "follow_up" | null, "callback": Callback | null, "follow_up": FollowUp | null, "history": [{"id", "direction", "status", "end_reason", "started_at", "simulated", "agent": name | null}]}`. Reserves the chosen callback for the agent; never places a call.
+- `GET operations/recordings/?date_from=&date_to=&status=&agent=&include_test=` (`calls.view_operations`) → `{"capture", "recordings": [Recording + "call": {"id", "direction", "status", "started_at", "agent"}]}`, newest first, at most 200.
+- `GET operations/recordings/{id}/download/` (`recordings.play_recording`): attachment; audited as `recordings.download` (playback stays `recordings.playback`).
+- Recording jobs gain `"result"`: the validated transcript `{"segments": [{"start", "end", "speaker": agent|customer|"", "text"}]}` or summary `{"summary", "key_points", "customer_intent", "sentiment": positive|neutral|negative|mixed|"", "follow_up_actions", "topics"}` — only for users with `recordings.play_recording` and only for succeeded jobs. Engine output that does not validate fails the job (`invalid_engine_result`).
+- `GET quality/scorecard/` gains `"approved": bool`. While false, `PUT …/evaluations/` with `submit: true` returns **409 `scorecard_not_approved`**; drafts are accepted.
+- `GET operations/quality/queue/?include_test=` → `{"calls": [{"id", "direction", "started_at", "answered_at", "ended_at", "simulated", "agent", "my_draft"}]}`: answered, ended calls of the last 30 days without a submitted evaluation (excluding the viewer's own calls).
+- `GET operations/quality/evaluations/?agent=&status=&include_test=` → `{"evaluations": [Evaluation + "call"]}`.
+
+Error codes added on 2026-12-14: 400 `invalid_digits`, `invalid_range`, `invalid_scores`; 401 `webhook_rejected`; 400 `webhook_malformed`; 413 `payload_too_large`; 409 `wrap_up_in_progress`, `not_in_wrap_up`, `capacity_reached`, `callback_unavailable`, `callback_reservation_exists`, `transfer_not_allowed`, `transfer_target_unavailable`, `no_transfer_in_progress`, `transfer_not_ready`, `call_changed`, `recording_not_available`, `recording_storage_unavailable`, `processing_unavailable`, `evaluation_submitted`, `call_not_evaluable`; 400 `self_evaluation`; 503 `telephony_not_configured`, `telephony_unavailable`, `customer_directory_unavailable`; 409 `scorecard_not_approved`.
+
+## 6. Business CRM (🟢 implemented 2026-12-15, [B040](../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md), [T028](../TDR/T028-central-crm-unified-data-model-and-selective-two-way-synchronisation.md))
+Owner prompt "Integrated CRM Implementation". Prefix `/api/v1/crm/`. Views: `backend/apps/business/api/` (HTTP only); queries: `apps/business/selectors.py` (read-only SQL over schema `unified`); writes: `apps/business/services.py` and `apps/crm/review_services.py`. Frontend contract (Zod): `frontend/src/features/crm/api.ts`. Every response is `Cache-Control: no-store`. Amounts are JSON numbers (exact decimals on the server).
+
+**Permissions** (seeded by `business.0002`; D13). Agent: `business.view_customers`, `business.manage_customers`, `business.view_catalogue`. Super Admin: those plus `business.view_sales`, `business.view_quotes`, `business.view_reports`, `business.review_data`. Native superuser/staff accounts are refused. Without `view_sales`, every sales or payment amount is removed server-side: the customer list has no sales columns, the profile has no `*_value` fields (also per channel) and no value flags in `incomplete`, the timeline `amount` and the customer orders' `net_amount`, `collected_amount`, `receivable_amount` and summary values are `null`, and the product detail has no `sales` block.
+
+**Global channel parameter.** Every list and figure endpoint accepts `channel` ∈ `""`/`all` (every channel, plus historical sales where relevant, D14), `kent_wnl`, `kent_fine_touch`. Anything else → 400 `invalid_channel` (validated against `unified.channel`). Lists also take `page` (≥1), `page_size` (1–100), `q` (≤100 chars) and `sort` (allow-listed per endpoint); a list answers `{"results", "count", "page", "page_size"}`.
+
+| Method and path | Permission | Query / body | Response |
+|---|---|---|---|
+| `GET channels/` | any business permission | — | `{"channels": [{"code", "name_ar", "name_en"}]}` |
+| `GET dashboard/` | view_reports | `channel`, `date_from`, `date_to` | `{"totals": Figures + PaymentFigures, "by_source", "status_breakdown", "monthly", "monthly_undated", "top_products", "product_coverage", "customers", "work", "suspected_related_customers", "data_sources"}` (§6.2) |
+| `GET dashboard/buyers/` | view_reports + view_customers | `channel`, `date_from`, `date_to`, `min_purchases` ∈ 1/2, paging | list of `{"customer_id","display_name","lifecycle_stage","status","purchases","value","first_purchase_date","last_purchase_date","sources"}` + `"summary": {"customers","purchases","value","buyers","repeat_buyers"}` (§6.2; values `null` without view_sales) |
+| `GET dashboard/product-sales/` | view_sales | `product_ref` (required, as in `top_products`; else 400 `product_ref_required`), `channel`, dates, paging | order lines of that product in qualifying confirmed sales + `"summary": {"lines","orders","units","value","suspected_test_orders","currency"}` |
+| `GET reports/sales/` | view_reports | `channel`, `source` ∈ all/historical/channels, dates, `group` ∈ day/week/month/year | `{"totals", "series", "by_status", "by_source", "by_payment_method" (method lower-cased), "excluded_test_records"}` |
+| `GET sales/` | view_sales | `channel`, `source`, dates, `order_status`, `payment_status`, `financial_class` (§6.1), `financial_classes` (comma-separated, each validated), `orders_only`, `receivable` ∈ due/due_or_unverified, `suspected_test` (true/false), `qualifying_only`, `product_ref`, `q`, `include_test`, `sort` | list of `Sale` (+ `financial_class`, `collected_amount`, `receivable_amount`, `is_register_record`, `is_suspected_test`, `is_qualifying_purchase`, `shipping_amount`) + `"summary": Figures` of every matching record |
+| `GET sales/{sale_key}/` | view_sales | `sale_key` = `<source>:<id>` | `{"sale", "lines", "payments", "events", "contact", "identity_review"}` (`identity_review` = the review on this order, `null` without review_data); 404 `not_found` |
+| `GET payments/` | view_sales | `channel`, `source`, dates, `kind` ∈ payment/refund, `payment_status`, `basis` ∈ collected/refund_confirmed/net | list of `Payment` (+ `amount_basis` ∈ `payment_record`/`order_total_due`; an `order_total_due` row is never collected; + `collected`, `refund_confirmed`) + `"summary": PaymentFigures` + `"list_totals": {"records","amount" (refunds negative),"without_amount"}` of every matching record |
+| `GET customers/` | view_customers | `channel`, `q` (name, phone digits, email), `stage`, `status`, `sort` | list of `CustomerRow` (sales columns only with view_sales) |
+| `POST customers/` | manage_customers | `{"idempotency_key", "customer_type", "full_name", "organization_name", "preferred_language", "phone", "email"}` | 201 `{"customer_id","created":true}`; 200 `created:false` when the same idempotency key is replayed; a phone or email owned by another customer is refused; 400 validation (`contact_required` without phone or email) |
+| `GET customers/{id}/` | view_customers | — | `{"customer", "contacts", "addresses", "channel_identities", "channel_activity", "summary", "lifecycle_check"}` (+ `"test_review_evidence"` with review_data; §6.2) |
+| `PATCH customers/{id}/` | manage_customers | `{"expected_version", …fields}` | `{"version"}`; 409 `version_conflict` on a stale version |
+| `POST customers/{id}/contacts/` | manage_customers | `{"kind": phone\|email, "value", "make_primary"}` | 201 `{"contact_id"}` |
+| `GET customers/{id}/timeline/` | view_customers | `channel`, paging | list of `{"occurred_at","entry_type","channel_code","source_system","entry_key","status","amount","is_test"}` (sales, quotation requests, opportunities and call outcomes) |
+| `GET customers/{id}/sales/` | view_customers | `channel`, `source`, paging | as `GET sales/` for one customer (test records included); amounts `null` without view_sales |
+| `GET products/` | view_catalogue | `channel`, `q`, `status` ∈ active/hidden/deleted/all, `product_type`, `is_set`, `availability`, `linked`, `sort` | list of `ProductRow` + `"facets"` |
+| `GET products/{product_key}/` | view_catalogue | — | `{"product", "detail", "variants", "media", "components", "part_of_sets", "master", "suggestions"}` (+ `"sales"`, `"quote_requests"` with view_sales) |
+| `POST products/{product_key}/link/` | review_data | `{"master_product_id"}` or `{"kind","name_ar","name_en","product_code"?}` | 201 `{"master_product_id"}` |
+| `GET catalogue/` | view_catalogue | `channel`, `q` | master products plus unlinked listings |
+| `GET quotes/` | view_quotes | `channel`, `include_test` | list of `QuoteRow` with `awaiting_assignment` (no assignment rule yet: requests stay visible) |
+| `GET quotes/{quote_key}/` | view_quotes | — | the request, `detail` (contact and structured details) and any open `identity_review` |
+| `GET opportunities/` | view_quotes | `channel` | list of opportunities |
+| `GET review/identities/` | review_data | `channel`, `status` ∈ open/linked/created/dismissed | reviews with the channel record, candidate customers and (open reviews) `related_customers` sharing a contact |
+| `POST review/identities/{id}/{action}/` | review_data | `link` `{"customer_id"}`; `create` `{}`; `dismiss` `{"mark_test"}` | `{"id","status","customer_id"}`; 409 when already decided |
+| `GET review/products/` | review_data | `channel` | proposed master products with their links and evidence signals |
+| `POST review/products/{master_id}/decide/` | review_data | `{"confirm": bool}` | `{"decided_links"}`; 409 when already decided |
+| `GET/POST review/test-records/` | review_data | POST `{"channel","entity","source_pk","reason"}` | list / 201 `{"id","status"}` |
+| `POST review/test-records/{id}/withdraw/` | review_data | `{}` | `{"id","status"}` |
+| `GET review/historical/` | review_data | `reason`, paging | the 179 held historical rows (read-only) + `"reasons"` |
+
+Tests: `backend/apps/business/tests/test_api_offline.py`; live read-only checks: `.local/phase4/agent_leak.py` (not committed; see the implementation checkpoint); frontend `frontend/src/pages/Crm.test.tsx`.
+
+### 6.1 Financial figures (2026-12-16)
+Rules: [central-crm-financial-reporting.md](./schema/central-crm-financial-reporting.md) (B040 §15). Monetary keys end in `_value` (removed for users without `view_sales`).
+
+| Group | Keys |
+|---|---|
+| `Figures` (sales, per scope or group) | `orders`, `order_value`, `orders_without_amount`, `register_records`; `confirmed_sales`, `confirmed_sales_value`, `confirmed_without_amount`, `confirmed_shipping_value`, `confirmed_shipping_not_recorded`; `receivables`, `receivables_value`, `receivables_unverified`; `unclassified`(`_value`), `payment_unknown`(`_value`, `_without_amount`), `not_paid`(`_value`), `returns`(`_value`, `_without_amount`), `cancelled`(`_value`), `open_orders`, `open_value`; `without_currency`, `confirmed_without_currency`, `receivables_without_currency`, `currency` (set only when uniform); `suspected_test_orders`, `suspected_test_order_value`, `suspected_test_confirmed_sales`, `suspected_test_confirmed_value`, `suspected_test_receivables_value`; `incomplete` |
+| `PaymentFigures` | `gross_collections`(`_value`), `collections_without_amount`, `confirmed_refunds`(`_value`), `refunds_without_amount`, `net_collections_value`, `historical_returns`(`_value`), `collections_currency`, `collections_without_currency`, `paid_without_verified_amount`, `returned_without_refund_record`(`_value`); `incomplete` |
+| `financial_class` | `confirmed`, `open`, `returned`, `cancelled`, `payment_unknown`, `not_paid`, `unclassified`, `register_record` |
+| `incomplete` | `{metric: [reason]}`; reasons `amount_missing`, `payment_status_unknown`, `payment_evidence_missing`, `paid_without_verified_amount`, `currency_missing`, `refund_amount_missing`, `returned_without_refund_record`, `historical_returns_unverified` |
+
+Changed on 2026-12-16 (previous → now):
+- `collected_value`/`collected_payments` → `gross_collections_value`/`gross_collections`;
+- `refunds_value`/`refunds` (which counted ledger return entries) → `confirmed_refunds_value`/`confirmed_refunds` plus `historical_returns`;
+- `unclassified` now means "status not decided" only;
+- `orders` excludes register records;
+- `by_status` rows carry `financial_class` and `without_amount`;
+- the dashboard `monthly` rows add `receivables_value`;
+- the customer row adds `register_records`;
+- the timeline adds `financial_class`.
+
+Tests: `backend/apps/business/tests/test_finance_offline.py`, `frontend/src/features/crm/finance.test.tsx`.
+
+### 6.2 Business dashboard and drill-downs (2026-12-16)
+Owner prompt "Business Dashboard — Approved Implementation". Definitions: [B040 §15b](../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md); screen and drawer: [business-dashboard.md](./integration/business-dashboard.md).
+
+- **Qualifying purchase:** `financial_class = confirmed`, a resolved customer, not a suspected test record (confirmed test records are always excluded). It is exact by construction: `confirmed_sales = qualifying_purchases + suspected_test_confirmed_sales + confirmed_unidentified`.
+- **New `Figures` keys:** `qualifying_purchases`(`_value`), `confirmed_unidentified`(`_value`), `website_orders`, `website_order_value`, `historical_sales`, `historical_sales_value`.
+- **`status_breakdown`:** `{"website"?, "historical"?}`. Each holds `{"orders","value","without_amount","currency","rows"}`, and each row is `{"scope","status","financial_class","source_statuses","orders","value","without_amount","suspected_test_orders","currency","orders_share","value_share"}`. Shares are one-decimal strings of that scope's records (`null` when the scope is empty). Website orders are grouped by unified order status and financial class; historical sales are grouped by financial class. The two scopes are never mixed, and no status is hard-coded.
+- **`monthly`** rows add `confirmed_sales`. `monthly_undated` is `{"confirmed_sales","confirmed_sales_value"}` for confirmed sales without a date. The client shows months without data as zero.
+- **`top_products`** rows add `orders` and `suspected_test_orders`. They cover qualifying confirmed sales with product lines only; shipping is never included. `product_coverage` is `{"confirmed_sales","with_product_lines","with_product_lines_value","shipping_value","historical_without_lines"}`.
+- **`customers`:**
+  - `contacts`: all-time, active, every stage, not limited by dates.
+  - `leads`, `prospects`, `customers`, `repeat_customers`: lifecycle-stage counts.
+  - `buyers`: distinct customers with qualifying purchases in the channel and date range.
+  - `repeat_buyers`: buyers with two or more qualifying purchases.
+  - `qualifying_purchases`.
+
+  The previous key `total` was removed.
+- **`work`:** these are current open items, not limited by dates. Keys: `quote_requests`, `quote_requests_suspected_test`, `identity_reviews`, `identity_reviews_quote_contacts`, `identity_reviews_suspected_test`, `product_suggestions` (proposed master products) and `product_suggestion_links`. `suspected_related_customers` counts customers who share a contact with an open review that involves a suspected test record.
+- **`data_sources[]`** adds `automatic_updates_enabled`, `last_update_failed`, `open_conflicts` and `pending_changes`. `pending_changes` is always `null` (not measured outside an update cycle) and is never reported as 0.
+- **`customers/{id}/` `lifecycle_check`:** `{"qualifying_purchases","website_qualifying_purchases","supported_stage","consistent","pending_stage","automatic_updates_active"}`. This is what the channel-purchase lifecycle rule would do; it changes nothing (see `crm.0008`, prepared and not applied, in [central-crm-master-model.md](./schema/central-crm-master-model.md)). `test_review_evidence` lists the open reviews involving suspected test records that share a contact with this customer.
+- **Drill-down rule:** every drawer list is read with the same rules and filters as the figure it opens from. Its count and total come from the backend `summary` / `list_totals` of every matching record, never from the visible page.
+
+Tests: `backend/apps/business/tests/test_dashboard_offline.py`, `frontend/src/pages/CrmDashboard.test.tsx` and `frontend/src/components/SideDrawer.test.tsx`. Live read-only reconciliation: `.local/dashboard_impl/reconcile.py` (not committed).
+
+## 7. Channel synchronisation monitoring (🟢 implemented 2026-12-16, prepared migration not applied; [B040](../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md), [T028](../TDR/T028-central-crm-unified-data-model-and-selective-two-way-synchronisation.md))
+`GET /api/v1/system/sync/` — technical diagnostics, **MFA-verified Super Admins only** (`IsMfaVerifiedSuperAdmin`, like `system/status/`). Read-only; never connects to a channel database. Counts, codes, timestamps and exact decimal strings only; no personal data.
+
+| Key | Content |
+|---|---|
+| `generated_at`, `schema_ready` | `schema_ready=false` until `channel_sync.0002_hardening` is applied: measures that need it are `null` (unavailable), never 0 |
+| `fresh_limit_seconds`, `reconcile_limit_seconds` | 60 and 7,200: freshness and full-comparison limits |
+| `channels[]` | `code`, names, `status` (`healthy` only when proven: live, capture and schema verified, fresh, compared recently and cleanly, no failures; otherwise the most severe of `not_synchronising`, `paused`, `integrity_failure`, `failing`, `stale`, `drift`, `reconciliation_overdue`, `attention`), `issues[]`, state, capture status and detail, freshness, last success / event / comparison, failures and pause reason, `latency` (p50/p95/max ms, 24 h), `events` by status, `tables[]` (source rows, CRM rows, last result), `discrepancies` (summary by table/kind/cause and the 50 most recent, field names only), open `conflicts` by rule, open identity reviews, `outbound` by status, value-history changes (30 days), last 20 `runs`, `financial` data quality (suspected test orders, counted-as-sale-but-unpaid, orders without customer, unclassified status, missing amount/currency, refunds without amount or record, payments derived from order totals), `quotes` (Kent WNL) |
+| `historical` | historical sales quality, including `register_records` and `confirmed_in_reports` (the reporting rules, §6.1) vs `confirmed_by_import_rule` (B039 recomputed from the source columns); they must be equal (both 337 on 2026-12-16) |
+| `audit[]` | the 50 most recent `channel_sync.*` audit events (paused, resumed, enabled, disabled) |
+
+Tests: `backend/apps/channel_sync/tests/test_hardening_offline.py`, `frontend/src/features/sync/SyncMonitor.test.tsx`. Screen: System status (`/status`).

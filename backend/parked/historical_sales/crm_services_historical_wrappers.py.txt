@@ -1,0 +1,44 @@
+def resolve_historical_customer(
+    *,
+    phone: str,
+    full_name: str,
+    customer_type: str = v.INDIVIDUAL,
+    source_reference: str = "",
+    actor=None,
+    context: RequestContext | None = None,
+) -> Resolution:
+    """Historical import (B037): the owner of this phone number, or a new customer with
+    provenance `historical_import`. Same B036 rules as checkout resolution; never overwrites."""
+    row = call_operation(
+        "resolve_historical_customer",
+        {
+            "p_phone": phone,
+            "p_full_name": full_name,
+            "p_customer_type": customer_type,
+            "p_source_reference": source_reference,
+            **_tail(actor, context),
+        },
+    )
+    return Resolution(customer_id=row[0], created=row[1])
+
+
+def record_historical_purchase(
+    customer_id: UUID,
+    *,
+    paid_purchases: int,
+    evidence_reference: str,
+    actor=None,
+    context: RequestContext | None = None,
+) -> str:
+    """Purchase stage from confirmed paid historical sales (1 → customer, 2+ → repeat_customer).
+    Forward only; returns the resulting stage."""
+    row = call_operation(
+        "record_historical_purchase",
+        {
+            "p_customer_id": customer_id,
+            "p_paid_purchases": paid_purchases,
+            "p_evidence_reference": evidence_reference,
+            **_tail(actor, context),
+        },
+    )
+    return row[0]

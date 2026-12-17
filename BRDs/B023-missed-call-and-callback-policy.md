@@ -4,8 +4,8 @@
 |---|---|
 | **ID** | B023 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
-| **Status** | **Open** |
+| **Last updated** | 2026-12-14 |
+| **Status** | **Open** · interim missed-call history and automatic callbacks set by the owner 2026-12-14 |
 | **Priority** | P3 |
 | **Approval basis** | Not approved |
 
@@ -49,10 +49,19 @@ _Pending owner decision._
 ## 12. Impact on existing requirements
 T010.
 
+## Interim operational defaults (owner, 2026-12-14)
+Owner prompt "Pre-Telecom Integration Implementation" (2026-12-14), §9, set these defaults until this BRD is decided. They are configuration (`FTEC_CC_*`, Engineering/ENVIRONMENTS.md), not a final decision on missed calls and callbacks. Implementation: [T025](../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md).
+
+- Every missed inbound call stays in the call history (abandoned, queue timeout, all lines busy).
+- A missed call with a caller number creates an open callback (`FTEC_CC_CALLBACK_AUTO_CREATE`); there is at most one open callback per number, and repeat misses increase its count.
+- An agent takes a callback (reserved for `FTEC_CC_CALLBACK_RESERVATION_SECONDS`, default 300 s), calls back with preview dialling, and closes it as resolved or not needed; an unsuccessful attempt reopens it.
+- Service-level targets and callback deadlines remain open.
+
 ## 13. Decision and revision history
 | Date | Change | Notes |
 |---|---|---|
 | 2026-12-12 | Created | Created during Phase 1 Stage A discovery. Awaiting owner decision. |
+| 2026-12-14 | Interim callback defaults recorded: missed calls kept in history; automatic callback per number; preview callback with reservation | Owner prompt "Pre-Telecom Integration Implementation" (2026-12-14), §9. |
 
 ## 14. Implementation and verification status
 Not started.

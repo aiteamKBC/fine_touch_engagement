@@ -4,8 +4,8 @@
 |---|---|
 | **ID** | T011 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
-| **Status** | **Proposed** |
+| **Last updated** | 2026-12-14 |
+| **Status** | **Proposed** · boundary v2 implemented ([T025](./T025-pre-telecom-operations-provider-boundary-and-customer-directory.md)) with a test adapter and an unconfigured adapter; no real provider adapter exists |
 | **Approved by owner** | No |
 
 ## 1. Technical context
@@ -54,7 +54,16 @@ Port design may need revision once provider capabilities are known.
 ## 15. Implementation and verification considerations
 A fake adapter enables end-to-end tests without real calls.
 
+**2026-12-12 (Phase 3A, [T021](./T021-simulated-telephony-presence-and-call-operations.md)):** the boundary pattern is used by the owner-authorised Phase 3A work.
+- `apps.telephony.ports.TelephonyProvider` is the port.
+- `apps.telephony.simulated.SimulatedProvider` is the only adapter; its commands are no-ops.
+- `apps.calls` depends only on the port, and normalised `ProviderEvent`s enter through `calls.services.apply_provider_event`.
+
+This TDR stays **Proposed**: the real provider, the PBX or media model, the softphone contract, the event-ingestion endpoint and transfer remain undecided (B018).
+
 ## 16. Decision and revision history
 | Date | Change | Status |
 |---|---|---|
 | 2026-12-12 | Created in Phase 1 Stage A | Proposed |
+| 2026-12-12 | Boundary pattern used with a simulated adapter by T021 (Phase 3A). Real provider still blocked on B018 | Proposed (owner acceptance outstanding) |
+| 2026-12-14 | Boundary v2: full command set, normalised events, health, signed event intake, failure handling | Proposed (pattern implemented, T025) |

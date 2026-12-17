@@ -1,5 +1,6 @@
 """Base settings shared by every environment. Never used directly: select an environment
-module explicitly with DJANGO_SETTINGS_MODULE (config.settings.development | config.settings.test).
+module explicitly with DJANGO_SETTINGS_MODULE (config.settings.production |
+config.settings.development | config.settings.test).
 
 Governing decisions: T001 (stack), T004 (auth scope accepted 2026-12-12), T006 (database,
 Neon rev. 2026-12-12), T009/T010 (Channels/Celery foundation config), T016 (cloud-first,
@@ -48,7 +49,74 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.accounts",
     "apps.audit",
+    # Phase 3A operations (T021): telephony boundary, calls, agent presence
+    "apps.telephony",
+    "apps.calls",
+    "apps.presence",
+    "apps.crm",  # interim customer directory, PostgreSQL schema `crm` (B035/T022; B038)
+    "apps.customer_directory",  # customer-directory boundary (B038/T025)
+    "apps.leads",  # sales opportunities, enquiries and follow-ups (B036/T023; T025)
+    "apps.recordings",  # recording metadata, storage and processing boundary (T026)
+    "apps.quality",  # quality evaluations of calls (T026)
+    # Historical customers and sales imported into the central CRM database (B039/T027,
+    # 2026-12-15; restored from the B037 implementation parked by B038).
+    "apps.sales_history",
+    # Unified multi-channel central CRM (B040/T028, approved 2026-12-15): local copies of the
+    # Kent WNL and Kent Fine Touch databases, synchronisation state, unified read views.
+    "apps.channel_mirror",
+    "apps.channel_sync",
+    "apps.unified",
+    "apps.business",
 ]
+
+# --- Telephony (T011/T021/T025) -----------------------------------------------------------
+# Adapter code, validated by apps.telephony.registry against the environment (owner decisions
+# 2026-12-14): production defaults to "none" (not configured; call operations refused, everything
+# else works) and never uses the test adapter ("simulated"); development and test default to the
+# test adapter in their own settings modules. "" = not set. A real provider needs its adapter and
+# approval (B018).
+TELEPHONY_PROVIDER = env_optional("FTEC_TELEPHONY_PROVIDER") or ""
+# Shared secret for provider-event requests. Unset = the provider-event endpoint does not exist.
+TELEPHONY_WEBHOOK_SECRET = env_optional("FTEC_TELEPHONY_WEBHOOK_SECRET") or ""
+
+# --- Call-centre operating rules (T025 §7.8; owner defaults 2026-12-14) ---------------------
+CALL_CENTER = {
+    # Simultaneous customer calls (queued, ringing or connected). Set from the telecom contract.
+    "max_concurrent_calls": env_int("FTEC_CC_MAX_CONCURRENT_CALLS", 3),
+    "queue_max_length": env_int("FTEC_CC_QUEUE_MAX_LENGTH", 20),
+    "queue_max_wait_seconds": env_int("FTEC_CC_QUEUE_MAX_WAIT_SECONDS", 300),
+    "offer_timeout_seconds": env_int("FTEC_CC_OFFER_TIMEOUT_SECONDS", 30),
+    "wrap_up_seconds": env_int("FTEC_CC_WRAP_UP_SECONDS", 60),
+    "wrap_up_after_unanswered": env_bool("FTEC_CC_WRAP_UP_AFTER_UNANSWERED", default=False),
+    "wrap_up_ends_on_outcome": env_bool("FTEC_CC_WRAP_UP_ENDS_ON_OUTCOME", default=True),
+    "routing_requires_ready_device": env_bool("FTEC_CC_ROUTING_REQUIRES_READY_DEVICE", False),
+    "callback_auto_create": env_bool("FTEC_CC_CALLBACK_AUTO_CREATE", default=True),
+    "callback_reservation_seconds": env_int("FTEC_CC_CALLBACK_RESERVATION_SECONDS", 300),
+    # Only preview dialling is approved: the agent sees the record and places each call.
+    "dialing_mode": env_choice("FTEC_CC_DIALING_MODE", ("preview",), "preview"),
+}
+
+# --- Website purchase stages of the customer lifecycle (owner decision 2026-12-16) -------------
+# Off by default. Activation needs migration crm.0008 applied (separate owner approval) and then
+# this switch; until both, the qualification only evaluates and writes nothing
+# (apps.business.lifecycle).
+CRM_CHANNEL_LIFECYCLE_ENABLED = env_bool("FTEC_CRM_CHANNEL_LIFECYCLE_ENABLED", default=False)
+
+# --- Customer directory (B038/T025 §7.6) ---------------------------------------------------
+# "local_crm": the interim directory in schema `crm`; "none": not configured (leads are kept
+# with registration pending). The e-commerce adapter is added with its integration contract.
+CUSTOMER_DIRECTORY = env_choice("FTEC_CUSTOMER_DIRECTORY", ("local_crm", "none"), "local_crm")
+
+# --- Recordings, transcription and AI (T026; B024/B025/B026/B016 open) -------------------
+# Capture policy: "off" until B024 decides coverage and consent. Nothing asks a provider to record.
+RECORDING_POLICY = env_choice("FTEC_RECORDING_POLICY", ("off",), "off")
+# Storage: "disabled" until B016/T012 approve a location; "filesystem" stores under
+# FTEC_RECORDING_STORAGE_DIR on the application server.
+RECORDING_STORAGE = env_choice("FTEC_RECORDING_STORAGE", ("disabled", "filesystem"), "disabled")
+RECORDING_STORAGE_DIR = env_optional("FTEC_RECORDING_STORAGE_DIR") or ""
+# Speech-to-text and summary engines: none approved (B026). No external AI service is called.
+TRANSCRIPTION_ENGINE = env_choice("FTEC_TRANSCRIPTION_ENGINE", ("disabled",), "disabled")
+SUMMARY_ENGINE = env_choice("FTEC_SUMMARY_ENGINE", ("disabled",), "disabled")
 # Django admin is intentionally NOT installed (B011; T019 option A, approved 2026-12-12):
 # users are managed in the application; break-glass access uses audited management commands.
 
@@ -153,7 +221,11 @@ REST_FRAMEWORK = {
     # Only views that declare `throttle_scope` are throttled. Clients are identified by the
     # trusted client IP (apps.core.request_context.client_ip), never by raw X-Forwarded-For.
     "DEFAULT_THROTTLE_CLASSES": ["apps.core.api.throttling.ClientIpScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"auth": "10/min"},
+    "DEFAULT_THROTTLE_RATES": {
+        "auth": "10/min",
+        # Signed provider events (T025 §7.1): generous for a call centre, bounded against floods.
+        "telephony_webhook": env_optional("FTEC_TELEPHONY_WEBHOOK_RATE") or "600/min",
+    },
     "NUM_PROXIES": FTEC_TRUSTED_PROXY_COUNT,  # defence in depth for any stock DRF throttle
 }
 
@@ -211,6 +283,40 @@ CELERY_ENABLE_UTC = True
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_TASK_DEFAULT_QUEUE = "ftec"
+# Call-centre maintenance (T025 §7.5): sweeps, timeouts and routing. Runs only where a worker and
+# beat exist (Linux cloud server with Redis); requests trigger the same work as a fallback.
+CELERY_BEAT_SCHEDULE = {
+    "calls-maintenance": {"task": "calls.run_maintenance", "schedule": 5.0},
+    # Central CRM channel synchronisation (B040 / T028): near-real-time change consumption and
+    # periodic reconciliation. Both do nothing for a channel that is not enabled and live.
+    # Entries expire before the next one is due, so a stopped worker never replays a backlog.
+    "channel-sync": {
+        "task": "channel_sync.consume_all",
+        "schedule": 10.0,
+        "options": {"expires": 9.0},
+    },
+    "channel-reconcile": {
+        "task": "channel_sync.reconcile_all",
+        "schedule": 3600.0,
+        "options": {"expires": 3000.0},
+    },
+}
+
+# --- Central CRM channel synchronisation (B040 / T028 rev. 2026-12-15) --------------------
+# Recurring synchronisation connects only with the dedicated read-only reader of each channel
+# database (role crm_sync_reader, request E1); without it a channel cannot go live. The owner
+# connections below are used only by an explicitly confirmed one-time snapshot (owner
+# authorisation 2026-12-15, "Integrated CRM Implementation" §1), always in READ ONLY
+# transactions, and never by the recurring worker.
+FTEC_CHANNEL_SYNC_URLS = {
+    "kent_wnl": env_optional("FTEC_KENT_WNL_SYNC_URL") or "",
+    "kent_fine_touch": env_optional("FTEC_KENT_FINE_TOUCH_SYNC_URL") or "",
+}
+FTEC_CHANNEL_SNAPSHOT_URLS = {
+    "kent_wnl": env_optional("FTEC_ECOMMERCE_DATABASE_URL") or "",
+    "kent_fine_touch": env_optional("FTEC_PRODUCTS_DATABASE_URL") or "",
+}
+# The media base URL of a channel (request E2) is data: sync.source.media_base_url.
 
 # --- Tests (T015 rev. 2026-12-12): refuse to run outside the isolated test environment ---
 TEST_RUNNER = "config.test_runner.IsolatedTestRunner"

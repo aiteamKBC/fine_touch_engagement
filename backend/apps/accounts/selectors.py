@@ -113,3 +113,23 @@ def session_is_mfa_verified(user, session_key: str | None) -> bool:
     return UserSession.objects.filter(
         user=user, session_key=session_key, revoked_at__isnull=True, mfa_verified=True
     ).exists()
+
+
+def active_users_with_permission(app_label: str, codename: str) -> QuerySet[User]:
+    """Active, non-suspended application accounts holding a permission through their role.
+
+    Used by operational modules (presence, calls) to list agents without reading group names
+    (T005). Native superuser/staff accounts are excluded: they hold no application role.
+    """
+    return (
+        User.objects.filter(
+            is_active=True,
+            suspended_at__isnull=True,
+            is_superuser=False,
+            is_staff=False,
+            groups__permissions__content_type__app_label=app_label,
+            groups__permissions__codename=codename,
+        )
+        .distinct()
+        .order_by("full_name", "id")
+    )

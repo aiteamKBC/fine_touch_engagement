@@ -1,0 +1,1095 @@
+/**
+ * Business dashboard (view_reports). Every figure comes from the backend rules (finance.py,
+ * API_CONTRACTS §6); this screen only lays them out. A figure with records behind it opens them in
+ * the side drawer (DashboardDrill) with the same channel and date range, so the dashboard keeps
+ * its state; explanatory text and data-currency details are not clickable.
+ */
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  Banknote,
+  CircleDollarSign,
+  HandCoins,
+  History,
+  Receipt,
+  RotateCcw,
+  ShoppingBag,
+  UserRoundCheck,
+  Users,
+  UsersRound,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { Alert, Button, Card, PageHeader, Spinner } from "../../components/ui";
+import { AccessError } from "../../features/crm/access";
+import {
+  type Dashboard,
+  fetchDashboard,
+  type Query,
+  type StatusScope,
+} from "../../features/crm/api";
+import { useLang } from "../../features/calls/components";
+import { useChannel } from "../../features/crm/channel";
+import {
+  BarList,
+  DateFilter,
+  Filters,
+  MetricCard,
+  Money,
+  Num,
+  OrderStatusBadge,
+  PERM,
+  PeriodChart,
+  TestBadge,
+  useBilingual,
+  useCan,
+} from "../../features/crm/components";
+import { useDrill } from "../../features/crm/drill";
+import { FinancialClassBadge, FinancialNotes, Incomplete } from "../../features/crm/finance";
+import { formatDateTime, formatMoney, monthRange } from "../../lib/format";
+import { DrillProvider } from "./DashboardDrill";
+
+export function DashboardPage() {
+  return (
+    <DrillProvider>
+      <DashboardContent />
+    </DrillProvider>
+  );
+}
+
+type Range = { date_from: string; date_to: string };
+
+function monthBounds(month: string, range: Range): Range {
+  const year = Number(month.slice(0, 4));
+  const mon = Number(month.slice(5, 7));
+  const last = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  const start = `${month}-01`;
+  const end = `${month}-${String(last).padStart(2, "0")}`;
+  return {
+    date_from: range.date_from && range.date_from > start ? range.date_from : start,
+    date_to: range.date_to && range.date_to < end ? range.date_to : end,
+  };
+}
+
+function DashboardContent() {
+  const { t } = useTranslation();
+  const { channel } = useChannel();
+  const [range, setRange] = useState<Range>({ date_from: "", date_to: "" });
+  const query = useQuery({
+    queryKey: ["crm", "dashboard", channel, range],
+    queryFn: () => fetchDashboard({ channel, ...range }),
+    placeholderData: keepPreviousData,
+  });
+  const data = query.data;
+  return (
+    <div className="space-y-6">
+      <PageHeader title={t("crm.dashboard.title")} description={t("crm.dashboard.subtitle")} />
+      <Filters>
+        <DateFilter
+          label={t("crm.filters.from")}
+          value={range.date_from}
+          onChange={(date_from) => setRange((r) => ({ ...r, date_from }))}
+        />
+        <DateFilter
+          label={t("crm.filters.to")}
+          value={range.date_to}
+          onChange={(date_to) => setRange((r) => ({ ...r, date_to }))}
+        />
+      </Filters>
+      <AccessError error={query.error} />
+      {query.isPending && <Spinner />}
+      {data && <DashboardBody data={data} range={range} channel={channel} />}
+    </div>
+  );
+}
+
+function DashboardBody({
+  data,
+  range,
+  channel,
+}: {
+  data: Dashboard;
+  range: Range;
+  channel: string;
+}) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const can = useCan();
+  const drill = useDrill();
+  const base: Query = { channel, ...range };
+  const totals = data.totals;
+  const currency = totals.currency;
+  const canSales = can(PERM.sales);
+  const canCustomers = can(PERM.customers);
+  const canReview = can(PERM.review);
+  const canQuotes = can(PERM.quotes);
+  const viewRecords = t("crm.drill.viewRecords");
+
+  const sales = (title: string, params: Query, amount: "net" | "receivable" = "net") =>
+    canSales
+      ? () => drill?.open({ kind: "sales", title, params: { ...base, ...params }, amount })
+      : undefined;
+  const payments = (title: string, basis: string) =>
+    canSales
+      ? () => drill?.open({ kind: "payments", title, params: { ...base, basis } })
+      : undefined;
+  const flags = totals.incomplete ?? {};
+  const suspectedNote = (count: number) =>
+    count > 0 ? t("crm.dashboard.includesSuspected", { count }) : undefined;
+
+  return (
+    <>
+      {totals.suspected_test_orders > 0 && (
+        <SuspectedBanner
+          data={data}
+          onOrders={sales(t("crm.drill.suspectedOrders"), {
+            suspected_test: true,
+            orders_only: true,
+          })}
+          onReview={
+            canReview
+              ? () =>
+                  drill?.open({
+                    kind: "identityReviews",
+                    title: t("crm.review.identities"),
+                    params: { channel },
+                  })
+              : undefined
+          }
+        />
+      )}
+
+      <section aria-label={t("crm.dashboard.financialSection")} className="space-y-2">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="financial-figures">
+          <MetricCard
+            testId="figure-confirmed"
+            icon={CircleDollarSign}
+            label={t("crm.figures.confirmedSales")}
+            value={
+              <Value
+                value={totals.confirmed_sales_value}
+                currency={currency}
+                reasons={flags.confirmed_sales_value}
+              />
+            }
+            detail={
+              <>
+                {t("crm.dashboard.salesCount", { count: totals.confirmed_sales })}
+                {suspectedNote(totals.suspected_test_confirmed_sales) && (
+                  <> · {suspectedNote(totals.suspected_test_confirmed_sales)}</>
+                )}
+              </>
+            }
+            onOpen={sales(t("crm.figures.confirmedSales"), { financial_classes: "confirmed" })}
+            openLabel={viewRecords}
+          />
+          <MetricCard
+            testId="figure-gross-collections"
+            icon={Banknote}
+            label={t("crm.figures.grossCollections")}
+            value={
+              <Value
+                value={totals.gross_collections_value}
+                currency={totals.collections_currency}
+                reasons={flags.gross_collections_value}
+              />
+            }
+            detail={t("crm.dashboard.paymentsCount", { count: totals.gross_collections })}
+            onOpen={payments(t("crm.figures.grossCollections"), "collected")}
+            openLabel={viewRecords}
+          />
+          <MetricCard
+            testId="figure-net-collections"
+            icon={HandCoins}
+            label={t("crm.figures.netCollections")}
+            value={
+              <Value
+                value={totals.net_collections_value}
+                currency={totals.collections_currency}
+                reasons={flags.net_collections_value}
+              />
+            }
+            detail={t("crm.dashboard.netDetail")}
+            onOpen={payments(t("crm.figures.netCollections"), "net")}
+            openLabel={viewRecords}
+          />
+          <MetricCard
+            testId="figure-receivables"
+            icon={Receipt}
+            label={t("crm.figures.receivables")}
+            value={
+              <Value
+                value={totals.receivables_value}
+                currency={currency}
+                reasons={flags.receivables_value}
+              />
+            }
+            detail={
+              <>
+                {t("crm.dashboard.salesCount", { count: totals.receivables })}
+                {totals.suspected_test_receivables_value ? (
+                  <>
+                    {" · "}
+                    {t("crm.dashboard.suspectedReceivables")}{" "}
+                    <Money value={totals.suspected_test_receivables_value} currency={currency} />
+                  </>
+                ) : null}
+              </>
+            }
+            onOpen={sales(
+              t("crm.figures.receivables"),
+              { receivable: "due_or_unverified" },
+              "receivable",
+            )}
+            openLabel={viewRecords}
+          />
+          <MetricCard
+            testId="figure-refunds"
+            icon={RotateCcw}
+            label={t("crm.figures.confirmedRefunds")}
+            value={
+              <Value
+                value={totals.confirmed_refunds_value}
+                currency={totals.collections_currency}
+                reasons={flags.net_collections_value?.filter(
+                  (r) => r.startsWith("refund") || r.startsWith("returned"),
+                )}
+              />
+            }
+            detail={t("crm.dashboard.refundsCount", { count: totals.confirmed_refunds })}
+            onOpen={payments(t("crm.figures.confirmedRefunds"), "refund_confirmed")}
+            openLabel={viewRecords}
+          />
+          <MetricCard
+            testId="figure-order-value"
+            icon={ShoppingBag}
+            label={t("crm.figures.orderValue")}
+            value={
+              <Value value={totals.order_value} currency={currency} reasons={flags.order_value} />
+            }
+            detail={t("crm.dashboard.recordsCount", { count: totals.orders })}
+            onOpen={sales(t("crm.figures.orderValue"), { orders_only: true })}
+            openLabel={viewRecords}
+          />
+        </div>
+        <p className="ui-hint">{t("crm.dashboard.datesNote")}</p>
+      </section>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="dashboard-figures">
+        <MetricCard
+          testId="figure-website-orders"
+          icon={ShoppingBag}
+          label={t("crm.dashboard.websiteOrders")}
+          value={<Num value={totals.website_orders} />}
+          detail={
+            <>
+              <Money value={totals.website_order_value} currency={currency} />
+              {totals.suspected_test_orders > 0 && (
+                <> · {suspectedNote(totals.suspected_test_orders)}</>
+              )}
+            </>
+          }
+          onOpen={sales(t("crm.dashboard.websiteOrders"), {
+            source: "channels",
+            orders_only: true,
+          })}
+          openLabel={viewRecords}
+        />
+        {!channel && (
+          <MetricCard
+            testId="figure-historical-sales"
+            icon={History}
+            label={t("crm.dashboard.historicalSales")}
+            value={<Num value={totals.historical_sales} />}
+            detail={
+              <>
+                <Money value={totals.historical_sales_value} />
+                {" · "}
+                {t("crm.dashboard.historicalSalesDetail")}
+              </>
+            }
+            onOpen={sales(t("crm.dashboard.historicalSales"), {
+              source: "historical",
+              orders_only: true,
+            })}
+            openLabel={viewRecords}
+          />
+        )}
+      </div>
+
+      <CustomerFigures
+        data={data}
+        onContacts={
+          canCustomers
+            ? () =>
+                drill?.open({
+                  kind: "contacts",
+                  title: t("crm.dashboard.crmContacts"),
+                  params: { channel },
+                })
+            : undefined
+        }
+        onBuyers={
+          canCustomers
+            ? (min: number) =>
+                drill?.open({
+                  kind: "buyers",
+                  title: min > 1 ? t("crm.dashboard.repeatBuyers") : t("crm.dashboard.buyers"),
+                  params: { ...base, min_purchases: min },
+                })
+            : undefined
+        }
+      />
+
+      <FinancialNotes figures={totals} />
+      <p className="ui-hint">{t("crm.figures.note")}</p>
+
+      <StatusBreakdown
+        breakdown={data.status_breakdown}
+        onOpen={
+          canSales
+            ? (scope, row) =>
+                drill?.open({
+                  kind: "sales",
+                  title: t("crm.dashboard.statusDrillTitle", {
+                    status:
+                      scope === "historical"
+                        ? t(`crm.financialClass.${row.financial_class}`, {
+                            defaultValue: row.financial_class,
+                          })
+                        : t(`crm.orderStatus.${row.status}`, { defaultValue: row.status }),
+                  }),
+                  params: {
+                    ...base,
+                    orders_only: true,
+                    source: scope === "historical" ? "historical" : "channels",
+                    financial_classes: row.financial_class,
+                    order_status: scope === "historical" ? undefined : row.status,
+                  },
+                })
+            : undefined
+        }
+      />
+
+      <div className="grid gap-6 xl:grid-cols-3">
+        <div className="xl:col-span-2">
+          <MonthlyCard
+            data={data}
+            range={range}
+            onMonth={
+              canSales
+                ? (month) =>
+                    drill?.open({
+                      kind: "sales",
+                      title: t("crm.dashboard.monthDrillTitle", { month }),
+                      params: {
+                        channel,
+                        financial_classes: "confirmed",
+                        ...monthBounds(month, range),
+                      },
+                    })
+                : undefined
+            }
+          />
+        </div>
+        <WorkCard
+          data={data}
+          onQuotes={
+            canQuotes
+              ? () =>
+                  drill?.open({ kind: "quotes", title: t("crm.nav.quotes"), params: { channel } })
+              : undefined
+          }
+          onIdentities={
+            canReview
+              ? () =>
+                  drill?.open({
+                    kind: "identityReviews",
+                    title: t("crm.review.identities"),
+                    params: { channel },
+                  })
+              : undefined
+          }
+          onProducts={
+            canReview
+              ? () =>
+                  drill?.open({
+                    kind: "productReviews",
+                    title: t("crm.review.products"),
+                    params: { channel },
+                  })
+              : undefined
+          }
+        />
+      </div>
+
+      <BySourceTable data={data} base={base} canOpen={canSales} />
+
+      <div className="grid gap-6 xl:grid-cols-2">
+        <TopProducts
+          data={data}
+          onProduct={
+            canSales
+              ? (ref, title) =>
+                  drill?.open({
+                    kind: "productSales",
+                    title,
+                    params: { ...base, product_ref: ref },
+                  })
+              : undefined
+          }
+        />
+        <Card title={t("crm.dashboard.dataSources")}>
+          <ul className="space-y-4 text-sm" data-testid="data-sources">
+            {data.data_sources.map((source) => (
+              <DataSourceItem key={source.code} source={source} lang={lang} />
+            ))}
+          </ul>
+          <p className="ui-hint mt-4">{t("crm.dashboard.historicalNote")}</p>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+function Value({
+  value,
+  currency,
+  reasons,
+}: {
+  value: number | null | undefined;
+  currency?: string | null;
+  reasons?: string[];
+}) {
+  return (
+    <span className="flex flex-col">
+      <Money value={value} currency={currency} />
+      <Incomplete reasons={reasons} />
+    </span>
+  );
+}
+
+function SuspectedBanner({
+  data,
+  onOrders,
+  onReview,
+}: {
+  data: Dashboard;
+  onOrders?: () => void;
+  onReview?: () => void;
+}) {
+  const { t } = useTranslation();
+  const totals = data.totals;
+  return (
+    <div data-testid="suspected-banner">
+      <Alert tone="warning">
+        <p className="font-semibold">{t("crm.dashboard.suspectedTitle")}</p>
+        <p className="mt-1">
+          {t("crm.dashboard.suspectedBody", { count: totals.suspected_test_orders })} (
+          <Money value={totals.suspected_test_order_value} currency={totals.currency} />
+          ).{" "}
+          {t("crm.dashboard.suspectedImpact", {
+            count: totals.suspected_test_confirmed_sales,
+          })}{" "}
+          (<Money value={totals.suspected_test_confirmed_value} currency={totals.currency} />
+          {" · "}
+          {t("crm.figures.receivables")}{" "}
+          <Money value={totals.suspected_test_receivables_value} currency={totals.currency} />)
+        </p>
+        {data.suspected_related_customers > 0 && (
+          <p className="mt-1">
+            {t("crm.dashboard.suspectedRelated", { count: data.suspected_related_customers })}
+          </p>
+        )}
+        {(onOrders || onReview) && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {onOrders && (
+              <Button variant="secondary" onClick={onOrders}>
+                {t("crm.dashboard.viewSuspected")}
+              </Button>
+            )}
+            {onReview && (
+              <Button variant="secondary" onClick={onReview}>
+                {t("crm.dashboard.openReview")}
+              </Button>
+            )}
+          </div>
+        )}
+      </Alert>
+    </div>
+  );
+}
+
+function CustomerFigures({
+  data,
+  onContacts,
+  onBuyers,
+}: {
+  data: Dashboard;
+  onContacts?: () => void;
+  onBuyers?: (minPurchases: number) => void;
+}) {
+  const { t } = useTranslation();
+  const customers = data.customers;
+  const totals = data.totals;
+  const viewRecords = t("crm.drill.viewRecords");
+  return (
+    <section aria-label={t("crm.dashboard.customersSection")} className="space-y-2">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="customer-figures">
+        <MetricCard
+          testId="figure-contacts"
+          icon={Users}
+          label={t("crm.dashboard.crmContacts")}
+          value={<Num value={customers.contacts} />}
+          detail={t("crm.dashboard.crmContactsDetail", {
+            leads: customers.leads + customers.prospects,
+            customers: customers.customers + customers.repeat_customers,
+          })}
+          onOpen={onContacts}
+          openLabel={viewRecords}
+        />
+        <MetricCard
+          testId="figure-buyers"
+          icon={UserRoundCheck}
+          label={t("crm.dashboard.buyers")}
+          value={<Num value={customers.buyers} />}
+          detail={t("crm.dashboard.buyersDetail", { count: customers.qualifying_purchases })}
+          onOpen={onBuyers ? () => onBuyers(1) : undefined}
+          openLabel={viewRecords}
+        />
+        <MetricCard
+          testId="figure-repeat-buyers"
+          icon={UsersRound}
+          label={t("crm.dashboard.repeatBuyers")}
+          value={<Num value={customers.repeat_buyers} />}
+          detail={t("crm.dashboard.repeatBuyersDetail")}
+          onOpen={onBuyers ? () => onBuyers(2) : undefined}
+          openLabel={viewRecords}
+        />
+      </div>
+      <p className="ui-hint" data-testid="buyers-reconciliation">
+        {t("crm.dashboard.buyersReconciliation", {
+          confirmed: totals.confirmed_sales,
+          qualifying: totals.qualifying_purchases,
+          suspected: totals.suspected_test_confirmed_sales,
+          unidentified: totals.confirmed_unidentified,
+        })}
+      </p>
+    </section>
+  );
+}
+
+function StatusBreakdown({
+  breakdown,
+  onOpen,
+}: {
+  breakdown: Dashboard["status_breakdown"];
+  onOpen?: (scope: string, row: StatusScope["rows"][number]) => void;
+}) {
+  const { t } = useTranslation();
+  const scopes = (["website", "historical"] as const).filter((scope) => breakdown[scope]);
+  return (
+    <Card title={t("crm.dashboard.statusBreakdown")}>
+      {scopes.length === 0 && <p className="ui-hint">{t("crm.empty.sales")}</p>}
+      <div className="space-y-6">
+        {scopes.map((scope) => {
+          const data = breakdown[scope] as StatusScope;
+          return (
+            <div key={scope}>
+              <h3 className="mb-2 text-sm font-semibold text-fg">
+                {scope === "website"
+                  ? t("crm.dashboard.websiteOrders")
+                  : t("crm.dashboard.historicalSales")}
+              </h3>
+              <div className="ui-table-wrap">
+                <table className="ui-table" data-testid={`status-breakdown-${scope}`}>
+                  <thead>
+                    <tr>
+                      <th>{t("crm.columns.status")}</th>
+                      <th>{t("crm.dashboard.sourceStatus")}</th>
+                      <th>
+                        {scope === "website"
+                          ? t("crm.figures.orders")
+                          : t("crm.dashboard.salesColumn")}
+                      </th>
+                      <th>{t("crm.dashboard.shareOfOrders")}</th>
+                      <th>{t("crm.columns.amount")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.rows.map((row) => {
+                      const badge =
+                        scope === "website" ? (
+                          <span className="flex flex-wrap gap-1">
+                            <OrderStatusBadge status={row.status} />
+                            {row.financial_class !== row.status && (
+                              <FinancialClassBadge value={row.financial_class} />
+                            )}
+                          </span>
+                        ) : (
+                          <FinancialClassBadge value={row.financial_class} />
+                        );
+                      return (
+                        <tr key={`${row.status}-${row.financial_class}`} data-testid="status-row">
+                          <td>
+                            {onOpen ? (
+                              <button
+                                type="button"
+                                className="ui-link text-start"
+                                onClick={() => onOpen(scope, row)}
+                                aria-label={t("crm.drill.viewRecordsFor", {
+                                  name: t(`crm.orderStatus.${row.status}`, {
+                                    defaultValue: row.status,
+                                  }),
+                                })}
+                              >
+                                {badge}
+                              </button>
+                            ) : (
+                              badge
+                            )}
+                            {row.suspected_test_orders > 0 && (
+                              <span className="mt-1 block">
+                                <TestBadge suspected />
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <span className="text-xs text-fg-muted" dir="ltr">
+                              {row.source_statuses.join(", ")}
+                            </span>
+                          </td>
+                          <td>
+                            <Num value={row.orders} />
+                          </td>
+                          <td className="tabular-nums">
+                            {row.orders_share === null ? "—" : `${row.orders_share}%`}
+                          </td>
+                          <td>
+                            <Money value={row.value} currency={row.currency} />
+                            {row.without_amount > 0 && (
+                              <span className="block text-xs text-gold">
+                                {t("crm.dashboard.withoutAmount", { count: row.without_amount })}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="font-semibold">
+                      <td>{t("crm.dashboard.total")}</td>
+                      <td />
+                      <td>
+                        <Num value={data.orders} />
+                      </td>
+                      <td>{data.orders ? "100%" : "—"}</td>
+                      <td>
+                        <Money value={data.value} currency={data.currency} />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="ui-hint mt-4">{t("crm.dashboard.statusNote")}</p>
+    </Card>
+  );
+}
+
+function MonthlyCard({
+  data,
+  range,
+  onMonth,
+}: {
+  data: Dashboard;
+  range: Range;
+  onMonth?: (month: string) => void;
+}) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const byMonth = new Map<string, { value: number; count: number }>();
+  for (const row of data.monthly) {
+    const current = byMonth.get(row.month) ?? { value: 0, count: 0 };
+    current.value += row.confirmed_sales_value ?? 0;
+    current.count += row.confirmed_sales ?? 0;
+    byMonth.set(row.month, current);
+  }
+  const known = [...byMonth.keys()].sort();
+  const first = range.date_from ? range.date_from.slice(0, 7) : known[0];
+  const last = range.date_to ? range.date_to.slice(0, 7) : known[known.length - 1];
+  const months = first && last && first <= last ? monthRange(first, last) : [];
+  const items = months.map((month) => {
+    const entry = byMonth.get(month) ?? { value: 0, count: 0 };
+    return {
+      key: month,
+      label: month,
+      value: entry.value,
+      title: t("crm.dashboard.monthTitle", {
+        month,
+        value: formatMoney(entry.value, lang, data.totals.currency || null),
+        count: entry.count,
+      }),
+    };
+  });
+  const undated = data.monthly_undated;
+  return (
+    <Card title={t("crm.dashboard.monthly")}>
+      {items.length ? (
+        <PeriodChart items={items} label={t("crm.dashboard.monthly")} onSelect={onMonth} />
+      ) : (
+        <p className="ui-hint">{t("crm.empty.sales")}</p>
+      )}
+      <p className="ui-hint mt-3">{t("crm.dashboard.monthlyNote")}</p>
+      {undated.confirmed_sales > 0 && (
+        <p className="ui-hint mt-1">
+          {t("crm.dashboard.undated", { count: undated.confirmed_sales })} (
+          <Money value={undated.confirmed_sales_value} currency={data.totals.currency} />)
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function WorkCard({
+  data,
+  onQuotes,
+  onIdentities,
+  onProducts,
+}: {
+  data: Dashboard;
+  onQuotes?: () => void;
+  onIdentities?: () => void;
+  onProducts?: () => void;
+}) {
+  const { t } = useTranslation();
+  const work = data.work;
+  const can = useCan();
+  return (
+    <Card title={t("crm.dashboard.work")}>
+      <ul className="space-y-4 text-sm" data-testid="work-items">
+        {can(PERM.quotes) && (
+          <WorkItem
+            label={t("crm.nav.quotes")}
+            value={work.quote_requests}
+            detail={
+              work.quote_requests_suspected_test > 0
+                ? t("crm.dashboard.quotesSuspected", { count: work.quote_requests_suspected_test })
+                : undefined
+            }
+            onOpen={onQuotes}
+          />
+        )}
+        {can(PERM.review) && (
+          <>
+            <WorkItem
+              label={t("crm.review.identities")}
+              value={work.identity_reviews}
+              detail={t("crm.dashboard.identityDetail", {
+                quotes: work.identity_reviews_quote_contacts,
+                suspected: work.identity_reviews_suspected_test,
+              })}
+              onOpen={onIdentities}
+            />
+            <WorkItem
+              label={t("crm.review.products")}
+              value={work.product_suggestions}
+              detail={t("crm.dashboard.productDetail", { links: work.product_suggestion_links })}
+              onOpen={onProducts}
+            />
+          </>
+        )}
+      </ul>
+      <p className="ui-hint mt-4">{t("crm.dashboard.workNote")}</p>
+    </Card>
+  );
+}
+
+function WorkItem({
+  label,
+  value,
+  detail,
+  onOpen,
+}: {
+  label: string;
+  value: number;
+  detail?: string;
+  onOpen?: () => void;
+}) {
+  return (
+    <li className="flex items-start justify-between gap-3">
+      <span className="min-w-0">
+        {onOpen ? (
+          <button type="button" className="ui-link text-start" onClick={onOpen}>
+            {label}
+          </button>
+        ) : (
+          <span className="font-medium">{label}</span>
+        )}
+        {detail && <span className="block text-xs text-fg-muted">{detail}</span>}
+      </span>
+      <span className="text-base font-semibold tabular-nums">
+        <Num value={value} />
+      </span>
+    </li>
+  );
+}
+
+function BySourceTable({
+  data,
+  base,
+  canOpen,
+}: {
+  data: Dashboard;
+  base: Query;
+  canOpen: boolean;
+}) {
+  const { t } = useTranslation();
+  const { channelName } = useChannel();
+  const drill = useDrill();
+  const cell = (
+    source: string,
+    label: string,
+    count: number,
+    content: ReactNode,
+    params: Query,
+    amount: "net" | "receivable" = "net",
+  ) => {
+    const scope: Query = source === "historical" ? { source: "historical" } : { channel: source };
+    const inner = (
+      <>
+        {content}
+        <span className="block text-xs text-fg-muted">
+          <Num value={count} />
+        </span>
+      </>
+    );
+    if (!canOpen || count === 0) return inner;
+    return (
+      <button
+        type="button"
+        className="text-start hover:text-walnut focus-visible:outline-2 focus-visible:outline-gold"
+        aria-label={t("crm.drill.viewRecordsFor", {
+          name: `${label} · ${source === "historical" ? t("crm.source.historical") : channelName(source)}`,
+        })}
+        onClick={() =>
+          drill?.open({
+            kind: "sales",
+            title: `${label} · ${source === "historical" ? t("crm.source.historical") : channelName(source)}`,
+            params: { ...base, ...scope, ...params },
+            amount,
+          })
+        }
+      >
+        {inner}
+      </button>
+    );
+  };
+  return (
+    <Card title={t("crm.dashboard.bySource")}>
+      <div className="ui-table-wrap">
+        <table className="ui-table" data-testid="by-source">
+          <thead>
+            <tr>
+              <th>{t("crm.columns.source")}</th>
+              <th>{t("crm.figures.orders")}</th>
+              <th>{t("crm.figures.confirmedSales")}</th>
+              <th>{t("crm.figures.receivables")}</th>
+              <th>{t("crm.figures.notConfirmed")}</th>
+              <th>{t("crm.figures.returns")}</th>
+              <th>{t("crm.figures.cancelled")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.by_source.map((row) => (
+              <tr key={row.source}>
+                <td className="font-medium">
+                  {row.source === "historical"
+                    ? t("crm.source.historical")
+                    : channelName(row.source)}
+                </td>
+                <td>
+                  {cell(
+                    row.source,
+                    t("crm.figures.orders"),
+                    row.orders,
+                    <Money value={row.order_value} currency={row.currency} />,
+                    { orders_only: true },
+                  )}
+                </td>
+                <td>
+                  {cell(
+                    row.source,
+                    t("crm.figures.confirmedSales"),
+                    row.confirmed_sales,
+                    <>
+                      <Money value={row.confirmed_sales_value} currency={row.currency} />
+                      <Incomplete reasons={row.incomplete.confirmed_sales_value} />
+                    </>,
+                    { financial_classes: "confirmed" },
+                  )}
+                </td>
+                <td>
+                  {cell(
+                    row.source,
+                    t("crm.figures.receivables"),
+                    row.receivables,
+                    <>
+                      <Money value={row.receivables_value} currency={row.currency} />
+                      <Incomplete reasons={row.incomplete.receivables_value} />
+                    </>,
+                    { receivable: "due_or_unverified" },
+                    "receivable",
+                  )}
+                </td>
+                <td>
+                  {cell(
+                    row.source,
+                    t("crm.figures.notConfirmed"),
+                    row.payment_unknown + row.not_paid + row.unclassified + row.open_orders,
+                    <Money
+                      value={
+                        (row.payment_unknown_value ?? 0) +
+                        (row.not_paid_value ?? 0) +
+                        (row.unclassified_value ?? 0) +
+                        (row.open_value ?? 0)
+                      }
+                      currency={row.currency}
+                    />,
+                    { financial_classes: "payment_unknown,not_paid,unclassified,open" },
+                  )}
+                </td>
+                <td>
+                  {cell(
+                    row.source,
+                    t("crm.figures.returns"),
+                    row.returns,
+                    <Money value={row.returns_value} currency={row.currency} />,
+                    { financial_classes: "returned" },
+                  )}
+                </td>
+                <td>
+                  {cell(
+                    row.source,
+                    t("crm.figures.cancelled"),
+                    row.cancelled,
+                    <Money value={row.cancelled_value} currency={row.currency} />,
+                    { financial_classes: "cancelled" },
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="ui-hint mt-3">{t("crm.dashboard.bySourceNote")}</p>
+    </Card>
+  );
+}
+
+function TopProducts({
+  data,
+  onProduct,
+}: {
+  data: Dashboard;
+  onProduct?: (ref: string, title: string) => void;
+}) {
+  const { t } = useTranslation();
+  const name = useBilingual();
+  const coverage = data.product_coverage;
+  return (
+    <Card title={t("crm.dashboard.topProducts")}>
+      <p className="ui-hint mb-4" data-testid="product-coverage">
+        {coverage
+          ? t("crm.dashboard.productCoverage", {
+              with: coverage.with_product_lines,
+              total: coverage.confirmed_sales,
+            })
+          : t("crm.dashboard.productScope")}
+        {coverage && coverage.historical_without_lines > 0 && (
+          <> {t("crm.dashboard.productHistorical", { count: coverage.historical_without_lines })}</>
+        )}{" "}
+        {t("crm.dashboard.productShipping")}
+        {coverage?.shipping_value ? (
+          <>
+            {" "}
+            (<Money value={coverage.shipping_value} currency={data.totals.currency} />)
+          </>
+        ) : null}
+      </p>
+      {data.top_products.length ? (
+        <BarList
+          items={data.top_products.map((row) => {
+            const title = name(row.title_ar, row.title_en, t("crm.dashboard.unlinkedProduct"));
+            return {
+              key: row.product_ref,
+              label: (
+                <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {onProduct ? (
+                    <button
+                      type="button"
+                      className="ui-link text-start"
+                      onClick={() => onProduct(row.product_ref, title)}
+                    >
+                      {title}
+                    </button>
+                  ) : (
+                    title
+                  )}
+                  {row.suspected_test_orders > 0 && <TestBadge suspected />}
+                </span>
+              ),
+              value: row.value ?? 0,
+              display: (
+                <span className="text-end">
+                  <Money value={row.value} />
+                  <span className="block text-xs font-normal text-fg-muted">
+                    {t("crm.dashboard.unitsOrders", { units: row.units, orders: row.orders })}
+                  </span>
+                </span>
+              ),
+            };
+          })}
+        />
+      ) : (
+        <p className="ui-hint">{t("crm.empty.sales")}</p>
+      )}
+    </Card>
+  );
+}
+
+function DataSourceItem({
+  source,
+  lang,
+}: {
+  source: Dashboard["data_sources"][number];
+  lang: ReturnType<typeof useLang>;
+}) {
+  const { t } = useTranslation();
+  const name = useBilingual();
+  const when = source.updated_at || source.copied_at;
+  return (
+    <li className="space-y-1" data-testid="data-source">
+      <p className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-medium text-fg">{name(source.name_ar, source.name_en)}</span>
+        <span className="text-fg-muted">
+          {when
+            ? t("crm.dashboard.updatedAt", { when: formatDateTime(when, lang) })
+            : t("crm.dashboard.notCopied")}
+        </span>
+      </p>
+      <p className="text-xs text-fg-muted">
+        {source.live_updates ? t("crm.dashboard.liveOn") : t("crm.dashboard.liveOff")}
+        {" · "}
+        {source.pending_changes === null
+          ? t("crm.dashboard.pendingUnknown")
+          : t("crm.dashboard.pendingCount", { count: source.pending_changes })}
+      </p>
+      {source.last_update_failed && (
+        <p className="text-xs text-danger">{t("crm.dashboard.lastUpdateFailed")}</p>
+      )}
+    </li>
+  );
+}

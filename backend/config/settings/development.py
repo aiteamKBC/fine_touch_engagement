@@ -16,5 +16,9 @@ from .base import FTEC_DATABASE_ACCESS
 
 FTEC_ENVIRONMENT = "development"
 
+# Development and tests may run without a telephone network: the test adapter is the default
+# here only (never in production; apps.telephony.registry enforces it).
+TELEPHONY_PROVIDER = TELEPHONY_PROVIDER or "simulated"  # noqa: F405
+
 _default, FTEC_DATABASE_TARGET = neon_database("FTEC_DATABASE", access=FTEC_DATABASE_ACCESS)
 DATABASES = {"default": _default}
