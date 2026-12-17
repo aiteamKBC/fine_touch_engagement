@@ -6,7 +6,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
+import { RecordLink } from "../../features/crm/drill";
 
 import { Alert, Card, EmptyState, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
 import { useLang } from "../../features/calls/components";
@@ -99,13 +99,13 @@ export function RecordingsPage() {
               {data.recordings.map((recording) => (
                 <li key={recording.id} className="space-y-1">
                   <p className="text-sm">
-                    <Link
+                    <RecordLink
                       className="font-medium text-walnut underline-offset-2 hover:underline"
-                      to={`/operations/calls/${recording.call.id}`}
+                      to={{ kind: "call", id: recording.call.id, scope: "all" }}
                     >
                       {t(`calls.direction.${recording.call.direction}`)} ·{" "}
                       {formatDateTime(recording.call.started_at, lang)}
-                    </Link>
+                    </RecordLink>
                     {recording.call.agent && (
                       <span className="text-fg-muted"> · {recording.call.agent}</span>
                     )}

@@ -1,22 +1,24 @@
 /** Unified sales history (channels and historical records), sale details, payments and reports. */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Receipt, Wallet } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { Alert, Card, EmptyState, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
 import {
+  fetchPayment,
   fetchPayments,
   fetchSale,
   fetchSales,
   fetchSalesReport,
   type Figures,
+  type Query,
   type SaleDetail,
 } from "../../features/crm/api";
 import { AccessError } from "../../features/crm/access";
 import { CollectionBasisBadge, OrderFinancial } from "../../features/crm/OrderFinancial";
-import { RecordLink } from "../../features/crm/drill";
+import { RecordLink, type SalesDrillAmount, useDrill } from "../../features/crm/drill";
 import { useLang } from "../../features/calls/components";
 import { useChannel } from "../../features/crm/channel";
 import {
@@ -86,6 +88,7 @@ export function SalesPage() {
   const { t } = useTranslation();
   const sources = useSourceOptions();
   const method = useMethodLabel();
+  const canCustomers = useCan()(PERM.customers);
   const { filters, update, page, setPage, channel } = useListState({
     q: "",
     source: "all",
@@ -197,12 +200,9 @@ export function SalesPage() {
                         <DateText value={row.sale_date} />
                       </td>
                       <td>
-                        <Link
-                          to={`/crm/sales/${encodeURIComponent(row.sale_key)}`}
-                          className="ui-link"
-                        >
+                        <RecordLink to={{ kind: "sale", key: row.sale_key }} testId="sale-open">
                           <Ltr>{row.source_reference || "—"}</Ltr>
-                        </Link>
+                        </RecordLink>
                         {row.is_test && (
                           <span className="ms-2">
                             <TestBadge />
@@ -213,10 +213,12 @@ export function SalesPage() {
                         <ChannelBadge code={row.channel_code} />
                       </td>
                       <td>
-                        {row.customer_id ? (
-                          <Link to={`/crm/customers/${row.customer_id}`} className="ui-link">
+                        {row.customer_id && canCustomers ? (
+                          <RecordLink to={{ kind: "customer", id: row.customer_id }}>
                             {row.customer_name || t("crm.customers.unnamed")}
-                          </Link>
+                          </RecordLink>
+                        ) : row.customer_id ? (
+                          row.customer_name || t("crm.customers.unnamed")
                         ) : (
                           <span className="text-fg-muted">{t("crm.sales.noCustomer")}</span>
                         )}
@@ -439,7 +441,12 @@ export function SaleDetailView({
                 <ul className="space-y-2 text-sm">
                   {data.payments.map((payment) => (
                     <li key={payment.payment_key} className="flex flex-wrap items-center gap-3">
-                      <DateText value={payment.occurred_at ?? payment.occurred_date} />
+                      <RecordLink
+                        to={{ kind: "payment", key: payment.payment_key }}
+                        label={t("crm.payments.open")}
+                      >
+                        <DateText value={payment.occurred_at ?? payment.occurred_date} />
+                      </RecordLink>
                       <span>
                         {t(`crm.paymentKind.${payment.kind}`, { defaultValue: payment.kind })}
                       </span>
@@ -623,15 +630,18 @@ export function PaymentsPage() {
                   {query.data.results.map((row) => (
                     <tr key={row.payment_key}>
                       <td>
-                        <DateText value={row.occurred_at ?? row.occurred_date} />
+                        <RecordLink
+                          to={{ kind: "payment", key: row.payment_key }}
+                          testId="payment-open"
+                          label={t("crm.payments.open")}
+                        >
+                          <DateText value={row.occurred_at ?? row.occurred_date} />
+                        </RecordLink>
                       </td>
                       <td>
-                        <Link
-                          to={`/crm/sales/${encodeURIComponent(row.sale_key)}`}
-                          className="ui-link"
-                        >
+                        <RecordLink to={{ kind: "sale", key: row.sale_key }}>
                           <Ltr>{row.sale_reference || "—"}</Ltr>
-                        </Link>
+                        </RecordLink>
                       </td>
                       <td>
                         <ChannelBadge code={row.channel_code} />
@@ -647,6 +657,11 @@ export function PaymentsPage() {
                       </td>
                       <td>
                         <PaymentStatusBadge status={row.payment_status} />
+                        {row.verification && (
+                          <span className="mt-1 block">
+                            <CollectionBasisBadge basis={row.verification} />
+                          </span>
+                        )}
                       </td>
                       <td>{method(row.method)}</td>
                     </tr>
@@ -660,6 +675,243 @@ export function PaymentsPage() {
         )}
       </Card>
     </div>
+  );
+}
+
+/**
+ * One payment record (record drawer): amount and evidence, its order and the order's other
+ * payment records. Recorded and verified money are told apart exactly as in the payment lists;
+ * an amount taken from the order total is the amount due, never money received.
+ */
+export function PaymentDetailView({ paymentKey }: { paymentKey: string }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const method = useMethodLabel();
+  const can = useCan();
+  const query = useQuery({
+    queryKey: ["crm", "payment", paymentKey],
+    queryFn: () => fetchPayment(paymentKey),
+  });
+  const data = query.data;
+  const payment = data?.payment;
+  const sale = data?.sale;
+  const yesNo = (value: boolean | null | undefined) =>
+    value === null || value === undefined ? "—" : value ? t("common.yes") : t("common.no");
+  return (
+    <div className="space-y-6" data-testid="payment-detail">
+      <AccessError error={query.error} />
+      {query.isPending && <Spinner />}
+      {payment && (
+        <>
+          <h3 className="text-base font-semibold text-fg">
+            {t(`crm.paymentKind.${payment.kind}`, { defaultValue: payment.kind })} ·{" "}
+            <Money
+              value={
+                payment.kind === "refund" && payment.amount !== null
+                  ? -Math.abs(payment.amount)
+                  : payment.amount
+              }
+              currency={payment.currency}
+            />
+          </h3>
+          {payment.needs_verification && (
+            <Alert tone="warning">{t("crm.payments.needsVerification")}</Alert>
+          )}
+          {payment.removed_at_source && (
+            <Alert tone="warning">{t("crm.payments.removedAtSource")}</Alert>
+          )}
+          <Card
+            title={
+              <span className="flex flex-wrap items-center gap-2">
+                <ChannelBadge code={payment.channel_code} />
+                <PaymentStatusBadge status={payment.payment_status} />
+                <CollectionBasisBadge basis={payment.verification} />
+                {payment.is_test && <TestBadge />}
+              </span>
+            }
+          >
+            <dl className="ui-dl">
+              <Item label={t("crm.columns.date")}>
+                {payment.occurred_at ? (
+                  formatDateTime(payment.occurred_at, lang)
+                ) : (
+                  <DateText value={payment.occurred_date} />
+                )}
+              </Item>
+              <Item label={t("crm.columns.amount")}>
+                <Money value={payment.amount} currency={payment.currency} />
+                {payment.amount_basis === "order_total_due" && (
+                  <span className="block text-xs text-fg-muted">
+                    {t("crm.payments.orderTotalDue")}
+                  </span>
+                )}
+              </Item>
+              <Item label={t("crm.columns.paymentMethod")}>{method(payment.method)}</Item>
+              <Item label={t("crm.payments.evidence")}>
+                {payment.verification
+                  ? t(`crm.payments.evidenceText.${payment.verification}`, {
+                      defaultValue: payment.verification,
+                    })
+                  : t("crm.payments.noEvidence")}
+              </Item>
+              {payment.kind === "refund" ? (
+                <Item label={t("crm.payments.refundConfirmed")}>
+                  {yesNo(payment.refund_confirmed)}
+                </Item>
+              ) : (
+                <Item label={t("crm.payments.countedCollected")}>{yesNo(payment.collected)}</Item>
+              )}
+              {payment.source_status && (
+                <Item label={t("crm.sales.channelStatus")}>
+                  <Ltr>{payment.source_status}</Ltr>
+                </Item>
+              )}
+              {payment.reference && (
+                <Item label={t("crm.payments.transactionReference")}>
+                  <Ltr>{payment.reference}</Ltr>
+                </Item>
+              )}
+            </dl>
+          </Card>
+          {sale && (
+            <Card title={t("crm.payments.order")}>
+              <dl className="ui-dl" data-testid="payment-order">
+                <Item label={t("crm.columns.reference")}>
+                  <RecordLink to={{ kind: "sale", key: sale.sale_key }} testId="payment-order-link">
+                    <Ltr>{sale.source_reference || "—"}</Ltr>
+                  </RecordLink>
+                </Item>
+                <Item label={t("crm.columns.customer")}>
+                  {sale.customer_id && can(PERM.customers) ? (
+                    <RecordLink to={{ kind: "customer", id: sale.customer_id }}>
+                      {sale.customer_name || t("crm.customers.unnamed")}
+                    </RecordLink>
+                  ) : sale.customer_id ? (
+                    sale.customer_name || t("crm.customers.unnamed")
+                  ) : (
+                    <span className="text-fg-muted">{t("crm.sales.noCustomer")}</span>
+                  )}
+                </Item>
+                <Item label={t("crm.columns.status")}>
+                  <span className="flex flex-wrap gap-1">
+                    <FinancialClassBadge value={sale.financial_class} />
+                    {sale.order_status && <OrderStatusBadge status={sale.order_status} />}
+                    {sale.payment_status && <PaymentStatusBadge status={sale.payment_status} />}
+                    {sale.is_suspected_test && <TestBadge suspected />}
+                  </span>
+                </Item>
+                <Item label={t("crm.sales.net")}>
+                  <Money value={sale.net_amount} currency={sale.currency} />
+                </Item>
+                {sale.financial_class === "confirmed" && (
+                  <>
+                    <Item label={t("crm.figures.recordedCollected")}>
+                      {sale.collected_amount === null ? (
+                        t("crm.sales.notVerifiable")
+                      ) : (
+                        <Money value={sale.collected_amount} currency={sale.currency} />
+                      )}
+                    </Item>
+                    <Item label={t("crm.payments.verifiedCollected")}>
+                      {sale.verified_collected_amount === null ? (
+                        t("crm.sales.notVerifiable")
+                      ) : (
+                        <Money value={sale.verified_collected_amount} currency={sale.currency} />
+                      )}
+                    </Item>
+                    <Item label={t("crm.figures.receivables")}>
+                      {sale.receivable_amount === null ? (
+                        t("crm.sales.notVerifiable")
+                      ) : (
+                        <Money value={sale.receivable_amount} currency={sale.currency} />
+                      )}
+                    </Item>
+                  </>
+                )}
+                {sale.financial_class === "returned" &&
+                  (sale.collected_amount ?? 0) > 0 &&
+                  !sale.has_refund_record && (
+                    <Item label={t("crm.payments.refund")}>
+                      <span className="text-walnut">{t("crm.payments.returnedNoRefund")}</span>
+                    </Item>
+                  )}
+              </dl>
+            </Card>
+          )}
+          <Card title={t("crm.payments.otherRecords")}>
+            {data.related_payments.length === 0 ? (
+              <p className="ui-hint">{t("crm.payments.noOtherRecords")}</p>
+            ) : (
+              <ul className="space-y-2 text-sm" data-testid="payment-related">
+                {data.related_payments.map((row) => (
+                  <li key={row.payment_key} className="flex flex-wrap items-center gap-3">
+                    <RecordLink
+                      to={{ kind: "payment", key: row.payment_key }}
+                      label={t("crm.payments.open")}
+                    >
+                      <DateText value={row.occurred_at ?? row.occurred_date} />
+                    </RecordLink>
+                    <span>{t(`crm.paymentKind.${row.kind}`, { defaultValue: row.kind })}</span>
+                    <Money value={row.amount} currency={row.currency} />
+                    <PaymentStatusBadge status={row.payment_status} />
+                    <CollectionBasisBadge basis={row.verification} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** First and last day of a report period (`YYYY-MM-DD`, `YYYY-Www`, `YYYY-MM`, `YYYY`). */
+export function periodBounds(period: string, group: string): { from: string; to: string } | null {
+  const iso = (date: Date) => date.toISOString().slice(0, 10);
+  const utc = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d));
+  if (group === "day" && /^\d{4}-\d{2}-\d{2}$/.test(period)) return { from: period, to: period };
+  if (group === "month" && /^\d{4}-\d{2}$/.test(period)) {
+    const [y, m] = period.split("-").map(Number) as [number, number];
+    return { from: iso(utc(y, m - 1, 1)), to: iso(utc(y, m, 0)) };
+  }
+  if (group === "year" && /^\d{4}$/.test(period)) {
+    const y = Number(period);
+    return { from: iso(utc(y, 0, 1)), to: iso(utc(y, 11, 31)) };
+  }
+  const week = /^(\d{4})-W(\d{2})$/.exec(period);
+  if (group === "week" && week) {
+    const y = Number(week[1]);
+    const w = Number(week[2]);
+    const jan4 = utc(y, 0, 4);
+    const monday = utc(y, 0, 4 - ((jan4.getUTCDay() + 6) % 7) + (w - 1) * 7);
+    const sunday = new Date(monday.getTime() + 6 * 86_400_000);
+    return { from: iso(monday), to: iso(sunday) };
+  }
+  return null;
+}
+
+/** A report figure that opens its records in the drawer (sales access only). */
+function ReportFigure({
+  onOpen,
+  label,
+  children,
+}: {
+  onOpen: (() => void) | undefined;
+  label: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  if (!onOpen) return <>{children}</>;
+  return (
+    <button
+      type="button"
+      className="text-start hover:text-walnut focus-visible:outline-2 focus-visible:outline-gold"
+      aria-label={t("crm.drill.viewRecordsFor", { name: label })}
+      onClick={onOpen}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -683,9 +935,35 @@ export function ReportsPage() {
     placeholderData: keepPreviousData,
   });
   const data = query.data;
+  const drill = useDrill();
+  const can = useCan();
+  const base: Query = {
+    channel,
+    source: filters.source,
+    date_from: filters.date_from,
+    date_to: filters.date_to,
+  };
+  /** Opens the sales behind a report figure, with the report's channel, source and dates. */
+  const open =
+    (title: string, params: Query, amount: SalesDrillAmount = "net") =>
+    () =>
+      drill?.open({ kind: "sales", title, params: { ...base, ...params }, amount });
+  const opener = (title: string, params: Query, amount: SalesDrillAmount = "net") =>
+    can(PERM.sales) && drill ? open(title, params, amount) : undefined;
+  /** The period's dates, kept inside the report's own date range. */
+  const periodParams = (period: string): Query => {
+    const bounds = periodBounds(period, filters.group);
+    if (!bounds) return {};
+    return {
+      date_from:
+        filters.date_from && filters.date_from > bounds.from ? filters.date_from : bounds.from,
+      date_to: filters.date_to && filters.date_to < bounds.to ? filters.date_to : bounds.to,
+    };
+  };
   return (
     <div className="space-y-6">
       <PageHeader title={t("crm.nav.reports")} description={t("crm.reports.subtitle")} />
+      {can(PERM.sales) && <p className="ui-hint">{t("crm.reports.drillHint")}</p>}
       <Card>
         <Filters>
           <SelectFilter
@@ -755,33 +1033,78 @@ export function ReportsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {[...data.series].reverse().map((row) => (
-                    <tr key={row.period}>
-                      <td className="tabular-nums">{row.period}</td>
-                      <td>
-                        <Num value={row.orders} />
-                      </td>
-                      <td>
-                        <Money value={row.order_value} currency={row.currency} />
-                      </td>
-                      <td>
-                        <Money value={row.confirmed_sales_value} currency={row.currency} />
-                        <Incomplete reasons={row.incomplete.confirmed_sales_value} />
-                      </td>
-                      <td>
-                        <Money value={row.receivables_value} currency={row.currency} />
-                      </td>
-                      <td>
-                        <Money value={row.payment_unknown_value} currency={row.currency} />
-                      </td>
-                      <td>
-                        <Money value={row.returns_value} currency={row.currency} />
-                      </td>
-                      <td>
-                        <Money value={row.cancelled_value} currency={row.currency} />
-                      </td>
-                    </tr>
-                  ))}
+                  {[...data.series].reverse().map((row) => {
+                    const scope = periodParams(row.period);
+                    const cell = (
+                      label: string,
+                      params: Query,
+                      content: ReactNode,
+                      amount: SalesDrillAmount = "net",
+                    ) => (
+                      <ReportFigure
+                        label={`${label} · ${row.period}`}
+                        onOpen={opener(`${label} · ${row.period}`, { ...scope, ...params }, amount)}
+                      >
+                        {content}
+                      </ReportFigure>
+                    );
+                    return (
+                      <tr key={row.period}>
+                        <td className="tabular-nums">{row.period}</td>
+                        <td>
+                          {cell(
+                            t("crm.figures.orders"),
+                            { orders_only: true },
+                            <Num value={row.orders} />,
+                          )}
+                        </td>
+                        <td>
+                          {cell(
+                            t("crm.figures.orderValue"),
+                            { orders_only: true },
+                            <Money value={row.order_value} currency={row.currency} />,
+                          )}
+                        </td>
+                        <td>
+                          {cell(
+                            t("crm.figures.confirmedSales"),
+                            { financial_classes: "confirmed" },
+                            <Money value={row.confirmed_sales_value} currency={row.currency} />,
+                          )}
+                          <Incomplete reasons={row.incomplete.confirmed_sales_value} />
+                        </td>
+                        <td>
+                          {cell(
+                            t("crm.figures.receivables"),
+                            { receivable: "due_or_unverified" },
+                            <Money value={row.receivables_value} currency={row.currency} />,
+                            "receivable",
+                          )}
+                        </td>
+                        <td>
+                          {cell(
+                            t("crm.figures.paymentUnknown"),
+                            { financial_classes: "payment_unknown" },
+                            <Money value={row.payment_unknown_value} currency={row.currency} />,
+                          )}
+                        </td>
+                        <td>
+                          {cell(
+                            t("crm.figures.returns"),
+                            { financial_classes: "returned" },
+                            <Money value={row.returns_value} currency={row.currency} />,
+                          )}
+                        </td>
+                        <td>
+                          {cell(
+                            t("crm.figures.cancelled"),
+                            { financial_classes: "cancelled" },
+                            <Money value={row.cancelled_value} currency={row.currency} />,
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -789,16 +1112,29 @@ export function ReportsPage() {
           <div className="grid gap-6 xl:grid-cols-3">
             <Card title={t("crm.dashboard.bySource")}>
               <ul className="space-y-2 text-sm">
-                {data.by_source.map((row) => (
-                  <li key={row.source} className="flex justify-between gap-3">
-                    <span>
-                      {row.source === "historical"
-                        ? t("crm.source.historical")
-                        : channelName(row.source)}
-                    </span>
-                    <Money value={row.confirmed_sales_value} currency={row.currency} />
-                  </li>
-                ))}
+                {data.by_source.map((row) => {
+                  const name =
+                    row.source === "historical"
+                      ? t("crm.source.historical")
+                      : channelName(row.source);
+                  const label = `${t("crm.figures.confirmedSales")} · ${name}`;
+                  return (
+                    <li key={row.source} className="flex justify-between gap-3">
+                      <span>{name}</span>
+                      <ReportFigure
+                        label={label}
+                        onOpen={opener(label, {
+                          ...(row.source === "historical"
+                            ? { source: "historical" }
+                            : { channel: row.source }),
+                          financial_classes: "confirmed",
+                        })}
+                      >
+                        <Money value={row.confirmed_sales_value} currency={row.currency} />
+                      </ReportFigure>
+                    </li>
+                  );
+                })}
               </ul>
             </Card>
             <Card title={t("crm.reports.byStatus")}>
@@ -813,9 +1149,18 @@ export function ReportsPage() {
                       <OrderStatusBadge status={row.order_status} />
                       <PaymentStatusBadge status={row.payment_status} />
                     </span>
-                    <span className="text-fg-muted">
-                      <Num value={row.orders} /> · <Money value={row.order_value} />
-                    </span>
+                    <ReportFigure
+                      label={t("crm.reports.byStatus")}
+                      onOpen={opener(t("crm.reports.byStatus"), {
+                        financial_class: row.financial_class,
+                        order_status: row.order_status,
+                        payment_status: row.payment_status,
+                      })}
+                    >
+                      <span className="text-fg-muted">
+                        <Num value={row.orders} /> · <Money value={row.order_value} />
+                      </span>
+                    </ReportFigure>
                   </li>
                 ))}
               </ul>
@@ -827,9 +1172,21 @@ export function ReportsPage() {
                     <span>
                       {method(row.payment_method === "unknown" ? null : row.payment_method)}
                     </span>
-                    <span className="text-fg-muted">
-                      <Num value={row.orders} /> · <Money value={row.order_value} />
-                    </span>
+                    <ReportFigure
+                      label={`${t("crm.reports.byMethod")} · ${method(
+                        row.payment_method === "unknown" ? null : row.payment_method,
+                      )}`}
+                      onOpen={opener(
+                        `${t("crm.reports.byMethod")} · ${method(
+                          row.payment_method === "unknown" ? null : row.payment_method,
+                        )}`,
+                        { orders_only: true, payment_method: row.payment_method },
+                      )}
+                    >
+                      <span className="text-fg-muted">
+                        <Num value={row.orders} /> · <Money value={row.order_value} />
+                      </span>
+                    </ReportFigure>
                   </li>
                 ))}
               </ul>

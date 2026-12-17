@@ -448,6 +448,14 @@ def suspected_related_customers(channel: str | None) -> dict:
     return related
 
 
+# Payment method of a sale as the report groups it (lower case; `unknown` when not recorded).
+PAYMENT_METHOD_KEY = "coalesce(nullif(lower(s.payment_method), ''), 'unknown')"
+
+# A sale with a line of one channel product (alias s; parameter `product_key`).
+PRODUCT_LINE = """EXISTS (SELECT 1 FROM unified.sale_line pl WHERE pl.sale_key = s.sale_key
+                  AND pl.product_key = %(product_key)s AND pl.removed_at_source IS NULL)"""
+
+
 def sales_report(*, channel, source, date_from, date_to, group: str) -> dict:
     where, params = sale_filter(
         channel=channel, source=source, date_from=date_from, date_to=date_to
@@ -471,7 +479,7 @@ def sales_report(*, channel, source, date_from, date_to, group: str) -> dict:
         params,
     )
     by_payment_method = rows(
-        f"""SELECT coalesce(nullif(lower(s.payment_method), ''), 'unknown') AS payment_method, count(*)::int AS orders,
+        f"""SELECT {PAYMENT_METHOD_KEY} AS payment_method, count(*)::int AS orders,
                    coalesce(sum(s.net_amount), 0) AS order_value
               FROM {FACTS} s WHERE {where} AND NOT s.is_register_record GROUP BY 1 ORDER BY 3 DESC""",
         params,
@@ -520,6 +528,9 @@ def sales(
     suspected_test=None,
     qualifying_only=False,
     product_ref=None,
+    product_key=None,
+    identified=None,
+    payment_method=None,
     sort=None,
     page=1,
     page_size=25,
@@ -532,7 +543,9 @@ def sales(
     money recorded as collected; `refund_review`: returned orders with money recorded as collected
     and no refund record), `suspected_test` (True/False), `qualifying_only`
     (qualifying purchases) and `product_ref` (confirmed sales with a line of that product, using
-    the top-products key)."""
+    the top-products key). Product 360 and reports: `product_key` (orders with a line of that
+    channel product, any financial class), `identified` (True: linked to a CRM customer; False:
+    purchaser not identified) and `payment_method` (the report's method key, `unknown` for none)."""
     where, params = sale_filter(
         channel=channel,
         source=source,
@@ -563,6 +576,14 @@ def sales(
             SELECT 1 FROM unified.sale_line l WHERE l.sale_key = s.sale_key AND l.product_key IS NOT NULL
                AND l.removed_at_source IS NULL AND {TOP_PRODUCT_REF} = %(product_ref)s)"""
         params["product_ref"] = product_ref
+    if product_key:
+        where += f" AND {PRODUCT_LINE}"
+        params["product_key"] = product_key
+    if identified is not None:
+        where += " AND s.customer_id IS NOT NULL" if identified else " AND s.customer_id IS NULL"
+    if payment_method:
+        where += f" AND {PAYMENT_METHOD_KEY} = %(payment_method)s"
+        params["payment_method"] = payment_method
     if order_status:
         where += " AND s.order_status = %(order_status)s"
         params["order_status"] = order_status
@@ -765,12 +786,55 @@ def payments(
     return result
 
 
+def payment_detail(payment_key: str) -> dict:
+    """One payment record with its order (status, money recorded and still due) and the other
+    payment records of that order. Same facts as the payment lists and figures, so evidence
+    (`verification`), `collected` and `refund_confirmed` mean the same everywhere."""
+    facts = finance.payment_facts_sql()
+    payment = one(
+        f"""SELECT {finance.payment_row_columns()}, p.collected, p.refund_confirmed, p.reference,
+                   p.is_test, p.removed_at_source
+              FROM {facts} p WHERE p.payment_key = %(k)s""",
+        {"k": payment_key},
+    )
+    if payment is None:
+        raise NotFound(code="payment_not_found")
+    sale = one(
+        f"""SELECT s.sale_key, s.source_reference, s.channel_code, s.source_system, s.customer_id,
+                   coalesce(nullif(c.full_name, ''), nullif(c.organization_name, '')) AS customer_name,
+                   s.sale_date, s.currency, s.net_amount, s.order_status, s.payment_status, s.payment_method,
+                   s.financial_class, s.collected_amount, s.verified_collected_amount, s.receivable_amount,
+                   s.collection_basis, s.has_refund_record, s.is_suspected_test, s.is_test
+              FROM {FACTS} s LEFT JOIN crm.customer c ON c.id = s.customer_id WHERE s.sale_key = %(k)s""",
+        {"k": payment["sale_key"]},
+    )
+    related = rows(
+        f"""SELECT {finance.payment_row_columns()}, p.collected, p.refund_confirmed
+              FROM {facts} p WHERE p.sale_key = %(s)s AND p.payment_key <> %(k)s
+             ORDER BY p.occurred_at NULLS LAST, p.payment_key""",
+        {"s": payment["sale_key"], "k": payment_key},
+    )
+    return {"payment": payment, "sale": sale, "related_payments": related}
+
+
 def buyers(
-    *, channel, date_from, date_to, min_purchases=1, page=1, page_size=25, with_sales=False
+    *,
+    channel,
+    date_from,
+    date_to,
+    min_purchases=1,
+    product_key=None,
+    page=1,
+    page_size=25,
+    with_sales=False,
 ) -> dict:
     """Customers with qualifying purchases in the channel and period (dashboard Buyers and Repeat
-    buyers): one row per CRM customer with its purchase count; the summary covers every buyer."""
+    buyers): one row per CRM customer with its purchase count; the summary covers every buyer.
+    `product_key` (Product 360): only purchases with a line of that channel product."""
     where, params = sale_filter(channel=channel, date_from=date_from, date_to=date_to)
+    if product_key:
+        where += f" AND {PRODUCT_LINE}"
+        params["product_key"] = product_key
     params["min_purchases"] = max(1, int(min_purchases or 1))
     base = f"({buyers_sql(where)}) b"
     result = paged(
@@ -799,14 +863,22 @@ def buyers(
     return result
 
 
-def product_sales(*, channel, date_from, date_to, product_ref, page=1, page_size=25) -> dict:
+def product_sales(
+    *, channel, date_from, date_to, product_ref=None, product_key=None, page=1, page_size=25
+) -> dict:
     """The confirmed sale lines behind one top-products entry (same key and rules: confirmed sales,
-    product lines only, line values without shipping)."""
+    product lines only, line values without shipping). `product_key` instead lists the lines of
+    one channel product (Product 360 units, value and completed orders)."""
     where, params = sale_filter(channel=channel, date_from=date_from, date_to=date_to)
-    params["product_ref"] = product_ref
+    if product_key:
+        match = "l.product_key = %(product_key)s"
+        params["product_key"] = product_key
+    else:
+        match = f"{TOP_PRODUCT_REF} = %(product_ref)s"
+        params["product_ref"] = product_ref
     base = f"""FROM unified.sale_line l JOIN {FACTS} s ON s.sale_key = l.sale_key
               WHERE {where} AND s.financial_class = 'confirmed' AND l.product_key IS NOT NULL
-                AND l.removed_at_source IS NULL AND {TOP_PRODUCT_REF} = %(product_ref)s"""
+                AND l.removed_at_source IS NULL AND {match}"""
     result = paged(
         f"""SELECT l.line_key, l.product_key, l.title_ar, l.title_en, l.sku, l.quantity, l.unit_price, l.line_total,
                    s.sale_key, s.source_reference, s.channel_code, s.sale_date, s.currency, s.order_status,
@@ -1142,19 +1214,47 @@ def product_detail(product_key: str, *, with_sales: bool) -> dict:
         "suggestions": suggestions,
     }
     if with_sales:
-        result["sales"] = one(
-            f"""SELECT coalesce(sum(l.quantity), 0)::int AS units, coalesce(sum(l.line_total), 0) AS value,
-                      count(DISTINCT l.sale_key)::int AS orders
-                 FROM unified.sale_line l JOIN {FACTS} s ON s.sale_key = l.sale_key
-                WHERE l.product_key = %(k)s AND s.financial_class = 'confirmed' AND NOT s.is_test
-                  AND s.removed_at_source IS NULL AND l.removed_at_source IS NULL""",
-            {"k": product_key},
-        )
-        result["quote_requests"] = one(
-            "SELECT count(*)::int AS n FROM unified.quote_request WHERE product_key = %(k)s AND NOT is_test",
-            {"k": product_key},
-        )["n"]
+        result["sales"] = product_sales_summary(product_key)
+    result["quote_requests"] = one(
+        """SELECT count(*)::int AS n FROM unified.quote_request
+            WHERE product_key = %(k)s AND NOT is_test AND removed_at_source IS NULL""",
+        {"k": product_key},
+    )["n"]
     return result
+
+
+def product_sales_summary(product_key: str) -> dict:
+    """Product 360 figures over the product's confirmed sales (Option A), all time, test records
+    excluded; units and value come from the product's own order lines (shipping excluded).
+
+    - `orders`: confirmed sales with a line of the product; `all_orders`: its orders of any class.
+    - `buyers`: distinct CRM customers with a qualifying purchase of it (dashboard definition:
+      confirmed, identified, not a suspected test); `unidentified_orders`: confirmed sales whose
+      purchaser is not linked to a CRM customer; suspected test orders are counted, not hidden.
+    - Lines without a quantity or value are counted, so a missing figure is never shown as zero."""
+    figures = one(
+        f"""SELECT coalesce(sum(l.quantity), 0)::int AS units, coalesce(sum(l.line_total), 0) AS value,
+                   count(DISTINCT l.sale_key)::int AS orders,
+                   (count(DISTINCT s.customer_id) FILTER (WHERE s.is_qualifying_purchase))::int AS buyers,
+                   (count(DISTINCT l.sale_key) FILTER (WHERE s.customer_id IS NULL))::int AS unidentified_orders,
+                   (count(DISTINCT l.sale_key) FILTER (WHERE s.is_suspected_test))::int AS suspected_test_orders,
+                   (count(*) FILTER (WHERE l.quantity IS NULL))::int AS lines_without_quantity,
+                   (count(*) FILTER (WHERE l.line_total IS NULL))::int AS lines_without_value,
+                   CASE WHEN count(*) FILTER (WHERE s.currency IS NULL) = 0 AND count(DISTINCT s.currency) <= 1
+                        THEN min(s.currency) END AS currency,
+                   (count(DISTINCT s.currency) > 1) AS mixed_currency,
+                   min(s.sale_date) AS first_sale_date, max(s.sale_date) AS last_sale_date
+              FROM unified.sale_line l JOIN {FACTS} s ON s.sale_key = l.sale_key
+             WHERE l.product_key = %(k)s AND s.financial_class = 'confirmed' AND NOT s.is_test
+               AND s.removed_at_source IS NULL AND l.removed_at_source IS NULL""",
+        {"k": product_key},
+    )
+    figures["all_orders"] = one(
+        f"""SELECT count(*)::int AS n FROM {FACTS} s
+             WHERE NOT s.is_test AND s.removed_at_source IS NULL AND {PRODUCT_LINE}""",
+        {"product_key": product_key},
+    )["n"]
+    return figures
 
 
 def master_catalogue(*, channel, q=None, page=1, page_size=24) -> dict:
@@ -1181,11 +1281,15 @@ def quote_requests(
     include_test=False,
     open_only=False,
     customer_id=None,
+    product_key=None,
     page=1,
     page_size=25,
 ) -> dict:
     params: dict = {"channel": channel}
     where = "q.removed_at_source IS NULL AND (%(channel)s::text IS NULL OR q.channel_code = %(channel)s::text)"
+    if product_key:
+        where += " AND q.product_key = %(product_key)s"
+        params["product_key"] = product_key
     if customer_id:
         where += " AND q.customer_id = %(customer_id)s"
         params["customer_id"] = customer_id
@@ -1254,6 +1358,47 @@ def opportunities(*, channel, status=None, customer_id=None, page=1, page_size=2
         page,
         page_size,
     )
+
+
+def opportunity_detail(opportunity_id) -> dict:
+    """One opportunity with what is recorded about it: customer, owner, follow-up and closing
+    dates, the quotation requests assigned to it and the call it was captured in (with the
+    agent's outcome note). No probability, forecast or expected value is derived."""
+    opportunity = one(
+        """SELECT o.id, o.kind, o.status, o.source_channel, o.channel_code, o.customer_id, o.registration,
+                  coalesce(nullif(c.full_name, ''), nullif(c.organization_name, '')) AS customer_name,
+                  o.contact_name, o.interest_summary, o.follow_up_due_at, o.follow_up_done_at,
+                  o.closed_at, o.created_at, o.updated_at, o.is_test,
+                  ow.full_name AS owner_name, cb.full_name AS created_by_name, o.origin_call_id
+             FROM public.leads_opportunity o
+             LEFT JOIN crm.customer c ON c.id = o.customer_id
+             LEFT JOIN public.accounts_user ow ON ow.id = o.owner_id
+             LEFT JOIN public.accounts_user cb ON cb.id = o.created_by_id
+            WHERE o.id = %(id)s""",
+        {"id": opportunity_id},
+    )
+    if opportunity is None:
+        raise NotFound(code="opportunity_not_found")
+    opportunity["quote_requests"] = rows(
+        """SELECT q.quote_key, q.channel_code, q.source_reference, q.source_status, q.requested_at,
+                  q.product_key, p.name_ar AS product_name_ar, p.name_en AS product_name_en, q.quantity, q.is_test
+             FROM unified.quote_request q LEFT JOIN unified.channel_product p ON p.product_key = q.product_key
+            WHERE q.opportunity_id = %(id)s AND q.removed_at_source IS NULL
+            ORDER BY q.requested_at DESC NULLS LAST, q.quote_key""",
+        {"id": opportunity_id},
+    )
+    opportunity["origin_call"] = None
+    if opportunity["origin_call_id"]:
+        opportunity["origin_call"] = one(
+            """SELECT k.id, k.direction, k.status, k.started_at, a.full_name AS agent_name,
+                      co.outcome, co.note, co.recorded_at
+                 FROM public.calls_call k
+                 LEFT JOIN public.accounts_user a ON a.id = k.agent_id
+                 LEFT JOIN public.calls_calloutcome co ON co.call_id = k.id
+                WHERE k.id = %(id)s""",
+            {"id": opportunity["origin_call_id"]},
+        )
+    return opportunity
 
 
 # --- reviews ------------------------------------------------------------------------------------

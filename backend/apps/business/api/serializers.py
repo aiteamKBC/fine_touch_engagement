@@ -67,6 +67,16 @@ class SalesQuery(ListQuery):
         choices=("completed_collected", "refund_review"), required=False, allow_blank=True
     )
     open_only = serializers.BooleanField(required=False, default=False)
+    # Product 360: one channel product (orders with a line of it, its buyers, its quotations).
+    product = serializers.RegexField(
+        r"^[a-z_]+:[A-Za-z0-9_:.\-]{1,200}$", required=False, allow_blank=True, default=""
+    )
+    # True: orders linked to a CRM customer; False: purchaser not identified.
+    identified = serializers.BooleanField(required=False, allow_null=True, default=None)
+    # Report drill-down by payment method (the report's key; `unknown` when none is recorded).
+    payment_method = serializers.RegexField(
+        r"^[a-z0-9_ -]{1,40}$", required=False, allow_blank=True, default=""
+    )
 
     def validate_financial_classes(self, value):
         classes = [c.strip() for c in (value or "").split(",") if c.strip()]

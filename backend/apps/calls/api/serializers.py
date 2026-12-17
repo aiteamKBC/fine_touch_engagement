@@ -261,6 +261,8 @@ def outcome_payload(outcome, opportunity=None) -> dict | None:
         "call_id": str(outcome.call_id),
         "outcome": outcome.outcome,
         "customer_reference": outcome.customer_reference,
+        # The CRM customer the outcome is linked to (record drawer link; NULL when none).
+        "customer_id": None if outcome.customer_id is None else str(outcome.customer_id),
         "registration": outcome.registration,
         "customer_created": outcome.customer_created,
         "opportunity_id": None if opportunity is None else str(opportunity.pk),

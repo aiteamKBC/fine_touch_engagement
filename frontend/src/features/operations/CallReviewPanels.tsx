@@ -8,7 +8,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useUnsavedChanges } from "../../components/SideDrawer";
 import { Alert, Badge, Button, Card, ErrorAlert, Spinner } from "../../components/ui";
+import { PERM, useCan } from "../crm/components";
+import { RecordLink } from "../crm/drill";
 import { useSession } from "../auth/api";
 import { formatDuration, type OperationsCallDetail } from "../calls/api";
 import { ButtonSpinner, useLang } from "../calls/components";
@@ -49,6 +52,7 @@ export function CallReviewPanels({ call }: { call: OperationsCallDetail }) {
 function OutcomeSummary({ call }: { call: OperationsCallDetail }) {
   const { t } = useTranslation();
   const lang = useLang();
+  const can = useCan();
   const outcome = call.outcome;
   return (
     <Card title={t("outcome.title")}>
@@ -72,6 +76,32 @@ function OutcomeSummary({ call }: { call: OperationsCallDetail }) {
             <div>
               <dt>{t("outcome.note")}</dt>
               <dd className="whitespace-pre-wrap">{outcome.note}</dd>
+            </div>
+          )}
+          {outcome.customer_id && can(PERM.customers) && (
+            <div>
+              <dt>{t("crm.columns.customer")}</dt>
+              <dd>
+                <RecordLink
+                  to={{ kind: "customer", id: outcome.customer_id }}
+                  testId="call-customer"
+                >
+                  {t("outcome.openCustomer")}
+                </RecordLink>
+              </dd>
+            </div>
+          )}
+          {outcome.opportunity_id && can(PERM.quotes) && (
+            <div>
+              <dt>{t("outcome.opportunity")}</dt>
+              <dd>
+                <RecordLink
+                  to={{ kind: "opportunity", id: outcome.opportunity_id }}
+                  testId="call-opportunity"
+                >
+                  {t("outcome.openOpportunity")}
+                </RecordLink>
+              </dd>
             </div>
           )}
         </dl>
@@ -425,6 +455,12 @@ function EvaluationForm({
     onSuccess: onSaved,
   });
   const complete = criteria.every((c) => typeof scores[c.key] === "number");
+  // Unsaved scores or comment: closing the drawer asks before discarding them.
+  useUnsavedChanges(
+    !save.isSuccess &&
+      (JSON.stringify(scores) !== JSON.stringify(draft?.scores ?? {}) ||
+        comment !== (draft?.comment ?? "")),
+  );
 
   return (
     <form

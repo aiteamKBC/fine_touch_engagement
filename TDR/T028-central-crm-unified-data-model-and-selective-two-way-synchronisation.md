@@ -131,6 +131,11 @@ T027 (direction; historical import), T022/T023 (crm contract, identity; `ecommer
   - Architecture unchanged; no migration, model or dependency.
   - Offline tests: backend 661 passed (1 skipped), frontend 175 passed. Read-only reconciliation: 474 of 474. Database integration: **NOT VERIFIED**.
   - Record: [customer-360.md](../Engineering/integration/customer-360.md).
+- **Unified record drawer 2026-12-17** (owner prompt "Unified Engagement Center — Complete Application Experience & Business Integration"):
+  - Read-only additions to the business API: `GET payments/{key}/`, `GET opportunities/{id}/`, `product`, `identified` and `payment_method` filters, the Product 360 summary on the product detail, `customer_id` on call outcomes (API_CONTRACTS §6.5). Everything is read from the central CRM views; no website database is queried.
+  - Architecture unchanged; no migration, model or dependency. The shared drawer and channel provider now wrap every signed-in page (frontend only).
+  - Offline tests: backend 679 passed (1 skipped), frontend 186 passed. Read-only reconciliation: 1,514 of 1,514. Database integration: **NOT VERIFIED**.
+  - Record: [record-drawer.md](../Engineering/integration/record-drawer.md).
 
 ## 16. Decision and revision history
 | Date | Change | Previous decision | New decision / status | Reason |
@@ -144,3 +149,4 @@ T027 (direction; historical import), T022/T023 (crm contract, identity; `ecommer
 | 2026-12-16 | Financial reporting rules implemented | Reports took confirmed sales from the status map for historical sales too (540), counted ledger return entries as refunds, could count a Kent WNL order total as a collected payment, and assumed EGP in the UI | One rule module: Option A (channels), B039 (historical), separate collections/refunds/receivables, completeness flags, no inferred amounts or currencies; integration suite prepared (not run) | Owner prompt "Central CRM — Production-Grade Financial Data Quality and Synchronization Readiness" |
 | 2026-12-16 | Dashboard reporting and channel-purchase lifecycle | Channel purchases never advanced the lifecycle stage; the dashboard had no status breakdown or drill-down | Lifecycle rule implemented behind M13 (prepared, not applied) and a setting (off); reporting extended (§15) | Owner prompt "Business Dashboard — Approved Implementation"; decision otherwise unchanged |
 | 2026-12-17 | Payment and collection workflow | No Kent WNL attempt state verified (no Kent WNL collection possible); no staff financial action | `PAID` = gateway-verified collection; evidence basis on collections; staff actions through a website port (none connected: unavailable); M14 prepared, not applied | Owner prompt "Implement Payment & Collection Workflow and Business Dashboard Improvements"; decision otherwise unchanged |
+| 2026-12-17 | Unified record drawer | Record details were reachable from some pages only, without product, payment or opportunity detail endpoints | Read-only detail endpoints and filters (API §6.5); one shared drawer across the application; no schema change | Owner prompt "Unified Engagement Center — Complete Application Experience & Business Integration"; decision otherwise unchanged |

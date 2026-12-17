@@ -207,11 +207,16 @@ export interface CallFilters {
   search?: string;
   date_from?: string;
   date_to?: string;
+  /** Operations only: one employee's calls (performance drill-down). */
+  agent?: string;
+  /** Operations only: false leaves simulated test calls out (server default: included). */
+  include_test?: boolean;
 }
 
 function historyUrl(base: string, filters: CallFilters) {
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, String(value));
+  for (const [key, value] of Object.entries(filters))
+    if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
   const query = params.toString();
   return `${base}${query ? `?${query}` : ""}`;
 }
@@ -330,6 +335,8 @@ export const outcomeSchema = z.object({
   call_id: z.string(),
   outcome: z.enum(OUTCOMES),
   customer_reference: z.string(),
+  /** The linked CRM customer (opens the customer profile); null when none. */
+  customer_id: z.string().nullable().optional().default(null),
   registration: z.string(),
   customer_created: z.boolean(),
   opportunity_id: z.string().nullable(),

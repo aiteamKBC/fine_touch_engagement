@@ -119,6 +119,9 @@ class SalesView(APIView):
                 suspected_test=q["suspected_test"],
                 qualifying_only=q["qualifying_only"],
                 product_ref=q["product_ref"] or None,
+                product_key=q["product"] or None,
+                identified=q["identified"],
+                payment_method=q["payment_method"] or None,
                 q=q["q"],
                 include_test=q["include_test"],
                 sort=q["sort"],
@@ -173,6 +176,7 @@ class BuyersView(APIView):
                 date_from=q["date_from"],
                 date_to=q["date_to"],
                 min_purchases=q["min_purchases"],
+                product_key=q["product"] or None,
                 page=q["page"],
                 page_size=q["page_size"],
                 with_sales=_can(request, p.VIEW_SALES),
@@ -181,20 +185,22 @@ class BuyersView(APIView):
 
 
 class ProductSalesView(APIView):
-    """Confirmed sale lines behind one dashboard top-products entry."""
+    """Confirmed sale lines behind one dashboard top-products entry, or of one channel product
+    (`product`, Product 360)."""
 
     permission_classes = [p.CanViewSales]
 
     def get(self, request):
         q = _query(s.SalesQuery, request)
-        if not q["product_ref"]:
+        if not q["product_ref"] and not q["product"]:
             raise DomainError(code="product_ref_required", fields={"product_ref": ["required"]})
         return _ok(
             selectors.product_sales(
                 channel=q["channel"],
                 date_from=q["date_from"],
                 date_to=q["date_to"],
-                product_ref=q["product_ref"],
+                product_ref=q["product_ref"] or None,
+                product_key=q["product"] or None,
                 page=q["page"],
                 page_size=q["page_size"],
             )
@@ -220,6 +226,15 @@ class PaymentsView(APIView):
                 page_size=q["page_size"],
             )
         )
+
+
+class PaymentDetailView(APIView):
+    """One payment record, its order and the order's other payment records (record drawer)."""
+
+    permission_classes = [p.CanViewSales]
+
+    def get(self, request, payment_key: str):
+        return _ok(selectors.payment_detail(payment_key))
 
 
 # --- customers ----------------------------------------------------------------------------------
@@ -397,6 +412,7 @@ class QuotesView(APIView):
                 include_test=q["include_test"],
                 open_only=q["open_only"],
                 customer_id=q["customer"],
+                product_key=q["product"] or None,
                 page=q["page"],
                 page_size=q["page_size"],
             )
@@ -423,6 +439,15 @@ class OpportunitiesView(APIView):
                 page_size=q["page_size"],
             )
         )
+
+
+class OpportunityDetailView(APIView):
+    """One opportunity with its quotation requests and originating call (record drawer)."""
+
+    permission_classes = [p.CanViewQuotes]
+
+    def get(self, request, opportunity_id: UUID):
+        return _ok(selectors.opportunity_detail(opportunity_id))
 
 
 # --- reviews ------------------------------------------------------------------------------------

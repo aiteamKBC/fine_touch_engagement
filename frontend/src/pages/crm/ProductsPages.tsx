@@ -1,7 +1,7 @@
 /** Channel product catalogue, product details (media, variants, sets) and the master catalogue. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Box, FileText, Layers, Package } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 
@@ -27,6 +27,7 @@ import {
 } from "../../features/crm/api";
 import {
   ChannelBadge,
+  DateText,
   Filters,
   Item,
   Ltr,
@@ -43,7 +44,7 @@ import {
 } from "../../features/crm/components";
 import { plainText } from "../../lib/format";
 import { AccessError } from "../../features/crm/access";
-import { RecordLink } from "../../features/crm/drill";
+import { type DrillTarget, RecordLink, useDrill } from "../../features/crm/drill";
 import { BackLink } from "./CustomersPages";
 
 const PAGE_SIZE = 24;
@@ -193,12 +194,13 @@ export function ProductsPage() {
                 >
                   <ProductImage url={row.image_url} alt={name(row.name_ar, row.name_en)} />
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <Link
-                      to={`/crm/products/${encodeURIComponent(row.product_key)}`}
+                    <RecordLink
+                      to={{ kind: "product", key: row.product_key }}
                       className="ui-link line-clamp-2 text-sm font-medium"
+                      testId="product-open"
                     >
                       {name(row.name_ar, row.name_en, t("crm.products.untitled"))}
-                    </Link>
+                    </RecordLink>
                     <p className="text-sm">
                       <PriceRange row={row} />
                     </p>
@@ -422,24 +424,6 @@ export function ProductDetailView({
                     <Num value={data.product.available_qty} />
                   </Item>
                 )}
-                {data.sales && (
-                  <Item label={t("crm.products.sold")}>
-                    {t("crm.products.soldSummary", {
-                      units: data.sales.units,
-                      orders: data.sales.orders,
-                    })}
-                  </Item>
-                )}
-                {data.sales && (
-                  <Item label={t("crm.products.salesValue")}>
-                    <Money value={data.sales.value} />
-                  </Item>
-                )}
-                {data.quote_requests !== undefined && (
-                  <Item label={t("crm.nav.quotes")}>
-                    <Num value={data.quote_requests} />
-                  </Item>
-                )}
               </dl>
               {description && (
                 <p className="mb-5 text-sm leading-relaxed whitespace-pre-line text-fg">
@@ -448,6 +432,8 @@ export function ProductDetailView({
               )}
               <Specifications detail={data.detail} product={data.product} />
             </Card>
+
+            <ProductActivity data={data} />
 
             {data.variants.length > 0 && (
               <Card title={t("crm.products.variants")}>
@@ -652,12 +638,9 @@ export function CataloguePage() {
                         {row.is_master ? (
                           name(row.name_ar, row.name_en)
                         ) : (
-                          <Link
-                            to={`/crm/products/${encodeURIComponent(row.catalogue_key)}`}
-                            className="ui-link"
-                          >
+                          <RecordLink to={{ kind: "product", key: row.catalogue_key }}>
                             {name(row.name_ar, row.name_en)}
-                          </Link>
+                          </RecordLink>
                         )}
                       </td>
                       <td>{t(`crm.masterKind.${row.kind}`, { defaultValue: row.kind })}</td>
@@ -699,5 +682,197 @@ export function CataloguePage() {
         )}
       </Card>
     </div>
+  );
+}
+
+/** One Product 360 figure; opens the records it counts when there are any (and access allows). */
+function ProductFigure({
+  label,
+  value,
+  open,
+  testId,
+}: {
+  label: string;
+  value: ReactNode;
+  open?: DrillTarget;
+  testId: string;
+}) {
+  const { t } = useTranslation();
+  const drill = useDrill();
+  const body = (
+    <>
+      <span className="block text-xs font-medium text-fg-muted">{label}</span>
+      <span className="mt-1 block text-lg font-semibold text-fg tabular-nums">{value}</span>
+    </>
+  );
+  const box = "rounded-card border border-line bg-surface-2/40 px-3 py-2.5 text-start";
+  if (!open || !drill) {
+    return (
+      <div className={box} data-testid={testId}>
+        {body}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={`${box} hover:border-gold focus-visible:outline-2 focus-visible:outline-gold`}
+      aria-label={t("crm.drill.viewRecordsFor", { name: label })}
+      data-testid={testId}
+      onClick={() => drill.push(open)}
+    >
+      {body}
+    </button>
+  );
+}
+
+/**
+ * Product 360 sales and customers: figures from the product's own order lines on confirmed
+ * sales (test records excluded), each opening the records it counts. Historical ledger sales
+ * carry no product lines, so they never appear here; buyers are distinct identified customers,
+ * purchasers who are not linked to a customer are counted apart.
+ */
+function ProductActivity({ data }: { data: ProductDetail }) {
+  const { t } = useTranslation();
+  const can = useCan();
+  const name = useBilingual();
+  const sales = data.sales;
+  const product = data.product.product_key;
+  const title = name(data.product.name_ar, data.product.name_en, t("crm.products.untitled"));
+  const scoped = (label: string) => `${label} · ${title}`;
+  const canQuotes = can(PERM.quotes);
+  if (!sales && !canQuotes) return null;
+  const opens = (count: number, target: DrillTarget) => (count > 0 ? target : undefined);
+  return (
+    <Card title={t("crm.product360.title")}>
+      <div data-testid="product-360">
+        {sales ? (
+          <>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <ProductFigure
+                testId="product-buyers"
+                label={t("crm.product360.buyers")}
+                value={<Num value={sales.buyers} />}
+                open={
+                  can(PERM.customers) && can(PERM.reports)
+                    ? opens(sales.buyers, {
+                        kind: "buyers",
+                        title: scoped(t("crm.product360.buyers")),
+                        params: { product },
+                      })
+                    : undefined
+                }
+              />
+              <ProductFigure
+                testId="product-orders"
+                label={t("crm.product360.completedOrders")}
+                value={<Num value={sales.orders} />}
+                open={opens(sales.orders, {
+                  kind: "productSales",
+                  title: scoped(t("crm.product360.completedOrders")),
+                  params: { product },
+                })}
+              />
+              <ProductFigure
+                testId="product-units"
+                label={t("crm.product360.units")}
+                value={<Num value={sales.units} />}
+                open={opens(sales.orders, {
+                  kind: "productSales",
+                  title: scoped(t("crm.product360.units")),
+                  params: { product },
+                })}
+              />
+              <ProductFigure
+                testId="product-value"
+                label={t("crm.product360.value")}
+                value={
+                  sales.mixed_currency ? (
+                    "—"
+                  ) : (
+                    <Money value={sales.value} currency={sales.currency} />
+                  )
+                }
+                open={opens(sales.orders, {
+                  kind: "productSales",
+                  title: scoped(t("crm.product360.value")),
+                  params: { product },
+                })}
+              />
+              <ProductFigure
+                testId="product-unidentified"
+                label={t("crm.product360.unidentified")}
+                value={<Num value={sales.unidentified_orders} />}
+                open={opens(sales.unidentified_orders, {
+                  kind: "sales",
+                  title: scoped(t("crm.product360.unidentified")),
+                  params: { product, financial_classes: "confirmed", identified: false },
+                })}
+              />
+              <ProductFigure
+                testId="product-all-orders"
+                label={t("crm.product360.allOrders")}
+                value={<Num value={sales.all_orders} />}
+                open={opens(sales.all_orders, {
+                  kind: "sales",
+                  title: scoped(t("crm.product360.allOrders")),
+                  params: { product },
+                })}
+              />
+              {canQuotes && data.quote_requests !== undefined && (
+                <ProductFigure
+                  testId="product-quotes"
+                  label={t("crm.nav.quotes")}
+                  value={<Num value={data.quote_requests} />}
+                  open={opens(data.quote_requests, {
+                    kind: "quotes",
+                    title: scoped(t("crm.nav.quotes")),
+                    params: { product },
+                  })}
+                />
+              )}
+            </div>
+            <ul className="mt-4 space-y-1 text-xs text-fg-muted">
+              {sales.first_sale_date && (
+                <li>
+                  {t("crm.product360.firstLast")} <DateText value={sales.first_sale_date} /> –{" "}
+                  <DateText value={sales.last_sale_date} />
+                </li>
+              )}
+              {sales.suspected_test_orders > 0 && (
+                <li>{t("crm.product360.suspected", { count: sales.suspected_test_orders })}</li>
+              )}
+              {(sales.lines_without_quantity > 0 || sales.lines_without_value > 0) && (
+                <li className="text-walnut">
+                  {t("crm.product360.incompleteLines", {
+                    count: Math.max(sales.lines_without_quantity, sales.lines_without_value),
+                  })}
+                </li>
+              )}
+              {sales.mixed_currency && (
+                <li className="text-walnut">{t("crm.product360.mixedCurrency")}</li>
+              )}
+              <li>{t("crm.product360.scope")}</li>
+            </ul>
+          </>
+        ) : (
+          canQuotes &&
+          data.quote_requests !== undefined && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <ProductFigure
+                testId="product-quotes"
+                label={t("crm.nav.quotes")}
+                value={<Num value={data.quote_requests} />}
+                open={opens(data.quote_requests, {
+                  kind: "quotes",
+                  title: scoped(t("crm.nav.quotes")),
+                  params: { product },
+                })}
+              />
+            </div>
+          )
+        )}
+      </div>
+    </Card>
   );
 }

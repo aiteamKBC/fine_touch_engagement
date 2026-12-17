@@ -64,7 +64,8 @@ import {
   useLang,
   useNow,
 } from "../../features/calls/components";
-import { formatDateTime, formatNumber } from "../../lib/format";
+import { useDrill } from "../../features/crm/drill";
+import { BUSINESS_TIME_ZONE, formatDateTime, formatNumber } from "../../lib/format";
 
 export const OVERVIEW_POLL_MS = 10_000;
 
@@ -259,7 +260,7 @@ export function OverviewPage() {
         <CallTable
           calls={data.recent_calls}
           showAgent
-          detailPath={(call) => `/operations/calls/${call.id}`}
+          scope="all"
           empty={t("operations.noRecent")}
         />
       </Card>
@@ -271,6 +272,10 @@ function AgentMonitor({ data, offset }: { data: Overview; offset: number }) {
   const { t } = useTranslation();
   const lang = useLang();
   const now = useNow();
+  const drill = useDrill();
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIME_ZONE }).format(
+    new Date(),
+  );
   return (
     <Card title={t("operations.monitorTitle")}>
       {data.agent_rows.length === 0 ? (
@@ -292,7 +297,32 @@ function AgentMonitor({ data, offset }: { data: Overview; offset: number }) {
             <tbody>
               {data.agent_rows.map((row) => (
                 <tr key={row.id}>
-                  <td className="font-medium text-fg">{row.full_name}</td>
+                  <td className="font-medium text-fg">
+                    {drill ? (
+                      <button
+                        type="button"
+                        className="ui-link text-start"
+                        data-testid="monitor-agent"
+                        aria-label={t("performance.viewCalls", { name: row.full_name })}
+                        onClick={() =>
+                          drill.open({
+                            kind: "calls",
+                            title: t("operations.callsTodayTitle", { name: row.full_name }),
+                            params: {
+                              agent: row.id,
+                              date_from: today,
+                              date_to: today,
+                              include_test: false,
+                            },
+                          })
+                        }
+                      >
+                        {row.full_name}
+                      </button>
+                    ) : (
+                      row.full_name
+                    )}
+                  </td>
                   <td>
                     <span className="flex flex-wrap items-center gap-2">
                       <PresenceBadge state={row.state} />

@@ -10,6 +10,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CheckCheck, Inbox } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 
 import { SideDrawer } from "../../components/SideDrawer";
 import { EmptyState, Spinner } from "../../components/ui";
@@ -39,24 +40,30 @@ import {
 import {
   DrillContext,
   type DrillTarget,
+  InDrawerContext,
   RecordLink,
   type SalesDrillAmount,
 } from "../../features/crm/drill";
+import { AuditEventView } from "../admin/AuditPage";
+import { UserDetailView } from "../admin/UsersPages";
+import { CallDrawerView, CallsDrill } from "../calls/CallHistoryPages";
 import { FinancialClassBadge, Incomplete } from "../../features/crm/finance";
 import { CollectionBasisBadge } from "../../features/crm/OrderFinancial";
 import { CustomerDetailView } from "./CustomersPages";
 import { ProductDetailView } from "./ProductsPages";
-import { QuoteDetailView } from "./QuotesPages";
+import { OpportunityDetailView, QuoteDetailView } from "./QuotesPages";
 import { IdentityReviewItem, SuggestionItem } from "./ReviewPages";
-import { SaleDetailView, useMethodLabel } from "./SalesPages";
+import { PaymentDetailView, SaleDetailView, useMethodLabel } from "./SalesPages";
 
 const PAGE_SIZE = 25;
+const NO_LAYERS: DrillTarget[] = [];
 
 /**
  * Hosts the drawer for a screen: `open` starts a drill-down, records stack on top of it.
  *
- * `keepLayers` (Customers page): records underneath stay mounted while a record is open on top,
- * so "back" returns to them exactly as left (open tab, page, scroll position).
+ * `keepLayers` (the application-wide drawer and the Customers page): records underneath stay
+ * mounted while a record is open on top, so "back" returns to them exactly as left (open tab,
+ * page, scroll position). The drawer closes when the route changes.
  */
 export function DrillProvider({
   children,
@@ -66,7 +73,21 @@ export function DrillProvider({
   keepLayers?: boolean;
 }) {
   const { t } = useTranslation();
-  const [stack, setStack] = useState<DrillTarget[]>([]);
+  const { pathname } = useLocation();
+  // The stack belongs to the page it was opened on: a link that leaves the page (for example
+  // "open the review queue") closes the drawer.
+  const [state, setState] = useState<{ path: string; stack: DrillTarget[] }>({
+    path: pathname,
+    stack: [],
+  });
+  // Forget it once the page changed, so returning to the page does not reopen old records.
+  if (state.path !== pathname && state.stack.length > 0) setState({ path: pathname, stack: [] });
+  const stack = state.path === pathname ? state.stack : NO_LAYERS;
+  const setStack = (update: (current: DrillTarget[]) => DrillTarget[]) =>
+    setState((current) => ({
+      path: pathname,
+      stack: update(current.path === pathname ? current.stack : NO_LAYERS),
+    }));
   const scrolls = useRef<number[]>([]);
   const depth = useRef(0);
   const api = useMemo(() => {
@@ -75,14 +96,17 @@ export function DrillProvider({
     return {
       open: (target: DrillTarget) => {
         scrolls.current = [];
-        setStack([target]);
+        setState({ path: pathname, stack: [target] });
       },
       push: (target: DrillTarget) => {
-        scrolls.current[depth.current - 1] = body()?.scrollTop ?? 0;
-        setStack((current) => [...current, target]);
+        if (depth.current > 0) scrolls.current[depth.current - 1] = body()?.scrollTop ?? 0;
+        setState((current) => ({
+          path: pathname,
+          stack: [...(current.path === pathname ? current.stack : NO_LAYERS), target],
+        }));
       },
     };
-  }, []);
+  }, [pathname]);
   useLayoutEffect(() => {
     const previous = depth.current;
     depth.current = stack.length;
@@ -98,6 +122,11 @@ export function DrillProvider({
     customer: t("crm.customers.profile"),
     product: t("crm.products.details"),
     quote: t("crm.quotes.details"),
+    payment: t("crm.payments.details"),
+    opportunity: t("crm.opportunities.details"),
+    call: t("history.details"),
+    user: t("users.details"),
+    audit: t("audit.details"),
   };
   const title = top ? ("title" in top ? top.title : titles[top.kind]) : "";
   return (
@@ -105,22 +134,24 @@ export function DrillProvider({
       {children}
       <SideDrawer
         open={stack.length > 0}
-        onClose={() => setStack([])}
+        onClose={() => setStack(() => NO_LAYERS)}
         onBack={stack.length > 1 ? () => setStack((current) => current.slice(0, -1)) : undefined}
         title={title}
         testId="drill-drawer"
       >
-        {keepLayers
-          ? stack.map((target, index) => (
-              <div
-                key={index}
-                hidden={index !== stack.length - 1}
-                data-testid={`drill-layer-${index}`}
-              >
-                <DrillContent target={target} />
-              </div>
-            ))
-          : top && <DrillContent key={stack.length} target={top} />}
+        <InDrawerContext.Provider value={true}>
+          {keepLayers
+            ? stack.map((target, index) => (
+                <div
+                  key={index}
+                  hidden={index !== stack.length - 1}
+                  data-testid={`drill-layer-${index}`}
+                >
+                  <DrillContent target={target} />
+                </div>
+              ))
+            : top && <DrillContent key={stack.length} target={top} />}
+        </InDrawerContext.Provider>
       </SideDrawer>
     </DrillContext.Provider>
   );
@@ -144,6 +175,8 @@ function DrillContent({ target }: { target: DrillTarget }) {
       return <ProductReviewsDrill params={target.params} />;
     case "quotes":
       return <QuotesDrill params={target.params} />;
+    case "calls":
+      return <CallsDrill params={target.params} />;
     case "sale":
       return <SaleDetailView saleKey={target.key} layout="drawer" />;
     case "customer":
@@ -152,6 +185,16 @@ function DrillContent({ target }: { target: DrillTarget }) {
       return <ProductDetailView productKey={target.key} layout="drawer" />;
     case "quote":
       return <QuoteDetailView quoteKey={target.key} layout="drawer" />;
+    case "payment":
+      return <PaymentDetailView paymentKey={target.key} />;
+    case "opportunity":
+      return <OpportunityDetailView opportunityId={target.id} />;
+    case "call":
+      return <CallDrawerView callId={target.id} scope={target.scope} />;
+    case "user":
+      return <UserDetailView userId={target.id} layout="drawer" />;
+    case "audit":
+      return <AuditEventView event={target.event} />;
   }
 }
 
@@ -412,7 +455,12 @@ function PaymentsDrill({
               {data.results.map((row) => (
                 <tr key={row.payment_key}>
                   <td>
-                    <DateText value={row.occurred_date} />
+                    <RecordLink
+                      to={{ kind: "payment", key: row.payment_key }}
+                      label={t("crm.payments.open")}
+                    >
+                      <DateText value={row.occurred_date} />
+                    </RecordLink>
                   </td>
                   <td>
                     <RecordLink to={{ kind: "sale", key: row.sale_key }}>
@@ -471,7 +519,9 @@ function BuyersDrill({
   const data = query.data;
   return (
     <div>
-      <p className="ui-hint mb-4">{t("crm.drill.buyersHint")}</p>
+      <p className="ui-hint mb-4">
+        {params.product ? t("crm.product360.buyersHint") : t("crm.drill.buyersHint")}
+      </p>
       {data && (
         <SummaryBar>
           <SummaryItem label={t("crm.drill.customers")}>
@@ -614,7 +664,9 @@ function ProductSalesDrill({
   const productKey = data?.results[0]?.product_key;
   return (
     <div>
-      <p className="ui-hint mb-4">{t("crm.drill.productHint")}</p>
+      <p className="ui-hint mb-4">
+        {params.product ? t("crm.product360.linesHint") : t("crm.drill.productHint")}
+      </p>
       {data && (
         <SummaryBar>
           <SummaryItem label={t("crm.drill.orders")}>
@@ -633,7 +685,7 @@ function ProductSalesDrill({
           )}
         </SummaryBar>
       )}
-      {productKey && (
+      {productKey && !params.product && (
         <p className="mb-4 text-sm">
           <RecordLink to={{ kind: "product", key: productKey }}>
             {t("crm.drill.openProduct")}

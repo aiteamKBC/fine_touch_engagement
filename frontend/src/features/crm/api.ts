@@ -547,6 +547,44 @@ export function fetchPayments(params: Query) {
   return requestJson(`${API}/payments/${qs(params)}`, paymentsPageSchema);
 }
 
+/** One payment record with its order and the order's other payment records (record drawer). */
+export const paymentDetailSchema = z.object({
+  payment: paymentRowSchema.omit({ sale_reference: true }).extend({
+    reference: text,
+    is_test: z.boolean().nullable().optional(),
+    removed_at_source: text,
+  }),
+  sale: z
+    .object({
+      sale_key: z.string(),
+      source_reference: text,
+      channel_code: text,
+      source_system: z.string(),
+      customer_id: nullableUuid,
+      customer_name: text,
+      sale_date: text,
+      currency: text,
+      net_amount: amount,
+      order_status: text,
+      payment_status: text,
+      payment_method: text,
+      financial_class: text,
+      collected_amount: amount,
+      verified_collected_amount: amount,
+      receivable_amount: amount,
+      collection_basis: text,
+      has_refund_record: z.boolean().nullable().optional(),
+      is_suspected_test: z.boolean().nullable().optional(),
+      is_test: z.boolean().nullable().optional(),
+    })
+    .nullable(),
+  related_payments: z.array(paymentRowSchema.omit({ sale_reference: true })),
+});
+export type PaymentDetail = z.infer<typeof paymentDetailSchema>;
+export function fetchPayment(paymentKey: string) {
+  return requestJson(`${API}/payments/${encodeURIComponent(paymentKey)}/`, paymentDetailSchema);
+}
+
 // --- customers -------------------------------------------------------------------------------
 export const customerRowSchema = z.object({
   customer_id: z.string(),
@@ -869,7 +907,24 @@ export const productDetailSchema = z.object({
       name_en: z.string(),
     }),
   ),
-  sales: z.object({ units: int, value: amount, orders: int }).optional(),
+  /** Product 360 figures (sales access only): confirmed sales, test records excluded. */
+  sales: z
+    .object({
+      units: int,
+      value: amount,
+      orders: int,
+      buyers: count,
+      unidentified_orders: count,
+      suspected_test_orders: count,
+      lines_without_quantity: count,
+      lines_without_value: count,
+      currency: text,
+      mixed_currency: z.boolean().nullable().optional(),
+      first_sale_date: text,
+      last_sale_date: text,
+      all_orders: count,
+    })
+    .optional(),
   quote_requests: int.optional(),
 });
 export type ProductDetail = z.infer<typeof productDetailSchema>;
@@ -973,6 +1028,48 @@ export const opportunityRowSchema = z.object({
 export type OpportunityRow = z.infer<typeof opportunityRowSchema>;
 export function fetchOpportunities(params: Query) {
   return requestJson(`${API}/opportunities/${qs(params)}`, page(opportunityRowSchema));
+}
+
+/** One opportunity with its quotation requests and the call it was captured in. */
+export const opportunityDetailSchema = opportunityRowSchema.extend({
+  registration: text,
+  contact_name: text,
+  closed_at: text,
+  updated_at: text,
+  is_test: z.boolean(),
+  owner_name: text,
+  created_by_name: text,
+  origin_call_id: nullableUuid,
+  quote_requests: z.array(
+    z.object({
+      quote_key: z.string(),
+      channel_code: z.string(),
+      source_reference: text,
+      source_status: text,
+      requested_at: text,
+      product_key: text,
+      product_name_ar: text,
+      product_name_en: text,
+      quantity: z.number().nullable(),
+      is_test: z.boolean(),
+    }),
+  ),
+  origin_call: z
+    .object({
+      id: z.string(),
+      direction: z.string(),
+      status: z.string(),
+      started_at: text,
+      agent_name: text,
+      outcome: text,
+      note: text,
+      recorded_at: text,
+    })
+    .nullable(),
+});
+export type OpportunityDetail = z.infer<typeof opportunityDetailSchema>;
+export function fetchOpportunity(opportunityId: string) {
+  return requestJson(`${API}/opportunities/${opportunityId}/`, opportunityDetailSchema);
 }
 
 // --- reviews ---------------------------------------------------------------------------------

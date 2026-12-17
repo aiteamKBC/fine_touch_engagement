@@ -6,7 +6,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
+import { RecordLink } from "../../features/crm/drill";
 
 import {
   Alert,
@@ -98,12 +98,13 @@ export function QualityPage() {
               const talk = talkSeconds(call);
               return (
                 <li key={call.id} className="flex flex-wrap items-center gap-2 py-2">
-                  <Link
+                  <RecordLink
                     className="font-medium text-walnut underline-offset-2 hover:underline"
-                    to={`/operations/calls/${call.id}`}
+                    to={{ kind: "call", id: call.id, scope: "all" }}
+                    testId="qa-call-open"
                   >
                     {formatDateTime(call.started_at, lang)}
-                  </Link>
+                  </RecordLink>
                   <span>{call.agent?.full_name ?? "—"}</span>
                   <span className="text-fg-muted">
                     {t(`calls.direction.${call.direction}`)}
@@ -152,12 +153,12 @@ export function QualityPage() {
                 {evaluations.data?.evaluations.map((evaluation) => (
                   <tr key={evaluation.id}>
                     <td>
-                      <Link
+                      <RecordLink
                         className="text-walnut underline-offset-2 hover:underline"
-                        to={`/operations/calls/${evaluation.call.id}`}
+                        to={{ kind: "call", id: evaluation.call.id, scope: "all" }}
                       >
                         {formatDateTime(evaluation.call.started_at, lang)}
-                      </Link>
+                      </RecordLink>
                     </td>
                     <td>{evaluation.call.agent?.full_name ?? "—"}</td>
                     <td>{evaluation.evaluator?.full_name ?? "—"}</td>

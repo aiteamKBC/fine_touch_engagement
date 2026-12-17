@@ -1,7 +1,7 @@
 /** Customers directory, new customer and the customer 360 profile. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Plus, UserRound } from "lucide-react";
-import { type FormEvent, type MouseEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 
@@ -28,7 +28,7 @@ import {
 } from "../../features/crm/api";
 import { useUnsavedChanges } from "../../components/SideDrawer";
 import { AccessError } from "../../features/crm/access";
-import { recordPath, useDrill } from "../../features/crm/drill";
+import { RecordLink } from "../../features/crm/drill";
 import { useChannel } from "../../features/crm/channel";
 import {
   ChannelBadge,
@@ -84,23 +84,14 @@ export function CustomersPage() {
 /** Customer name in the directory: opens the drawer; a modified click (new tab) follows the
  * link to the customer page. */
 function CustomerOpenLink({ customerId, children }: { customerId: string; children: ReactNode }) {
-  const drill = useDrill();
-  const target = { kind: "customer" as const, id: customerId };
-  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (!drill || event.button !== 0) return;
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    drill.open(target);
-  };
   return (
-    <Link
-      to={recordPath(target)}
-      onClick={onClick}
+    <RecordLink
+      to={{ kind: "customer", id: customerId }}
       className="ui-link font-medium"
-      data-testid="customer-open"
+      testId="customer-open"
     >
       {children}
-    </Link>
+    </RecordLink>
   );
 }
 

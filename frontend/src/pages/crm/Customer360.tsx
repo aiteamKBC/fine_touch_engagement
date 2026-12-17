@@ -32,6 +32,7 @@ import {
   PaymentStatusBadge,
   TestBadge,
   useBilingual,
+  useCan,
 } from "../../features/crm/components";
 import { RecordLink } from "../../features/crm/drill";
 import { FinancialClassBadge, Incomplete } from "../../features/crm/finance";
@@ -341,7 +342,12 @@ export function CustomerPayments({ customerId }: { customerId: string }) {
               {data.results.map((row) => (
                 <tr key={row.payment_key}>
                   <td>
-                    <DateText value={row.occurred_date} />
+                    <RecordLink
+                      to={{ kind: "payment", key: row.payment_key }}
+                      label={t("crm.payments.open")}
+                    >
+                      <DateText value={row.occurred_date} />
+                    </RecordLink>
                   </td>
                   <td>
                     <RecordLink to={{ kind: "sale", key: row.sale_key }}>
@@ -531,7 +537,12 @@ function OpportunityTable({ rows, testId }: { rows: OpportunityRow[]; testId: st
           {rows.map((row) => (
             <tr key={row.id}>
               <td>
-                <DateText value={row.created_at} />
+                <RecordLink
+                  to={{ kind: "opportunity", id: row.id }}
+                  label={t("crm.opportunities.open")}
+                >
+                  <DateText value={row.created_at} />
+                </RecordLink>
               </td>
               <td>{t(`crm.opportunityKind.${row.kind}`, { defaultValue: row.kind })}</td>
               <td className="max-w-80 truncate">{row.interest_summary || "—"}</td>
@@ -561,6 +572,8 @@ export function CustomerCalls({
 }) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
+  // Call details (with reviews) are an operations view: only those staff open them.
+  const canOpenCalls = useCan()("calls.view_operations");
   // Calls belong to no sales channel: every call linked to this customer is listed.
   const calls = useQuery({
     queryKey: ["crm", "customer", customerId, "calls", page],
@@ -598,7 +611,16 @@ export function CustomerCalls({
                 {calls.data.results.map((row) => (
                   <tr key={row.entry_key}>
                     <td>
-                      <DateText value={row.occurred_at} />
+                      {canOpenCalls && row.entry_key.startsWith("call:") ? (
+                        <RecordLink
+                          to={{ kind: "call", id: row.entry_key.slice(5), scope: "all" }}
+                          label={t("history.details")}
+                        >
+                          <DateText value={row.occurred_at} />
+                        </RecordLink>
+                      ) : (
+                        <DateText value={row.occurred_at} />
+                      )}
                     </td>
                     <td>
                       {t(`outcome.options.${row.status ?? ""}`, {
@@ -686,6 +708,12 @@ export function CustomerActivity({
                       ) : row.entry_type === "quote_request" && canOpenQuotes ? (
                         <RecordLink to={{ kind: "quote", key: row.entry_key }}>
                           {t("crm.activity.quote_request")}
+                        </RecordLink>
+                      ) : row.entry_type === "opportunity" &&
+                        canOpenQuotes &&
+                        row.entry_key.startsWith("opportunity:") ? (
+                        <RecordLink to={{ kind: "opportunity", id: row.entry_key.slice(12) }}>
+                          {t("crm.activity.opportunity")}
                         </RecordLink>
                       ) : (
                         t(`crm.activity.${row.entry_type}`, { defaultValue: row.entry_type })

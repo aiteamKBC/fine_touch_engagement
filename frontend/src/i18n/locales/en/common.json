@@ -292,7 +292,11 @@
     },
     "privilegedRecovery": "This is a Super Admin account (or was one). Its password and two-factor authentication can be recovered only through the audited emergency recovery procedure, not from the application.",
     "subtitle": "Manage employee accounts, roles and access.",
-    "createSubtitle": "The employee receives a single-use activation link and sets their own password."
+    "createSubtitle": "The employee receives a single-use activation link and sets their own password.",
+    "details": "Employee details",
+    "activity": "Calls",
+    "activityHint": "The employee's calls are listed from the call history.",
+    "callsThisMonth": "View this month's calls"
   },
   "audit": {
     "forUser": "Recent activity",
@@ -355,7 +359,60 @@
         "simulated_incoming_call": "Simulated incoming call"
       }
     },
-    "subtitle": "A read-only record of sign-in and account events."
+    "subtitle": "A read-only record of sign-in and account events.",
+    "details": "Audit record",
+    "target": "Affected record",
+    "openTarget": "Open record",
+    "ipAddress": "IP address",
+    "recordedDetails": "Recorded details",
+    "noDetails": "No further details were recorded.",
+    "immutable": "Audit records are kept as recorded and cannot be changed.",
+    "targets": {
+      "accounts": {
+        "user": "Employee account"
+      },
+      "calls": {
+        "call": "Call",
+        "callback": "Callback"
+      },
+      "business": {
+        "sale": "Order"
+      },
+      "leads": {
+        "opportunity": "Opportunity"
+      },
+      "crm": {
+        "customer": "Customer"
+      },
+      "sync": {
+        "source": "Sales channel connection"
+      },
+      "other": "Other record"
+    },
+    "fields": {
+      "attempt": "Attempt",
+      "count": "Count",
+      "error": "Error",
+      "expires_at": "Expires",
+      "failures": "Failures",
+      "fields": "Fields",
+      "from": "From",
+      "mfa": "Two-factor authentication",
+      "password": "Password",
+      "paused_reason": "Pause reason",
+      "purpose": "Purpose",
+      "reason": "Reason",
+      "requested": "Requested",
+      "role": "Role",
+      "simulated": "Test call",
+      "state": "State",
+      "to": "To",
+      "token": "Link",
+      "via": "Via",
+      "amount": "Amount",
+      "action": "Action",
+      "call": "Call"
+    }
   },
   "brand": {
     "logoAlt": "Kent Fine Touch"
@@ -560,7 +617,8 @@
     "noQueue": "No callers are waiting.",
     "waiting": "Waiting {{time}}",
     "simQueued": "The test call is waiting in the queue for an available agent.",
-    "simRejected": "All lines are busy: the test call was recorded as missed and a callback was created."
+    "simRejected": "All lines are busy: the test call was recorded as missed and a callback was created.",
+    "callsTodayTitle": "Today's calls · {{name}}"
   },
   "history": {
     "subtitleAll": "All calls handled in the Engagement Center.",
@@ -744,7 +802,10 @@
       "registered": "Saved to the customer records",
       "pending": "Kept as a lead; it will be added to the customer records when they are available",
       "not_registered_test": "Test call: kept here only, not added to the customer records"
-    }
+    },
+    "openCustomer": "Open customer profile",
+    "opportunity": "Opportunity",
+    "openOpportunity": "Open opportunity"
   },
   "callbacks": {
     "title": "Callbacks",
@@ -792,7 +853,10 @@
     "averageHandle": "Avg. handling",
     "leads": "Leads saved",
     "quality": "Quality",
-    "note": "Handling time is talk time plus after-call work. Quality is the average of submitted evaluations."
+    "note": "Handling time is talk time plus after-call work. Quality is the average of submitted evaluations.",
+    "viewCalls": "View calls: {{name}}",
+    "callsTitle": "Calls · {{name}}",
+    "callsHint": "Every call of this employee in the selected period, including transfers and consultations; the figures on the page may count some of them differently."
   },
   "recordings": {
     "title": "Recordings",
@@ -1275,7 +1339,27 @@
     "payments": {
       "subtitle": "Payments and refunds recorded on the sales channels and in the historical records.",
       "collectedCount": "Collected payments (number)",
-      "orderTotalDue": "Order total due (no payment record)"
+      "orderTotalDue": "Order total due (no payment record)",
+      "details": "Payment details",
+      "open": "Open payment details",
+      "needsVerification": "Recorded as received on the website without verification evidence. Verify it before relying on it.",
+      "removedAtSource": "This record was removed on the sales channel.",
+      "evidence": "Evidence",
+      "evidenceText": {
+        "gateway_verified": "Confirmed by the payment gateway.",
+        "historical_ledger": "Recorded in the historical sales records.",
+        "recorded_unverified": "Recorded on the website; not verified."
+      },
+      "noEvidence": "No collection evidence for this record.",
+      "refundConfirmed": "Confirmed refund",
+      "countedCollected": "Counted as collected",
+      "transactionReference": "Transaction reference",
+      "order": "Order",
+      "verifiedCollected": "Verified collected",
+      "refund": "Refund",
+      "returnedNoRefund": "Returned order with money collected and no refund record.",
+      "otherRecords": "Other payment records of this order",
+      "noOtherRecords": "No other payment records for this order."
     },
     "reports": {
       "subtitle": "Sales performance by period, source, status and payment method.",
@@ -1290,7 +1374,8 @@
       "byStatus": "By status",
       "byMethod": "By payment method",
       "period": "Period",
-      "excludedTests": "{{count}} confirmed test records are excluded."
+      "excludedTests": "{{count}} confirmed test records are excluded.",
+      "drillHint": "Select a figure to see the orders behind it."
     },
     "products": {
       "subtitle": "Products of both sales channels with prices, availability and images.",
@@ -1385,12 +1470,36 @@
       "country": "Country",
       "underReview": "The customer for this request is under review: {{reason}}.",
       "additionalDetails": "Additional details",
-      "personalisation": "Personalisation"
+      "personalisation": "Personalisation",
+      "opportunity": "Opportunity",
+      "viewOpportunity": "View opportunity",
+      "noOpportunity": "Not assigned to an opportunity yet"
     },
     "opportunities": {
       "subtitle": "Sales opportunities recorded by the team.",
       "interest": "Interest",
-      "followUp": "Follow-up due"
+      "followUp": "Follow-up due",
+      "details": "Opportunity details",
+      "open": "Open opportunity details",
+      "noCustomer": "Customer not identified",
+      "source": "Source",
+      "owner": "Responsible employee",
+      "createdBy": "Recorded by",
+      "valueNote": "Opportunities have no recorded value; no probability or expected revenue is estimated.",
+      "quotes": "Quotation requests",
+      "noQuotes": "No quotation requests are assigned to this opportunity.",
+      "originCall": "Originating call",
+      "noCall": "This opportunity was not recorded during a call.",
+      "history": "History",
+      "noFollowUp": "No follow-up scheduled",
+      "followUpDue": "Due {{time}}",
+      "followUpDone": "Completed {{time}}",
+      "events": {
+        "created": "Opportunity recorded",
+        "followUpDue": "Follow-up due",
+        "followUpDone": "Follow-up completed",
+        "closed": "Closed: {{status}}"
+      }
     },
     "opportunityKind": {
       "product_interest": "Product interest",
@@ -1695,6 +1804,33 @@
         "order_contact": "Order contact",
         "quote_contact": "Quotation contact"
       }
+    },
+    "opportunitySource": {
+      "inbound_call": "Incoming call",
+      "outbound_call": "Outgoing call",
+      "website": "Website",
+      "whatsapp": "WhatsApp",
+      "walk_in": "Walk-in",
+      "historical_import": "Historical records",
+      "other": "Other"
+    },
+    "product360": {
+      "title": "Sales and customers",
+      "buyers": "Customers who bought it",
+      "completedOrders": "Completed orders",
+      "units": "Units sold",
+      "value": "Sales value",
+      "unidentified": "Orders by unidentified buyers",
+      "allOrders": "All orders with this product",
+      "firstLast": "First and latest completed sale:",
+      "suspected_one": "Includes {{count}} order flagged as a possible test.",
+      "suspected_other": "Includes {{count}} orders flagged as possible tests.",
+      "incompleteLines_one": "{{count}} order line has no quantity or value; the totals may be incomplete.",
+      "incompleteLines_other": "{{count}} order lines have no quantity or value; the totals may be incomplete.",
+      "mixedCurrency": "Sales are in more than one currency, so no single total is shown.",
+      "scope": "Completed sales on this sales channel, from the product's own order lines (shipping excluded). Historical sales records are not linked to catalogue products, so they are not included.",
+      "buyersHint": "Distinct customers with a completed purchase of this product, excluding orders flagged as possible tests. Buyers who are not linked to a customer are counted separately.",
+      "linesHint": "Order lines of this product on completed sales. Quantities and values are those recorded on each order."
     }
   },
   "sync": {

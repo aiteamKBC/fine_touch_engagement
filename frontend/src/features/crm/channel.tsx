@@ -28,13 +28,25 @@ function readStored(): string {
   }
 }
 
-export function ChannelProvider({ children }: { children: ReactNode }) {
+/**
+ * One channel selection for the whole application (mounted by the app layout), so CRM pages and
+ * records opened in the drawer from any page share it. `enabled`: the viewer has business access
+ * (others never load the channel list).
+ */
+export function ChannelProvider({
+  children,
+  enabled = true,
+}: {
+  children: ReactNode;
+  enabled?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const [stored, setStored] = useState(readStored);
   const query = useQuery({
     queryKey: ["crm", "channels"],
     queryFn: fetchChannels,
     staleTime: 3_600_000,
+    enabled,
   });
   const channels = useMemo(() => query.data?.channels ?? [], [query.data]);
   // A stored channel that no longer exists falls back to all channels.

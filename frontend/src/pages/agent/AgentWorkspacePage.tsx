@@ -207,7 +207,7 @@ function Workspace() {
             <CallTable
               calls={data.recent_calls}
               showAgent={false}
-              detailPath={(call) => `/agent/calls/${call.id}`}
+              scope="own"
               empty={t("workspace.noRecent")}
             />
           </Card>
