@@ -10,8 +10,11 @@ import { Link } from "react-router";
 
 import type { Query } from "./api";
 
+/** Which amount a sales drill totals: order value, amount still due, or money recorded as received. */
+export type SalesDrillAmount = "net" | "receivable" | "collected";
+
 export type DrillTarget =
-  | { kind: "sales"; title: string; params: Query; amount?: "net" | "receivable" }
+  | { kind: "sales"; title: string; params: Query; amount?: SalesDrillAmount }
   | { kind: "payments"; title: string; params: Query }
   | { kind: "buyers"; title: string; params: Query }
   | { kind: "contacts"; title: string; params: Query }

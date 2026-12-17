@@ -246,7 +246,7 @@ Error codes added on 2026-12-14: 400 `invalid_digits`, `invalid_range`, `invalid
 ## 6. Business CRM (🟢 implemented 2026-12-15, [B040](../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md), [T028](../TDR/T028-central-crm-unified-data-model-and-selective-two-way-synchronisation.md))
 Owner prompt "Integrated CRM Implementation". Prefix `/api/v1/crm/`. Views: `backend/apps/business/api/` (HTTP only); queries: `apps/business/selectors.py` (read-only SQL over schema `unified`); writes: `apps/business/services.py` and `apps/crm/review_services.py`. Frontend contract (Zod): `frontend/src/features/crm/api.ts`. Every response is `Cache-Control: no-store`. Amounts are JSON numbers (exact decimals on the server).
 
-**Permissions** (seeded by `business.0002`; D13). Agent: `business.view_customers`, `business.manage_customers`, `business.view_catalogue`. Super Admin: those plus `business.view_sales`, `business.view_quotes`, `business.view_reports`, `business.review_data`. Native superuser/staff accounts are refused. Without `view_sales`, every sales or payment amount is removed server-side: the customer list has no sales columns, the profile has no `*_value` fields (also per channel) and no value flags in `incomplete`, the timeline `amount` and the customer orders' `net_amount`, `collected_amount`, `receivable_amount` and summary values are `null`, and the product detail has no `sales` block.
+**Permissions** (seeded by `business.0002`; D13). Agent: `business.view_customers`, `business.manage_customers`, `business.view_catalogue`. Super Admin: those plus `business.view_sales`, `business.view_quotes`, `business.view_reports`, `business.review_data`, and `business.confirm_payments` (§6.3; granted by `business.0003`, **prepared, not applied**). Native superuser/staff accounts are refused. Without `view_sales`, every sales or payment amount is removed server-side: the customer list has no sales columns, the profile has no `*_value` fields (also per channel) and no value flags in `incomplete`, the timeline `amount` and the customer orders' `net_amount`, `collected_amount`, `receivable_amount` and summary values are `null`, and the product detail has no `sales` block.
 
 **Global channel parameter.** Every list and figure endpoint accepts `channel` ∈ `""`/`all` (every channel, plus historical sales where relevant, D14), `kent_wnl`, `kent_fine_touch`. Anything else → 400 `invalid_channel` (validated against `unified.channel`). Lists also take `page` (≥1), `page_size` (1–100), `q` (≤100 chars) and `sort` (allow-listed per endpoint); a list answers `{"results", "count", "page", "page_size"}`.
 
@@ -257,9 +257,9 @@ Owner prompt "Integrated CRM Implementation". Prefix `/api/v1/crm/`. Views: `bac
 | `GET dashboard/buyers/` | view_reports + view_customers | `channel`, `date_from`, `date_to`, `min_purchases` ∈ 1/2, paging | list of `{"customer_id","display_name","lifecycle_stage","status","purchases","value","first_purchase_date","last_purchase_date","sources"}` + `"summary": {"customers","purchases","value","buyers","repeat_buyers"}` (§6.2; values `null` without view_sales) |
 | `GET dashboard/product-sales/` | view_sales | `product_ref` (required, as in `top_products`; else 400 `product_ref_required`), `channel`, dates, paging | order lines of that product in qualifying confirmed sales + `"summary": {"lines","orders","units","value","suspected_test_orders","currency"}` |
 | `GET reports/sales/` | view_reports | `channel`, `source` ∈ all/historical/channels, dates, `group` ∈ day/week/month/year | `{"totals", "series", "by_status", "by_source", "by_payment_method" (method lower-cased), "excluded_test_records"}` |
-| `GET sales/` | view_sales | `channel`, `source`, dates, `order_status`, `payment_status`, `financial_class` (§6.1), `financial_classes` (comma-separated, each validated), `orders_only`, `receivable` ∈ due/due_or_unverified, `suspected_test` (true/false), `qualifying_only`, `product_ref`, `q`, `include_test`, `sort` | list of `Sale` (+ `financial_class`, `collected_amount`, `receivable_amount`, `is_register_record`, `is_suspected_test`, `is_qualifying_purchase`, `shipping_amount`) + `"summary": Figures` of every matching record |
-| `GET sales/{sale_key}/` | view_sales | `sale_key` = `<source>:<id>` | `{"sale", "lines", "payments", "events", "contact", "identity_review"}` (`identity_review` = the review on this order, `null` without review_data); 404 `not_found` |
-| `GET payments/` | view_sales | `channel`, `source`, dates, `kind` ∈ payment/refund, `payment_status`, `basis` ∈ collected/refund_confirmed/net | list of `Payment` (+ `amount_basis` ∈ `payment_record`/`order_total_due`; an `order_total_due` row is never collected; + `collected`, `refund_confirmed`) + `"summary": PaymentFigures` + `"list_totals": {"records","amount" (refunds negative),"without_amount"}` of every matching record |
+| `GET sales/` | view_sales | `channel`, `source`, dates, `order_status`, `payment_status`, `financial_class` (§6.1), `financial_classes` (comma-separated, each validated), `orders_only`, `receivable` ∈ due/due_or_unverified, `suspected_test` (true/false), `qualifying_only`, `product_ref`, `collection` ∈ completed_collected/refund_review (§6.3), `q`, `include_test`, `sort` | list of `Sale` (+ `financial_class`, `collected_amount`, `verified_collected_amount`, `collection_basis`, `has_refund_record`, `receivable_amount`, `is_register_record`, `is_suspected_test`, `is_qualifying_purchase`, `shipping_amount`) + `"summary": Figures` of every matching record |
+| `GET sales/{sale_key}/` | view_sales | `sale_key` = `<source>:<id>` | `{"sale", "lines", "payments", "events", "contact", "identity_review", "financial"}` (`identity_review` = the review on this order, `null` without review_data; `financial` = §6.3 order summary, its `actions` `null` without confirm_payments; payments carry `collected`, `refund_confirmed`, `verification`, `needs_verification`); 404 `not_found` |
+| `GET payments/` | view_sales | `channel`, `source`, dates, `kind` ∈ payment/refund, `payment_status`, `basis` ∈ collected/refund_confirmed/net/to_verify | list of `Payment` (+ `amount_basis` ∈ `payment_record`/`order_total_due`; an `order_total_due` row is never collected; + `collected`, `refund_confirmed`, `verification`, `needs_verification`; Kent WNL `PAID` attempts appear as `kent_wnl:attempt:<id>` rows) + `"summary": PaymentFigures` + `"list_totals": {"records","amount" (refunds negative),"without_amount"}` of every matching record |
 | `GET customers/` | view_customers | `channel`, `q` (name, phone digits, email), `stage`, `status`, `sort` | list of `CustomerRow` (sales columns only with view_sales) |
 | `POST customers/` | manage_customers | `{"idempotency_key", "customer_type", "full_name", "organization_name", "preferred_language", "phone", "email"}` | 201 `{"customer_id","created":true}`; 200 `created:false` when the same idempotency key is replayed; a phone or email owned by another customer is refused; 400 validation (`contact_required` without phone or email) |
 | `GET customers/{id}/` | view_customers | — | `{"customer", "contacts", "addresses", "channel_identities", "channel_activity", "summary", "lifecycle_check"}` (+ `"test_review_evidence"` with review_data; §6.2) |
@@ -271,8 +271,9 @@ Owner prompt "Integrated CRM Implementation". Prefix `/api/v1/crm/`. Views: `bac
 | `GET products/{product_key}/` | view_catalogue | — | `{"product", "detail", "variants", "media", "components", "part_of_sets", "master", "suggestions"}` (+ `"sales"`, `"quote_requests"` with view_sales) |
 | `POST products/{product_key}/link/` | review_data | `{"master_product_id"}` or `{"kind","name_ar","name_en","product_code"?}` | 201 `{"master_product_id"}` |
 | `GET catalogue/` | view_catalogue | `channel`, `q` | master products plus unlinked listings |
-| `GET quotes/` | view_quotes | `channel`, `include_test` | list of `QuoteRow` with `awaiting_assignment` (no assignment rule yet: requests stay visible) |
+| `GET quotes/` | view_quotes | `channel`, `include_test`, `open_only` (status not WON/LOST) | list of `QuoteRow` with `awaiting_assignment` (no assignment rule yet: requests stay visible) |
 | `GET quotes/{quote_key}/` | view_quotes | — | the request, `detail` (contact and structured details) and any open `identity_review` |
+| `POST sales/{sale_key}/financial-actions/{action}/` | view_sales + confirm_payments | §6.3 | 202 `{"status":"accepted_by_website","website_reference","command"}`; 503 `website_integration_unavailable` (no website API yet: nothing recorded); 409 `action_not_eligible`; 400 `invalid_financial_action` with field codes |
 | `GET opportunities/` | view_quotes | `channel` | list of opportunities |
 | `GET review/identities/` | review_data | `channel`, `status` ∈ open/linked/created/dismissed | reviews with the channel record, candidate customers and (open reviews) `related_customers` sharing a contact |
 | `POST review/identities/{id}/{action}/` | review_data | `link` `{"customer_id"}`; `create` `{}`; `dismiss` `{"mark_test"}` | `{"id","status","customer_id"}`; 409 when already decided |
@@ -328,6 +329,37 @@ Owner prompt "Business Dashboard — Approved Implementation". Definitions: [B04
 - **Drill-down rule:** every drawer list is read with the same rules and filters as the figure it opens from. Its count and total come from the backend `summary` / `list_totals` of every matching record, never from the visible page.
 
 Tests: `backend/apps/business/tests/test_dashboard_offline.py`, `frontend/src/pages/CrmDashboard.test.tsx` and `frontend/src/components/SideDrawer.test.tsx`. Live read-only reconciliation: `.local/dashboard_impl/reconcile.py` (not committed).
+
+### 6.3 Payment, collection and refund workflow (2026-12-17)
+Owner prompt "Implement Payment & Collection Workflow and Business Dashboard Improvements". Workflow, rules and the website-team requirements: [payment-collection-workflow.md](./integration/payment-collection-workflow.md); definitions: [B040 §15c](../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md).
+
+- **New `Figures` keys:**
+  - `completed_collected`(`_value`), money recorded as collected for completed (confirmed) sales, split by evidence: `completed_collected_verified`(`_value`), `completed_collected_ledger`(`_value`), `completed_collected_unverified`(`_value`), plus `completed_collected_unknown` (paid without a verified amount);
+  - `collected_records`, `collected_value` (every class; the drill-down total for `collection=` lists).
+- **New `PaymentFigures` keys:**
+  - `gross_verified`(`_value`), `gross_ledger`(`_value`), `gross_unverified`(`_value`);
+  - `payments_to_verify`, `payments_to_verify_value` (amounts of payment rows only), `payments_to_verify_without_amount` (Kent WNL orders flagged paid without a `PAID` attempt).
+- **Dashboard `totals`** adds `collection_rate` (one-decimal string; `null` without completed-sales value) and `average_completed_value` (`null` without a completed sale with an amount). **`work`** adds `quote_requests_open`.
+- **New `incomplete` reason:** `includes_unverified_records` (on `completed_collected_value`, `collection_rate`, `gross_collections_value`, `net_collections_value`).
+- **Drill filters:**
+  - `GET sales/?collection=completed_collected`: confirmed with collected > 0;
+  - `collection=refund_review`: returned, collected > 0, no refund record;
+  - `GET payments/?basis=to_verify` (`list_totals.amount` excludes the rows without an amount);
+  - `GET quotes/?open_only=true`.
+- **Sale detail `financial`:**
+  - amounts and statuses: `order_amount`, `currency`, `financial_class`, `order_status`, `source_order_status`, `payment_method`, `payment_status`, `source_payment_status`;
+  - collection: `recorded_paid_amount`, `paid_without_verified_amount`, `verified_collected_amount`, `collection_basis`, `outstanding_amount`;
+  - refund: `refunded_amount`, `refund_status` ∈ none/refunded/partly_refunded/review_needed/amount_missing, `manual_refundable_amount`;
+  - flags: `payments_to_verify`, `is_suspected_test`, `integration_available`;
+  - choices: `collection_methods`, `refund_methods`;
+  - `actions`: `{action: {"eligible","reason","max_amount","available","unavailable_reason"}}`, or `null` without `business.confirm_payments`.
+- **`POST sales/{sale_key}/financial-actions/{action}/`**, where `action` ∈ `confirm_delivery_and_collection`, `confirm_collection`, `confirm_manual_refund`:
+  - Body: `{"idempotency_key" ([A-Za-z0-9._:-]{8,100}), "amount" (decimal, ≤ 2 places), "occurred_on" (date), "method", "reference" (≤200), "note" (≤500)}`. The employee is the authenticated user.
+  - Field codes: `must_be_positive`, `exceeds_outstanding`, `exceeds_refundable`, `in_future`, `before_order`, `invalid_choice`, `reference_or_note_required`.
+  - Today both websites answer 503 `website_integration_unavailable`; nothing is queued, stored, audited or counted. Once a website API exists, the validated command goes to it through `FinancialChannelPort`, the audit event `business.financial_action` is recorded, and the response is 202.
+  - The CRM never writes a collection or refund itself. The figures change only when the website's record arrives through synchronisation.
+
+Tests: `backend/apps/business/tests/test_payment_workflow_offline.py`, `frontend/src/pages/CrmPayments.test.tsx`. Read-only checks: `.local/payment_impl/check_live.py`, `drill_live.py`, `synthetic_check.py` (not committed).
 
 ## 7. Channel synchronisation monitoring (🟢 implemented 2026-12-16, prepared migration not applied; [B040](../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md), [T028](../TDR/T028-central-crm-unified-data-model-and-selective-two-way-synchronisation.md))
 `GET /api/v1/system/sync/` — technical diagnostics, **MFA-verified Super Admins only** (`IsMfaVerifiedSuperAdmin`, like `system/status/`). Read-only; never connects to a channel database. Counts, codes, timestamps and exact decimal strings only; no personal data.

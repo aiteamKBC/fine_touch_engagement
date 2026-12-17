@@ -126,7 +126,10 @@
     "listing_already_linked": "هذا المنتج موجود بالفعل في الكتالوج الموحد.",
     "product_code_in_use": "كود المنتج مستخدم بالفعل.",
     "test_mark_not_active": "تم سحب هذا التأكيد بالفعل.",
-    "date_range_invalid": "يجب أن يكون تاريخ النهاية في تاريخ البداية أو بعده."
+    "date_range_invalid": "يجب أن يكون تاريخ النهاية في تاريخ البداية أو بعده.",
+    "website_integration_unavailable": "تعذّر إتمام هذا الإجراء الآن لعدم توفر الربط مع الموقع. لم يُسجَّل أي شيء.",
+    "action_not_eligible": "لم يعد هذا الإجراء متاحًا لهذا الطلب. حدّث بيانات الطلب ثم أعد المحاولة.",
+    "invalid_financial_action": "راجع الحقول المحددة ثم أعد المحاولة."
   },
   "auth": {
     "signInTitle": "تسجيل الدخول",
@@ -1067,7 +1070,27 @@
       "unitsOrders": "الوحدات: {{units}} · الطلبات: {{orders}}",
       "pendingUnknown": "التغييرات المعلقة غير مقيسة",
       "pendingCount": "التغييرات المعلقة: {{count}}",
-      "lastUpdateFailed": "لم يكتمل آخر تحديث."
+      "lastUpdateFailed": "لم يكتمل آخر تحديث.",
+      "salesSection": "المبيعات والتحصيل",
+      "overviewSection": "نظرة عامة على الطلبات",
+      "actionSection": "إجراءات مطلوبة",
+      "collectionRateDetail": "نسبة قيمة المبيعات المكتملة المسجلة كمحصَّلة",
+      "averageDetail": "قيمة المبيعات المكتملة مقسومة على عددها",
+      "recordedNote": "تُعرض المبالغ المحصَّلة كما هي مسجلة، مع بيان مصدر كل مبلغ: متحقق منه عبر بوابة الدفع، أو من السجلات التاريخية، أو مسجل من الموقع دون تحقق. لا تُحتسب الطلبات المرتجعة والملغاة ضمن المبيعات المكتملة.",
+      "ordersWithoutAmount_one": "طلبات بدون مبلغ مسجل: {{count}}",
+      "ordersWithoutAmount_other": "طلبات بدون مبلغ مسجل: {{count}}",
+      "awaitingCollection": "طلبات مكتملة بانتظار التحصيل",
+      "awaitingCollectionDetail": "طلبات مسلَّمة أو مكتملة عليها مبالغ مستحقة",
+      "toVerify": "مدفوعات مسجلة بحاجة إلى تحقق",
+      "toVerifyDetail": "مدفوعات سجلها الموقع كمستلمة دون تأكيد من بوابة الدفع",
+      "refundReview": "طلبات مرتجعة لمراجعة الاسترداد",
+      "refundReviewDetail": "طلبات مرتجعة مسجل لها مبلغ مستلم دون تسجيل استرداد",
+      "openQuotes": "طلبات عروض أسعار مفتوحة",
+      "openQuotesDetail_one": "إجمالي الطلبات: {{count}}",
+      "openQuotesDetail_other": "إجمالي الطلبات: {{count}}",
+      "suspectedItems": "طلبات يُشتبه أنها تجريبية",
+      "suspectedItemsDetail": "بانتظار القرار، وتُحتسب في الأرقام إلى حين ذلك",
+      "actionNote": "تتبع بنود الطلبات الفترة المحددة، أما عروض الأسعار وبنود المراجعة فهي البنود المفتوحة حاليًا."
     },
     "figures": {
       "orders": "الطلبات",
@@ -1087,7 +1110,12 @@
       "receivables": "المستحقات غير المحصّلة",
       "notConfirmed": "غير مؤكدة كمبيعات",
       "paymentUnknown": "حالة الدفع غير معروفة",
-      "registerRecords": "سجلات كشف العملاء"
+      "registerRecords": "سجلات كشف العملاء",
+      "completedCollected": "المحصَّل من المبيعات المكتملة",
+      "outstanding": "المبالغ المستحقة",
+      "collectionRate": "نسبة التحصيل",
+      "averageCompleted": "متوسط قيمة الطلب المكتمل",
+      "recordedCollected": "المسجَّل كمحصَّل"
     },
     "filters": {
       "from": "من",
@@ -1495,7 +1523,8 @@
       "currency_missing": "العملة غير مسجلة لبعض السجلات",
       "refund_amount_missing": "بعض المبالغ المستردة غير مسجلة",
       "returned_without_refund_record": "طلبات مرتجعة بلا سجل استرداد",
-      "historical_returns_unverified": "مرتجعات سابقة بلا ما يثبت الاسترداد"
+      "historical_returns_unverified": "مرتجعات سابقة بلا ما يثبت الاسترداد",
+      "includes_unverified_records": "تشمل مدفوعات سجّلها الموقع دون تحقق"
     },
     "financeNotes": {
       "title": "غير مشمول أو لا يمكن التحقق منه",
@@ -1510,7 +1539,9 @@
       "refundsWithoutAmount": "مبالغ مستردة بلا قيمة مسجلة: {{count}}",
       "paidWithoutVerifiedAmount": "طلبات مسجلة كمدفوعة بلا مبلغ دفع موثّق: {{count}}",
       "receivablesUnverified": "طلبات مؤكدة لا يمكن التحقق من المبلغ المستحق عليها: {{count}}",
-      "withoutCurrency": "سجلات بلا عملة مسجلة (تظهر مبالغها بلا عملة): {{count}}"
+      "withoutCurrency": "سجلات بلا عملة مسجلة (تظهر مبالغها بلا عملة): {{count}}",
+      "paidWithoutAmount_one": "طلبات مُعلَّمة كمدفوعة من الموقع دون مبلغ متحقق منه: {{count}}",
+      "paidWithoutAmount_other": "طلبات مُعلَّمة كمدفوعة من الموقع دون مبلغ متحقق منه: {{count}}"
     },
     "suspectedTest": "سجل اختبار محتمل",
     "drill": {
@@ -1541,6 +1572,88 @@
       "suspectedOrders": "الطلبات المشتبه في أنها اختبارية",
       "viewRecords": "عرض السجلات",
       "viewRecordsFor": "عرض السجلات: {{name}}"
+    },
+    "overview": {
+      "total": "جميع الطلبات",
+      "completed": "مكتملة",
+      "inProgress": "قيد التنفيذ",
+      "cancelled": "ملغاة",
+      "returned": "مرتجعة",
+      "other": "أخرى (حالة غير محددة)"
+    },
+    "collectionBasis": {
+      "gateway_verified": "متحقق منه عبر بوابة الدفع",
+      "historical_ledger": "سجل تاريخي",
+      "recorded_unverified": "غير متحقق منه"
+    },
+    "refundStatus": {
+      "none": "لا يوجد استرداد",
+      "refunded": "تم الاسترداد",
+      "partly_refunded": "استرداد جزئي",
+      "review_needed": "يحتاج إلى مراجعة الاسترداد",
+      "amount_missing": "مبلغ الاسترداد غير مسجل"
+    },
+    "collectionMethod": {
+      "cash": "نقدًا",
+      "bank_transfer": "تحويل بنكي",
+      "card_on_delivery": "بطاقة عند الاستلام",
+      "mobile_wallet": "محفظة إلكترونية",
+      "other": "أخرى"
+    },
+    "orderFinance": {
+      "title": "الدفع والتحصيل",
+      "orderAmount": "قيمة الطلب",
+      "orderStatus": "حالة الطلب",
+      "paymentStatus": "حالة الدفع",
+      "recordedPaid": "المسجل كمدفوع",
+      "paidWithoutAmount": "مُعلَّم كمدفوع، والمبلغ غير متحقق منه",
+      "verifiedCollected": "التحصيل المتحقق منه",
+      "outstanding": "المبلغ المستحق",
+      "refunded": "المبلغ المسترد",
+      "needsVerification": "سجّل الموقع دفعة لهذا الطلب دون تحقق. يُرجى التحقق منها قبل الاعتماد عليها.",
+      "suspectedNote": "قد يكون هذا الطلب سجلًا تجريبيًا وهو بانتظار القرار.",
+      "actions": "الإجراءات",
+      "noAction": "لا يوجد إجراء دفع ينطبق على هذا الطلب."
+    },
+    "financialAction": {
+      "confirm_delivery_and_collection": "تأكيد التسليم والتحصيل",
+      "confirm_collection": "تأكيد التحصيل",
+      "confirm_manual_refund": "تأكيد استرداد يدوي",
+      "unavailable": {
+        "website_integration_unavailable": "يتاح عند توفر الربط مع الموقع",
+        "generic": "غير متاح حاليًا"
+      },
+      "amountReceived": "المبلغ المستلم",
+      "refundAmount": "مبلغ الاسترداد",
+      "collectionDate": "تاريخ التحصيل",
+      "refundDate": "تاريخ الاسترداد",
+      "method": "طريقة التحصيل",
+      "refundMethod": "طريقة الاسترداد",
+      "reference": "المرجع",
+      "reasonOrReference": "السبب أو المرجع",
+      "note": "ملاحظة",
+      "outstandingHint": "المبلغ المستحق:",
+      "refundableHint": "الحد الأقصى للاسترداد:",
+      "employeeNote": "يُسجَّل اسمك مع هذا التأكيد.",
+      "review": "مراجعة",
+      "confirm": "تأكيد",
+      "back": "رجوع",
+      "confirmCollection": "تأكيد تحصيل بتاريخ {{date}} عن طريق {{method}} بمبلغ",
+      "confirmRefund": "تأكيد استرداد بتاريخ {{date}} عن طريق {{method}} بمبلغ",
+      "accepted": "قبل الموقع التأكيد. سيُحدَّث الطلب بعد التحديث التالي للبيانات.",
+      "errors": {
+        "must_be_positive": "أدخل مبلغًا أكبر من صفر.",
+        "exceeds_outstanding": "المبلغ يتجاوز المبلغ المستحق.",
+        "exceeds_refundable": "المبلغ يتجاوز الحد القابل للاسترداد.",
+        "in_future": "لا يمكن أن يكون التاريخ في المستقبل.",
+        "before_order": "لا يمكن أن يسبق التاريخ تاريخ الطلب.",
+        "invalid_choice": "اختر قيمة صحيحة.",
+        "reference_or_note_required": "أدخل مرجعًا أو ملاحظة.",
+        "required": "هذا الحقل مطلوب.",
+        "invalid": "أدخل قيمة صحيحة.",
+        "max_digits": "المبلغ كبير جدًا.",
+        "max_decimal_places": "استخدم منزلتين عشريتين كحد أقصى."
+      }
     }
   },
   "sync": {

@@ -12,6 +12,11 @@ urlpatterns = [
     path("crm/reports/sales/", v.SalesReportView.as_view()),
     path("crm/sales/", v.SalesView.as_view()),
     re_path(rf"^crm/sales/{KEY.format(name='sale_key')}/$", v.SaleDetailView.as_view()),
+    re_path(
+        rf"^crm/sales/{KEY.format(name='sale_key')}/financial-actions/"
+        r"(?P<action>confirm_delivery_and_collection|confirm_collection|confirm_manual_refund)/$",
+        v.SaleFinancialActionView.as_view(),
+    ),
     path("crm/payments/", v.PaymentsView.as_view()),
     path("crm/customers/", v.CustomersView.as_view()),
     path("crm/customers/<uuid:customer_id>/", v.CustomerDetailView.as_view()),

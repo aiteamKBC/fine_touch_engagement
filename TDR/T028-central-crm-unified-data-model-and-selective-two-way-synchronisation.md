@@ -119,6 +119,13 @@ T027 (direction; historical import), T022/T023 (crm contract, identity; `ecommer
   - Offline tests: backend 612 passed (1 skipped), frontend 156 passed. Read-only reconciliation: 243 of 243. Database integration: **NOT VERIFIED**.
   - Record: [business-dashboard.md](../Engineering/integration/business-dashboard.md).
 
+- **Payment and collection workflow 2026-12-17** (owner prompt "Implement Payment & Collection Workflow and Business Dashboard Improvements"; B040 §15c):
+  - Kent WNL attempts in state `PAID` count as gateway-verified collections (`KENT_WNL_COLLECTED_ATTEMPT_STATES`; previously none); every collection carries an evidence basis.
+  - Staff financial actions go through a `FinancialChannelPort` adapter boundary (`apps/business/financial_actions.py`). No adapter exists, so actions answer 503 and nothing is written. A website adapter needs a TDR entry and owner approval.
+  - M14 `business.0003_confirm_payments_permission` **prepared, NOT applied**. No new dependency; architecture unchanged.
+  - Offline tests: backend 646 passed (1 skipped), frontend 166 passed. Read-only checks: acceptance example matched, drill-downs 54/54, synthetic 45/45. Database integration: **NOT VERIFIED**.
+  - Record: [payment-collection-workflow.md](../Engineering/integration/payment-collection-workflow.md).
+
 ## 16. Decision and revision history
 | Date | Change | Previous decision | New decision / status | Reason |
 |---|---|---|---|---|
@@ -130,3 +137,4 @@ T027 (direction; historical import), T022/T023 (crm contract, identity; `ecommer
 | 2026-12-16 | Production capture installed | Capture prepared, not installed; M12 not applied | M12 applied; capture and reader installed on both channels; channels live; no continuous worker | Owner prompt "Central CRM — Controlled Production Synchronization Implementation" |
 | 2026-12-16 | Financial reporting rules implemented | Reports took confirmed sales from the status map for historical sales too (540), counted ledger return entries as refunds, could count a Kent WNL order total as a collected payment, and assumed EGP in the UI | One rule module: Option A (channels), B039 (historical), separate collections/refunds/receivables, completeness flags, no inferred amounts or currencies; integration suite prepared (not run) | Owner prompt "Central CRM — Production-Grade Financial Data Quality and Synchronization Readiness" |
 | 2026-12-16 | Dashboard reporting and channel-purchase lifecycle | Channel purchases never advanced the lifecycle stage; the dashboard had no status breakdown or drill-down | Lifecycle rule implemented behind M13 (prepared, not applied) and a setting (off); reporting extended (§15) | Owner prompt "Business Dashboard — Approved Implementation"; decision otherwise unchanged |
+| 2026-12-17 | Payment and collection workflow | No Kent WNL attempt state verified (no Kent WNL collection possible); no staff financial action | `PAID` = gateway-verified collection; evidence basis on collections; staff actions through a website port (none connected: unavailable); M14 prepared, not applied | Owner prompt "Implement Payment & Collection Workflow and Business Dashboard Improvements"; decision otherwise unchanged |

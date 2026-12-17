@@ -36,8 +36,14 @@ import {
   TestBadge,
   useBilingual,
 } from "../../features/crm/components";
-import { DrillContext, type DrillTarget, RecordLink } from "../../features/crm/drill";
+import {
+  DrillContext,
+  type DrillTarget,
+  RecordLink,
+  type SalesDrillAmount,
+} from "../../features/crm/drill";
 import { FinancialClassBadge, Incomplete } from "../../features/crm/finance";
+import { CollectionBasisBadge } from "../../features/crm/OrderFinancial";
 import { CustomerDetailView } from "./CustomersPages";
 import { ProductDetailView } from "./ProductsPages";
 import { QuoteDetailView } from "./QuotesPages";
@@ -169,7 +175,7 @@ function SalesDrill({
   amount,
 }: {
   params: Record<string, string | number | boolean | null | undefined>;
-  amount: "net" | "receivable";
+  amount: SalesDrillAmount;
 }) {
   const { t } = useTranslation();
   const method = useMethodLabel();
@@ -178,11 +184,24 @@ function SalesDrill({
   );
   const data = query.data;
   const summary = data?.summary;
-  const total = amount === "receivable" ? summary?.receivables_value : summary?.order_value;
+  const total =
+    amount === "receivable"
+      ? summary?.receivables_value
+      : amount === "collected"
+        ? summary?.collected_value
+        : summary?.order_value;
   const reasons =
     amount === "receivable"
       ? summary?.incomplete.receivables_value
-      : summary?.incomplete.order_value;
+      : amount === "collected"
+        ? summary?.incomplete.completed_collected_value
+        : summary?.incomplete.order_value;
+  const amountLabel =
+    amount === "receivable"
+      ? t("crm.figures.receivables")
+      : amount === "collected"
+        ? t("crm.figures.recordedCollected")
+        : null;
   return (
     <div>
       {summary && (
@@ -190,9 +209,7 @@ function SalesDrill({
           <SummaryItem label={t("crm.drill.records")}>
             <Num value={data.count} />
           </SummaryItem>
-          <SummaryItem
-            label={amount === "receivable" ? t("crm.figures.receivables") : t("crm.drill.total")}
-          >
+          <SummaryItem label={amountLabel ?? t("crm.drill.total")}>
             <Money value={total} currency={summary.currency} />
           </SummaryItem>
           {summary.suspected_test_orders > 0 && (
@@ -213,9 +230,7 @@ function SalesDrill({
                 <th>{t("crm.columns.date")}</th>
                 <th>{t("crm.columns.source")}</th>
                 <th>{t("crm.columns.status")}</th>
-                <th>
-                  {amount === "receivable" ? t("crm.figures.receivables") : t("crm.columns.amount")}
-                </th>
+                <th>{amountLabel ?? t("crm.columns.amount")}</th>
               </tr>
             </thead>
             <tbody>
@@ -266,9 +281,20 @@ function SalesDrill({
                   </td>
                   <td>
                     <Money
-                      value={amount === "receivable" ? row.receivable_amount : row.net_amount}
+                      value={
+                        amount === "receivable"
+                          ? row.receivable_amount
+                          : amount === "collected"
+                            ? row.collected_amount
+                            : row.net_amount
+                      }
                       currency={row.currency}
                     />
+                    {amount === "collected" && (
+                      <p className="mt-1">
+                        <CollectionBasisBadge basis={row.collection_basis} />
+                      </p>
+                    )}
                     {amount === "receivable" && row.receivable_amount === null && (
                       <p className="text-xs text-gold">{t("crm.sales.notVerifiable")}</p>
                     )}
@@ -297,8 +323,12 @@ function PaymentsDrill({
   const data = query.data;
   const totals = data?.list_totals;
   const flags = data?.summary.incomplete ?? {};
-  const reasons =
-    params.basis === "net" ? flags.net_collections_value : flags.gross_collections_value;
+  const toVerify = params.basis === "to_verify";
+  const reasons = toVerify
+    ? undefined
+    : params.basis === "net"
+      ? flags.net_collections_value
+      : flags.gross_collections_value;
   return (
     <div>
       {data && totals && (
@@ -316,6 +346,13 @@ function PaymentsDrill({
         <p className="ui-hint mb-4">
           {t("crm.financeNotes.returnedWithoutRefund", {
             count: data?.summary.returned_without_refund_record,
+          })}
+        </p>
+      )}
+      {toVerify && (data?.summary.payments_to_verify_without_amount ?? 0) > 0 && (
+        <p className="ui-hint mb-4" data-testid="to-verify-without-amount">
+          {t("crm.financeNotes.paidWithoutAmount", {
+            count: data?.summary.payments_to_verify_without_amount,
           })}
         </p>
       )}
@@ -356,6 +393,11 @@ function PaymentsDrill({
                   </td>
                   <td>
                     <PaymentStatusBadge status={row.payment_status} />
+                    {row.verification && (
+                      <p className="mt-1">
+                        <CollectionBasisBadge basis={row.verification} />
+                      </p>
+                    )}
                   </td>
                   <td>
                     <Money

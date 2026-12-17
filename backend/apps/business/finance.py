@@ -14,9 +14,19 @@ Approved rules (Engineering/BRDs/B040 §15, TDR T028 §16, API_CONTRACTS §6.1):
   delivered order is a receivable, never collected revenue.
 - Collections come only from payment records: Kent Fine Touch `payment` rows, historical
   ledger rows marked paid (B039), and Kent WNL payment attempts in a state proven to mean money
-  received. No such state is verified yet (KENT_WNL_COLLECTED_ATTEMPT_STATES is empty), so a
-  Kent WNL order marked paid has an unverified collected amount: it is never taken from the
-  order total.
+  received (`PAID`: set only by the signature-verified Paymob capture callback; owner approval
+  2026-12-17). A Kent WNL order marked paid without such an attempt has an unverified collected
+  amount: it is never taken from the order total.
+- Recorded versus verified (owner prompt "Implement Payment & Collection Workflow", 2026-12-17):
+  every collection carries its evidence basis. `gateway_verified`: a verified payment-gateway
+  confirmation (Kent WNL `PAID` attempts, one per order). `historical_ledger`: the approved B039
+  ledger rule (no new evidence is required of historical records). `recorded_unverified`: a
+  website payment flag or record without verification evidence (every Kent Fine Touch payment
+  row: its confirmation mechanism cannot be verified). Recorded collections stay in the recorded
+  figures; the verified share is reported separately and never mixed into the same number
+  without its basis.
+- Completed-sales collections (`completed_collected_*`) count only money of confirmed sales;
+  money of returned or cancelled orders stays in gross/net collections only.
 - Refunds: confirmed only with a successful refund record and an amount. Returns recorded in the
   historical ledger and returned orders without a refund record are shown apart.
 - Missing amounts, unknown payment states and missing currencies are counted and reported, never
@@ -33,15 +43,24 @@ Approved rules (Engineering/BRDs/B040 §15, TDR T028 §16, API_CONTRACTS §6.1):
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 HISTORICAL = "historical_import"
 REGISTER_LAYOUT = "customer_register"
 
-# Kent WNL `payment_attempt.state` values proven (by the channel owner) to mean money received.
-# The source declares no vocabulary (no CHECK, enum or comment; 0 rows on 2026-12-16), so none is
-# verified. Adding a value here needs the owner's confirmation and a T028 entry.
-KENT_WNL_COLLECTED_ATTEMPT_STATES: tuple[str, ...] = ()
+# Kent WNL `payment_attempt.state` values proven to mean money received. `PAID` is written only by
+# the website's Paymob transaction callback after HMAC verification, integration, amount, currency
+# and provider-order checks, and only for a successful capture or standalone payment (never
+# authorisation-only, pending, voided or refunded transactions); a second success on a paid order
+# becomes `REVIEW`, not `PAID` (payment lifecycle audit, website commit 7d7fb91). Approved by the
+# owner 2026-12-17; T028 §16. Changing this list needs the owner's confirmation and a T028 entry.
+KENT_WNL_COLLECTED_ATTEMPT_STATES: tuple[str, ...] = ("PAID",)
+
+# Evidence basis of a collection.
+GATEWAY_VERIFIED = "gateway_verified"
+HISTORICAL_LEDGER = "historical_ledger"
+RECORDED_UNVERIFIED = "recorded_unverified"
+COLLECTION_BASES = (GATEWAY_VERIFIED, HISTORICAL_LEDGER, RECORDED_UNVERIFIED)
 
 # Financial classes of a sale (`financial_class`).
 CONFIRMED = "confirmed"
@@ -72,15 +91,29 @@ def _sql_list(values: tuple[str, ...]) -> str:
     return ", ".join("'" + v.replace("'", "''") + "'" for v in values)
 
 
-def _attempts_sql() -> str:
-    """Verified Kent WNL collections (none until a state is confirmed)."""
+def verified_attempts_sql() -> str:
+    """Kent WNL payment attempts in a verified state, at most one per order (the latest), so a
+    repeated or replayed gateway confirmation can never be recognised twice. Empty when no state
+    is verified."""
     if not KENT_WNL_COLLECTED_ATTEMPT_STATES:
+        return ""
+    return f"""SELECT DISTINCT ON (a.order_id) a.id, a.order_id, a.amount_cents, a.currency,
+                      a.transaction_id, a.state, a.updated_at
+                 FROM src_kent_wnl.payment_attempt a
+                WHERE a.sync_deleted_at IS NULL
+                  AND a.state IN ({_sql_list(KENT_WNL_COLLECTED_ATTEMPT_STATES)})
+                ORDER BY a.order_id, a.updated_at DESC NULLS LAST, a.id DESC"""
+
+
+def _attempts_sql() -> str:
+    """Verified Kent WNL collections for the per-sale facts (none until a state is confirmed)."""
+    attempts = verified_attempts_sql()
+    if not attempts:
         return ""
     return f"""
     UNION ALL
-    SELECT 'kent_wnl:' || a.order_id::text, a.amount_cents / 100.0, 0
-      FROM src_kent_wnl.payment_attempt a
-     WHERE a.sync_deleted_at IS NULL AND a.state IN ({_sql_list(KENT_WNL_COLLECTED_ATTEMPT_STATES)})"""
+    SELECT 'kent_wnl:' || a.order_id::text, a.amount_cents / 100.0, 0, a.amount_cents / 100.0
+      FROM ({attempts}) a"""
 
 
 _SUSPECTED = """
@@ -102,14 +135,17 @@ def facts_sql() -> str:
     """unified.sale plus the derived financial columns, as a parenthesised subquery.
 
     Added columns: is_register_record, financial_class, collected_amount (NULL = not verifiable),
-    receivable_amount (confirmed sales only; NULL = not verifiable), has_refund_record,
+    verified_collected_amount (website sales: gateway-verified part; NULL for historical sales),
+    receivable_amount (confirmed sales only; NULL = not verifiable), collection_basis (evidence
+    basis of the collected amount, NULL when nothing is collected), has_refund_record,
     is_suspected_test, is_qualifying_purchase.
     """
     return f"""(
   WITH collected AS (
-    SELECT x.sale_key, sum(x.amount) AS amount, sum(x.without_amount) AS without_amount
+    SELECT x.sale_key, sum(x.amount) AS amount, sum(x.without_amount) AS without_amount,
+           sum(x.verified_amount) AS verified_amount
       FROM (
-        SELECT p.sale_key, p.amount, (p.amount IS NULL)::int AS without_amount
+        SELECT p.sale_key, p.amount, (p.amount IS NULL)::int AS without_amount, 0 AS verified_amount
           FROM unified.payment p
          WHERE p.kind = 'payment' AND p.is_collected AND p.removed_at_source IS NULL
            AND p.source_system <> '{HISTORICAL}' AND NOT ({DERIVED_PAYMENT}){_attempts_sql()}
@@ -143,6 +179,8 @@ def facts_sql() -> str:
              WHEN c.amount IS NOT NULL THEN c.amount
              WHEN s.payment_status IN ('unpaid', 'failed') THEN 0
            END AS collected_amount,
+           CASE WHEN s.source_system <> '{HISTORICAL}' THEN coalesce(c.verified_amount, 0) END
+             AS verified_collected_amount,
            (r.sale_key IS NOT NULL) AS has_refund_record,
            (st.sale_key IS NOT NULL) AS is_suspected_test
       FROM unified.sale s
@@ -161,7 +199,13 @@ def facts_sql() -> str:
            WHEN b.net_amount IS NULL OR b.collected_amount IS NULL THEN NULL
            WHEN b.payment_status = 'paid' THEN 0
            WHEN b.payment_status IN ('unpaid', 'failed') THEN greatest(b.net_amount - b.collected_amount, 0)
-         END AS receivable_amount
+         END AS receivable_amount,
+         CASE
+           WHEN b.collected_amount IS NULL OR b.collected_amount <= 0 THEN NULL
+           WHEN b.source_system = '{HISTORICAL}' THEN '{HISTORICAL_LEDGER}'
+           WHEN b.verified_collected_amount >= b.collected_amount THEN '{GATEWAY_VERIFIED}'
+           ELSE '{RECORDED_UNVERIFIED}'
+         END AS collection_basis
     FROM base b
 )"""
 
@@ -179,6 +223,17 @@ _FIGURES = """
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.receivable_amount > 0))::int AS receivables,
   coalesce(sum({a}.receivable_amount) FILTER (WHERE {a}.financial_class = 'confirmed'), 0) AS receivables_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.receivable_amount IS NULL))::int AS receivables_unverified,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount > 0))::int AS completed_collected,
+  coalesce(sum({a}.collected_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount > 0), 0) AS completed_collected_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'gateway_verified'))::int AS completed_collected_verified,
+  coalesce(sum({a}.verified_collected_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount > 0), 0) AS completed_collected_verified_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_ledger'))::int AS completed_collected_ledger,
+  coalesce(sum({a}.collected_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_ledger'), 0) AS completed_collected_ledger_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'recorded_unverified'))::int AS completed_collected_unverified,
+  coalesce(sum({a}.collected_amount - coalesce({a}.verified_collected_amount, 0)) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'recorded_unverified'), 0) AS completed_collected_unverified_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount IS NULL))::int AS completed_collected_unknown,
+  (count(*) FILTER (WHERE {a}.collected_amount > 0))::int AS collected_records,
+  coalesce(sum({a}.collected_amount) FILTER (WHERE {a}.collected_amount > 0), 0) AS collected_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'unclassified'))::int AS unclassified,
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'unclassified'), 0) AS unclassified_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'payment_unknown'))::int AS payment_unknown,
@@ -232,22 +287,66 @@ def collection_gaps_sql(alias: str = "s") -> str:
     return _COLLECTION_GAPS.format(a=alias)
 
 
-def payment_facts_sql() -> str:
-    """unified.payment plus `collected` and `refund_confirmed`, as a parenthesised subquery.
+_PAYMENT_COLUMNS = (
+    "payment_key, sale_key, channel_code, source_system, kind, source_status, payment_status, "
+    "is_collected, amount, currency, method, reference, occurred_at, occurred_date, is_test, "
+    "removed_at_source"
+)
 
-    One definition for the collection figures and the payment lists behind them, so a drill-down
-    lists exactly the records a figure adds up."""
+
+def _verified_attempt_rows_sql() -> str:
+    """Verified Kent WNL attempts as payment records (gateway-verified, one per order)."""
+    attempts = verified_attempts_sql()
+    if not attempts:
+        return ""
+    return f"""
+    UNION ALL
+    SELECT 'kent_wnl:attempt:' || a.id::text, 'kent_wnl:' || a.order_id::text, 'kent_wnl', 'kent_wnl',
+           'payment', a.state, 'paid', true, a.amount_cents / 100.0, nullif(a.currency, ''), 'PAYMOB',
+           nullif(a.transaction_id, ''), coalesce(o.paid_at, a.updated_at),
+           (coalesce(o.paid_at, a.updated_at) AT TIME ZONE 'Africa/Cairo')::date,
+           (t.id IS NOT NULL), o.sync_deleted_at, true
+      FROM ({attempts}) a
+      LEFT JOIN src_kent_wnl."order" o ON o.id = a.order_id
+      LEFT JOIN crm.confirmed_test_record t
+        ON t.channel_code = 'kent_wnl' AND t.entity = 'order' AND t.source_pk = a.order_id::text
+       AND t.status = 'active'"""
+
+
+def payment_facts_sql() -> str:
+    """Payment records plus `collected`, `refund_confirmed`, `verification` (evidence basis of a
+    collection) and `needs_verification`, as a parenthesised subquery.
+
+    Records: unified.payment plus the verified Kent WNL payment attempts. One definition for the
+    collection figures and the payment lists behind them, so a drill-down lists exactly the
+    records a figure adds up. `needs_verification`: website money recorded as received without
+    verification evidence (a Kent Fine Touch payment row counted as collected, or a Kent WNL
+    order marked paid without a verified gateway confirmation; that row has no paid amount)."""
+    derived = DERIVED_PAYMENT.replace("p.", "x.")
     return f"""(
-  SELECT p.*,
-         (p.kind = 'payment' AND p.is_collected AND NOT ({DERIVED_PAYMENT})
-          AND (p.source_system <> '{HISTORICAL}' OR h.total_amount > 0)) AS collected,
-         (p.kind = 'refund' AND p.amount IS NOT NULL AND EXISTS (
-            SELECT 1 FROM crm.channel_status_map m
-             WHERE m.source_system = p.source_system AND m.domain = 'payment'
-               AND m.source_value = lower(p.source_status) AND m.unified_value = 'paid')) AS refund_confirmed
-    FROM unified.payment p
-    LEFT JOIN sales_history.sale h
-      ON p.source_system = '{HISTORICAL}' AND p.sale_key = '{HISTORICAL}:' || h.id::text
+  WITH pay AS (
+    SELECT {_PAYMENT_COLUMNS}, false AS gateway_verified FROM unified.payment{_verified_attempt_rows_sql()}
+  ), facts AS (
+    SELECT p.*,
+           (p.kind = 'payment' AND p.is_collected AND NOT ({DERIVED_PAYMENT})
+            AND (p.source_system <> '{HISTORICAL}' OR h.total_amount > 0)) AS collected,
+           (p.kind = 'refund' AND p.amount IS NOT NULL AND EXISTS (
+              SELECT 1 FROM crm.channel_status_map m
+               WHERE m.source_system = p.source_system AND m.domain = 'payment'
+                 AND m.source_value = lower(p.source_status) AND m.unified_value = 'paid')) AS refund_confirmed
+      FROM pay p
+      LEFT JOIN sales_history.sale h
+        ON p.source_system = '{HISTORICAL}' AND p.sale_key = '{HISTORICAL}:' || h.id::text
+  )
+  SELECT x.*,
+         CASE WHEN NOT x.collected THEN NULL
+              WHEN x.gateway_verified THEN '{GATEWAY_VERIFIED}'
+              WHEN x.source_system = '{HISTORICAL}' THEN '{HISTORICAL_LEDGER}'
+              ELSE '{RECORDED_UNVERIFIED}' END AS verification,
+         ((x.collected AND NOT x.gateway_verified AND x.source_system <> '{HISTORICAL}')
+          OR ({derived} AND x.payment_status = 'paid' AND NOT EXISTS (
+                SELECT 1 FROM pay v WHERE v.sale_key = x.sale_key AND v.gateway_verified))) AS needs_verification
+    FROM facts x
 )"""
 
 
@@ -264,6 +363,15 @@ SELECT coalesce(sum(p.amount) FILTER (WHERE p.collected), 0) AS gross_collection
          AS historical_returns,
        coalesce(sum(p.amount) FILTER (WHERE p.source_system = '{HISTORICAL}' AND p.source_status = 'returned'), 0)
          AS historical_returns_value,
+       (count(*) FILTER (WHERE p.collected AND p.verification = '{GATEWAY_VERIFIED}'))::int AS gross_verified,
+       coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{GATEWAY_VERIFIED}'), 0) AS gross_verified_value,
+       (count(*) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_LEDGER}'))::int AS gross_ledger,
+       coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_LEDGER}'), 0) AS gross_ledger_value,
+       (count(*) FILTER (WHERE p.collected AND p.verification = '{RECORDED_UNVERIFIED}'))::int AS gross_unverified,
+       coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{RECORDED_UNVERIFIED}'), 0) AS gross_unverified_value,
+       (count(*) FILTER (WHERE p.needs_verification))::int AS payments_to_verify,
+       coalesce(sum(p.amount) FILTER (WHERE p.needs_verification AND NOT ({DERIVED_PAYMENT})), 0) AS payments_to_verify_value,
+       (count(*) FILTER (WHERE p.needs_verification AND ({DERIVED_PAYMENT})))::int AS payments_to_verify_without_amount,
        (count(*) FILTER (WHERE p.collected AND p.currency IS NULL))::int AS collections_without_currency,
        CASE WHEN count(*) FILTER (WHERE p.collected AND p.currency IS NULL) = 0
                  AND count(DISTINCT p.currency) FILTER (WHERE p.collected) = 1
@@ -279,7 +387,8 @@ def payment_row_columns(alias: str = "p") -> str:
        {alias}.source_status, {alias}.payment_status,
        ({alias}.is_collected AND NOT ({derived})) AS is_collected,
        CASE WHEN {derived} THEN 'order_total_due' ELSE 'payment_record' END AS amount_basis,
-       {alias}.amount, {alias}.currency, {alias}.method, {alias}.occurred_at, {alias}.occurred_date"""
+       {alias}.amount, {alias}.currency, {alias}.method, {alias}.occurred_at, {alias}.occurred_date,
+       {alias}.verification, {alias}.needs_verification"""
 
 
 def _n(value) -> int:
@@ -299,6 +408,40 @@ def annotate(figures: dict) -> dict:
         refunds = Decimal(str(figures.get("confirmed_refunds_value") or 0))
         figures["net_collections_value"] = gross - refunds
 
+    if "completed_collected_value" in figures:
+        sales_value = Decimal(str(figures.get("confirmed_sales_value") or 0))
+        collected = Decimal(str(figures["completed_collected_value"] or 0))
+        # Share of completed-sales value recorded as collected (one decimal, exact arithmetic);
+        # None when there is no completed-sales value to compare with.
+        figures["collection_rate"] = (
+            str((collected * 100 / sales_value).quantize(Decimal("0.1"), ROUND_HALF_UP))
+            if sales_value > 0
+            else None
+        )
+        with_amount = _n(figures.get("confirmed_sales")) - _n(
+            figures.get("confirmed_without_amount")
+        )
+        figures["average_completed_value"] = (
+            (sales_value / with_amount).quantize(Decimal("0.01"), ROUND_HALF_UP)
+            if with_amount > 0
+            else None
+        )
+        for metric in ("completed_collected_value", "collection_rate"):
+            flag(
+                metric,
+                "includes_unverified_records",
+                _n(figures.get("completed_collected_unverified")),
+            )
+            flag(
+                metric,
+                "paid_without_verified_amount",
+                _n(figures.get("completed_collected_unknown")),
+            )
+        flag("collection_rate", "amount_missing", _n(figures.get("confirmed_without_amount")))
+        flag(
+            "average_completed_value", "amount_missing", _n(figures.get("confirmed_without_amount"))
+        )
+
     flag("order_value", "amount_missing", _n(figures.get("orders_without_amount")))
     flag("confirmed_sales_value", "amount_missing", _n(figures.get("confirmed_without_amount")))
     flag("confirmed_sales_value", "payment_status_unknown", _n(figures.get("payment_unknown")))
@@ -313,6 +456,7 @@ def annotate(figures: dict) -> dict:
         )
         flag(metric, "amount_missing", _n(figures.get("collections_without_amount")))
         flag(metric, "currency_missing", _n(figures.get("collections_without_currency")))
+        flag(metric, "includes_unverified_records", _n(figures.get("gross_unverified")))
     flag(
         "net_collections_value", "refund_amount_missing", _n(figures.get("refunds_without_amount"))
     )

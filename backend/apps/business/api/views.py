@@ -9,6 +9,7 @@ Authorisation (D13), enforced on every endpoint:
 - business.view_quotes      quotation requests and opportunities (with requester contact)
 - business.view_reports     business dashboard and reports
 - business.review_data      identity review, product links, test records, held historical rows
+- business.confirm_payments collection and manual refund confirmations (through the website)
 The channel filter narrows data; it never widens access.
 """
 
@@ -22,7 +23,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.business import finance, selectors, services
+from apps.business import finance, financial_actions, selectors, services
 from apps.business import permissions as p
 from apps.business.api import serializers as s
 from apps.core.errors import DomainError
@@ -114,6 +115,7 @@ class SalesView(APIView):
                 financial_classes=q["financial_classes"] or None,
                 orders_only=q["orders_only"],
                 receivable=q.get("receivable") or None,
+                collection=q.get("collection") or None,
                 suspected_test=q["suspected_test"],
                 qualifying_only=q["qualifying_only"],
                 product_ref=q["product_ref"] or None,
@@ -133,7 +135,28 @@ class SaleDetailView(APIView):
         data = selectors.sale_detail(sale_key, with_contact=True)
         if not _can(request, p.REVIEW_DATA):
             data["identity_review"] = None  # review details belong to data reviewers
+        if data.get("financial") and not _can(request, p.CONFIRM_PAYMENTS):
+            data["financial"]["actions"] = None  # actions only for authorised staff
         return _ok(data)
+
+
+class SaleFinancialActionView(APIView):
+    """Confirm a collection or a manual refund. Validated here and handed to the website, which
+    records it; refused with `website_integration_unavailable` (503) while the website has no
+    financial API. Nothing is recorded or counted in the CRM either way."""
+
+    permission_classes = [p.CanViewSales, p.CanConfirmPayments]
+
+    def post(self, request, sale_key: str, action: str):
+        data = _body(s.FinancialAction, request)
+        result = financial_actions.submit(
+            sale_key,
+            action,
+            data,
+            actor=request.user,
+            context=RequestContext.from_request(request),
+        )
+        return _ok(result, status.HTTP_202_ACCEPTED)
 
 
 class BuyersView(APIView):
@@ -365,6 +388,7 @@ class QuotesView(APIView):
             selectors.quote_requests(
                 channel=q["channel"],
                 include_test=q["include_test"],
+                open_only=q["open_only"],
                 page=q["page"],
                 page_size=q["page_size"],
             )

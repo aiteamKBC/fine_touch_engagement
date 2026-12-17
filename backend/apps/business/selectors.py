@@ -22,7 +22,7 @@ from uuid import UUID
 
 from django.db import connection
 
-from apps.business import finance
+from apps.business import finance, financial_actions
 from apps.core.errors import DomainError, NotFound
 from apps.crm import vocabulary as cv
 
@@ -312,10 +312,14 @@ def top_products(where: str, params: dict) -> dict:
     return {"items": items, "coverage": coverage}
 
 
+# A quotation request still needs follow-up until the website marks it won or lost.
+QUOTE_OPEN = "upper(coalesce(q.source_status, '')) NOT IN ('WON', 'LOST')"
+
+
 def work_counts(channel: str | None) -> dict:
     """Work waiting for staff: open queues, cumulative (not limited by the date range)."""
     return one(
-        """SELECT (SELECT count(*) FROM unified.quote_request q WHERE q.removed_at_source IS NULL AND NOT q.is_test
+        f"""SELECT (SELECT count(*) FROM unified.quote_request q WHERE q.removed_at_source IS NULL AND NOT q.is_test
                      AND (%(channel)s::text IS NULL OR q.channel_code = %(channel)s::text))::int AS quote_requests,
                   (SELECT count(*) FROM unified.quote_request q WHERE q.removed_at_source IS NULL AND NOT q.is_test
                      AND (%(channel)s::text IS NULL OR q.channel_code = %(channel)s::text)
@@ -323,6 +327,9 @@ def work_counts(channel: str | None) -> dict:
                                    AND r.reason = 'suspected_test_record' AND r.reference_type = 'quote_contact'
                                    AND r.source_system = q.channel_code AND r.external_id = q.source_pk))::int
                     AS quote_requests_suspected_test,
+                  (SELECT count(*) FROM unified.quote_request q WHERE q.removed_at_source IS NULL AND NOT q.is_test
+                     AND (%(channel)s::text IS NULL OR q.channel_code = %(channel)s::text)
+                     AND {QUOTE_OPEN})::int AS quote_requests_open,
                   (SELECT count(*) FROM crm.identity_review r WHERE r.status = 'open'
                      AND (%(channel)s::text IS NULL OR r.source_system = %(channel)s::text))::int AS identity_reviews,
                   (SELECT count(*) FROM crm.identity_review r WHERE r.status = 'open' AND r.reference_type = 'quote_contact'
@@ -499,6 +506,7 @@ def sales(
     financial_classes=None,
     orders_only=False,
     receivable=None,
+    collection=None,
     suspected_test=None,
     qualifying_only=False,
     product_ref=None,
@@ -510,7 +518,9 @@ def sales(
 
     Drill-down filters (dashboard): `financial_classes` (several classes), `orders_only` (no
     register rows), `receivable` (`due`: amount due > 0; `due_or_unverified`: also confirmed sales
-    whose amount due cannot be verified), `suspected_test` (True/False), `qualifying_only`
+    whose amount due cannot be verified), `collection` (`completed_collected`: confirmed sales with
+    money recorded as collected; `refund_review`: returned orders with money recorded as collected
+    and no refund record), `suspected_test` (True/False), `qualifying_only`
     (qualifying purchases) and `product_ref` (confirmed sales with a line of that product, using
     the top-products key)."""
     where, params = sale_filter(
@@ -529,6 +539,10 @@ def sales(
         where += " AND s.financial_class = 'confirmed' AND s.receivable_amount > 0"
     elif receivable == "due_or_unverified":
         where += " AND s.financial_class = 'confirmed' AND (s.receivable_amount > 0 OR s.receivable_amount IS NULL)"
+    if collection == "completed_collected":
+        where += " AND s.financial_class = 'confirmed' AND s.collected_amount > 0"
+    elif collection == "refund_review":
+        where += " AND s.financial_class = 'returned' AND s.collected_amount > 0 AND NOT s.has_refund_record"
     if suspected_test is not None:
         where += " AND s.is_suspected_test = %(suspected_test)s"
         params["suspected_test"] = bool(suspected_test)
@@ -563,6 +577,7 @@ def sales(
                    s.sale_at, s.sale_date, s.currency, s.net_amount, s.order_status, s.source_order_status,
                    s.payment_status, s.source_payment_status, s.is_confirmed_sale, s.confirmation_decided,
                    s.financial_class, s.collected_amount, s.receivable_amount, s.is_register_record,
+                   s.verified_collected_amount, s.collection_basis, s.has_refund_record,
                    s.is_suspected_test, s.is_qualifying_purchase, s.payment_method, s.is_test,
                    s.shipping_amount, count(*) OVER () AS _total
               {base} ORDER BY {order}, s.sale_key""",
@@ -575,7 +590,13 @@ def sales(
 
 
 # Per-sale money columns hidden from roles without the sales permission (D13).
-SALE_AMOUNT_FIELDS = ("net_amount", "collected_amount", "receivable_amount", "shipping_amount")
+SALE_AMOUNT_FIELDS = (
+    "net_amount",
+    "collected_amount",
+    "verified_collected_amount",
+    "receivable_amount",
+    "shipping_amount",
+)
 
 
 def sale_detail(sale_key: str, *, with_contact: bool) -> dict:
@@ -596,8 +617,10 @@ def sale_detail(sale_key: str, *, with_contact: bool) -> dict:
         {"k": sale_key},
     )
     payments = rows(
-        f"""SELECT {finance.payment_row_columns()}, p.reference, p.is_test, p.removed_at_source
-              FROM unified.payment p WHERE p.sale_key = %(k)s ORDER BY p.occurred_at NULLS LAST""",
+        f"""SELECT {finance.payment_row_columns()}, p.collected, p.refund_confirmed, p.reference,
+                   p.is_test, p.removed_at_source
+              FROM {finance.payment_facts_sql()} p WHERE p.sale_key = %(k)s
+             ORDER BY p.occurred_at NULLS LAST, p.payment_key""",
         {"k": sale_key},
     )
     events = rows(
@@ -614,6 +637,7 @@ def sale_detail(sale_key: str, *, with_contact: bool) -> dict:
         "events": events,
         "contact": contact,
         "identity_review": sale_identity_review(sale),
+        "financial": financial_actions.financial_summary(sale, payments),
     }
 
 
@@ -636,7 +660,7 @@ def sale_identity_review(sale: dict) -> dict | None:
     )
 
 
-PAYMENT_BASES = ("collected", "refund_confirmed", "net")
+PAYMENT_BASES = ("collected", "refund_confirmed", "net", "to_verify")
 
 
 def payments(
@@ -652,7 +676,9 @@ def payments(
     page_size=25,
 ) -> dict:
     """Payment records (dated by payment date). `basis` lists exactly the records behind a figure:
-    `collected` (gross collections), `refund_confirmed` (confirmed refunds) or `net` (both).
+    `collected` (gross collections), `refund_confirmed` (confirmed refunds), `net` (both) or
+    `to_verify` (website money recorded as received without verification evidence; a Kent WNL
+    order marked paid without a verified confirmation has no paid amount and adds nothing).
     `list_totals` adds up every matching record (refunds negative), not only the page."""
     where, params = sale_filter(
         channel=channel, source=source, date_from=date_from, date_to=date_to, alias="p"
@@ -670,7 +696,15 @@ def payments(
         where += " AND p.refund_confirmed"
     elif basis == "net":
         where += " AND (p.collected OR p.refund_confirmed)"
+    elif basis == "to_verify":
+        where += " AND p.needs_verification"
     facts = finance.payment_facts_sql()
+    derived = finance.DERIVED_PAYMENT
+    # The amount of an order-derived row is the amount due, not money received: it never adds to a
+    # list of recorded-but-unverified payments.
+    amount_expr = (
+        f"CASE WHEN {derived} THEN NULL ELSE p.amount END" if basis == "to_verify" else "p.amount"
+    )
     result = paged(
         f"""SELECT {finance.payment_row_columns()}, p.collected, p.refund_confirmed,
                    s.source_reference AS sale_reference, count(*) OVER () AS _total
@@ -682,8 +716,8 @@ def payments(
     )
     result["list_totals"] = one(
         f"""SELECT count(*)::int AS records,
-                   coalesce(sum(CASE WHEN p.kind = 'refund' THEN -abs(p.amount) ELSE p.amount END), 0) AS amount,
-                   (count(*) FILTER (WHERE p.amount IS NULL))::int AS without_amount
+                   coalesce(sum(CASE WHEN p.kind = 'refund' THEN -abs({amount_expr}) ELSE {amount_expr} END), 0) AS amount,
+                   (count(*) FILTER (WHERE ({amount_expr}) IS NULL))::int AS without_amount
               FROM {facts} p WHERE {where}""",
         params,
     )
@@ -1081,9 +1115,13 @@ def master_catalogue(*, channel, q=None, page=1, page_size=24) -> dict:
 
 
 # --- quotation requests, opportunities -----------------------------------------------------------
-def quote_requests(*, channel, status=None, include_test=False, page=1, page_size=25) -> dict:
+def quote_requests(
+    *, channel, status=None, include_test=False, open_only=False, page=1, page_size=25
+) -> dict:
     params: dict = {"channel": channel}
     where = "q.removed_at_source IS NULL AND (%(channel)s::text IS NULL OR q.channel_code = %(channel)s::text)"
+    if open_only:
+        where += f" AND {QUOTE_OPEN}"
     if not include_test:
         where += " AND NOT q.is_test"
     if status:

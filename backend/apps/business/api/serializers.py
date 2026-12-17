@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from apps.business import finance, selectors
+from apps.business import finance, financial_actions, selectors
 from apps.crm import vocabulary as cv
 
 
@@ -55,6 +55,10 @@ class SalesQuery(ListQuery):
     basis = serializers.ChoiceField(
         choices=selectors.PAYMENT_BASES, required=False, allow_blank=True
     )
+    collection = serializers.ChoiceField(
+        choices=("completed_collected", "refund_review"), required=False, allow_blank=True
+    )
+    open_only = serializers.BooleanField(required=False, default=False)
 
     def validate_financial_classes(self, value):
         classes = [c.strip() for c in (value or "").split(",") if c.strip()]
@@ -149,3 +153,19 @@ class NewMaster(serializers.Serializer):
 
 class LinkToMaster(serializers.Serializer):
     master_product_id = serializers.UUIDField()
+
+
+class FinancialAction(serializers.Serializer):
+    """A staff collection or manual refund confirmation (API_CONTRACTS §6.3). The employee is the
+    authenticated user, never a field."""
+
+    idempotency_key = serializers.RegexField(r"^[A-Za-z0-9._:-]{8,100}$")
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
+    occurred_on = serializers.DateField()
+    method = serializers.ChoiceField(
+        choices=sorted(
+            set(financial_actions.COLLECTION_METHODS) | set(financial_actions.REFUND_METHODS)
+        )
+    )
+    reference = serializers.CharField(max_length=200, allow_blank=True, required=False, default="")
+    note = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")

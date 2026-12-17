@@ -15,6 +15,7 @@ import {
   type SaleDetail,
 } from "../../features/crm/api";
 import { AccessError } from "../../features/crm/access";
+import { CollectionBasisBadge, OrderFinancial } from "../../features/crm/OrderFinancial";
 import { RecordLink } from "../../features/crm/drill";
 import { useLang } from "../../features/calls/components";
 import { useChannel } from "../../features/crm/channel";
@@ -381,6 +382,10 @@ export function SaleDetailView({
               </dl>
             </Card>
 
+            {data.financial && (
+              <OrderFinancial saleKey={saleKey} financial={data.financial} methodLabel={method} />
+            )}
+
             <Card title={t("crm.sales.lines")}>
               {data.lines.length === 0 ? (
                 <p className="ui-hint">{t("crm.sales.noLines")}</p>
@@ -446,6 +451,7 @@ export function SaleDetailView({
                       )}
                       <PaymentStatusBadge status={payment.payment_status} />
                       <span className="text-fg-muted">{method(payment.method)}</span>
+                      <CollectionBasisBadge basis={payment.verification} />
                     </li>
                   ))}
                 </ul>

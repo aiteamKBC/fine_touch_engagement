@@ -126,7 +126,10 @@
     "listing_already_linked": "This product is already in the master catalogue.",
     "product_code_in_use": "This product code is already used.",
     "test_mark_not_active": "This confirmation has already been withdrawn.",
-    "date_range_invalid": "The end date must be on or after the start date."
+    "date_range_invalid": "The end date must be on or after the start date.",
+    "website_integration_unavailable": "This action cannot be completed now because the website connection is not available. Nothing was recorded.",
+    "action_not_eligible": "This action no longer applies to this order. Refresh the order and try again.",
+    "invalid_financial_action": "Check the highlighted fields and try again."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -1059,7 +1062,27 @@
       "unitsOrders": "Units: {{units}} · orders: {{orders}}",
       "pendingUnknown": "pending changes not measured",
       "pendingCount": "pending changes: {{count}}",
-      "lastUpdateFailed": "The last update did not complete."
+      "lastUpdateFailed": "The last update did not complete.",
+      "salesSection": "Sales and collections",
+      "overviewSection": "Order overview",
+      "actionSection": "Action required",
+      "collectionRateDetail": "Share of completed-sales value recorded as collected",
+      "averageDetail": "Completed-sales value divided by the number of completed sales",
+      "recordedNote": "Collected amounts are shown as recorded. Each amount states its evidence: verified by the payment gateway, from historical records, or recorded by the website without verification. Returned and cancelled orders are not counted in completed sales.",
+      "ordersWithoutAmount_one": "{{count}} order has no recorded amount.",
+      "ordersWithoutAmount_other": "{{count}} orders have no recorded amount.",
+      "awaitingCollection": "Completed orders awaiting collection",
+      "awaitingCollectionDetail": "Delivered or completed orders with an amount still due",
+      "toVerify": "Recorded payments to verify",
+      "toVerifyDetail": "Payments the website recorded as received without gateway confirmation",
+      "refundReview": "Returned orders for refund review",
+      "refundReviewDetail": "Returned orders with money recorded as received and no refund recorded",
+      "openQuotes": "Open quotation requests",
+      "openQuotesDetail_one": "{{count}} request in total",
+      "openQuotesDetail_other": "{{count}} requests in total",
+      "suspectedItems": "Suspected test orders",
+      "suspectedItemsDetail": "Pending a decision; included in the figures until then",
+      "actionNote": "Order items follow the selected period. Quotation and review items are current open items."
     },
     "figures": {
       "orders": "Orders",
@@ -1079,7 +1102,12 @@
       "receivables": "Outstanding receivables",
       "notConfirmed": "Not confirmed as sales",
       "paymentUnknown": "Payment status unknown",
-      "registerRecords": "Customer-register records"
+      "registerRecords": "Customer-register records",
+      "completedCollected": "Collected from completed sales",
+      "outstanding": "Outstanding",
+      "collectionRate": "Collection rate",
+      "averageCompleted": "Average completed order",
+      "recordedCollected": "Recorded as collected"
     },
     "filters": {
       "from": "From",
@@ -1487,7 +1515,8 @@
       "currency_missing": "the currency is not recorded for some records",
       "refund_amount_missing": "some refund amounts are not recorded",
       "returned_without_refund_record": "returned orders without a refund record",
-      "historical_returns_unverified": "historical returns without refund evidence"
+      "historical_returns_unverified": "historical returns without refund evidence",
+      "includes_unverified_records": "includes payments recorded by the website without verification"
     },
     "financeNotes": {
       "title": "Not included or not verifiable",
@@ -1502,7 +1531,9 @@
       "refundsWithoutAmount": "Refunds without a recorded amount: {{count}}",
       "paidWithoutVerifiedAmount": "Orders marked paid without a verified payment amount: {{count}}",
       "receivablesUnverified": "Confirmed orders whose outstanding amount cannot be verified: {{count}}",
-      "withoutCurrency": "Records without a recorded currency (amounts are shown without a currency): {{count}}"
+      "withoutCurrency": "Records without a recorded currency (amounts are shown without a currency): {{count}}",
+      "paidWithoutAmount_one": "{{count}} order is marked as paid by the website without a verified amount.",
+      "paidWithoutAmount_other": "{{count}} orders are marked as paid by the website without a verified amount."
     },
     "suspectedTest": "Possible test record",
     "drill": {
@@ -1533,6 +1564,88 @@
       "suspectedOrders": "Suspected test orders",
       "viewRecords": "View records",
       "viewRecordsFor": "View records: {{name}}"
+    },
+    "overview": {
+      "total": "All orders",
+      "completed": "Completed",
+      "inProgress": "In progress",
+      "cancelled": "Cancelled",
+      "returned": "Returned",
+      "other": "Other (status not determined)"
+    },
+    "collectionBasis": {
+      "gateway_verified": "Verified by payment gateway",
+      "historical_ledger": "Historical record",
+      "recorded_unverified": "Not verified"
+    },
+    "refundStatus": {
+      "none": "No refund",
+      "refunded": "Refunded",
+      "partly_refunded": "Partly refunded",
+      "review_needed": "Refund review needed",
+      "amount_missing": "Refund amount not recorded"
+    },
+    "collectionMethod": {
+      "cash": "Cash",
+      "bank_transfer": "Bank transfer",
+      "card_on_delivery": "Card on delivery",
+      "mobile_wallet": "Mobile wallet",
+      "other": "Other"
+    },
+    "orderFinance": {
+      "title": "Payment and collection",
+      "orderAmount": "Order amount",
+      "orderStatus": "Order status",
+      "paymentStatus": "Payment status",
+      "recordedPaid": "Recorded as paid",
+      "paidWithoutAmount": "Marked as paid, amount not verified",
+      "verifiedCollected": "Verified collection",
+      "outstanding": "Outstanding",
+      "refunded": "Refunded",
+      "needsVerification": "The website recorded a payment for this order without verification. Check it before relying on it.",
+      "suspectedNote": "This order may be a test record and is pending a decision.",
+      "actions": "Actions",
+      "noAction": "No payment action applies to this order."
+    },
+    "financialAction": {
+      "confirm_delivery_and_collection": "Confirm delivery and collection",
+      "confirm_collection": "Confirm collection",
+      "confirm_manual_refund": "Confirm manual refund",
+      "unavailable": {
+        "website_integration_unavailable": "Available once the website connection is in place",
+        "generic": "Not available at the moment"
+      },
+      "amountReceived": "Amount received",
+      "refundAmount": "Refund amount",
+      "collectionDate": "Collection date",
+      "refundDate": "Refund date",
+      "method": "Collection method",
+      "refundMethod": "Refund method",
+      "reference": "Reference",
+      "reasonOrReference": "Reason or reference",
+      "note": "Note",
+      "outstandingHint": "Amount outstanding:",
+      "refundableHint": "Maximum refundable:",
+      "employeeNote": "Your name is recorded with this confirmation.",
+      "review": "Review",
+      "confirm": "Confirm",
+      "back": "Back",
+      "confirmCollection": "Confirm collection on {{date}} by {{method}} of",
+      "confirmRefund": "Confirm refund on {{date}} by {{method}} of",
+      "accepted": "The website accepted the confirmation. The order will update after the next data refresh.",
+      "errors": {
+        "must_be_positive": "Enter an amount greater than zero.",
+        "exceeds_outstanding": "The amount exceeds the outstanding amount.",
+        "exceeds_refundable": "The amount exceeds the refundable amount.",
+        "in_future": "The date cannot be in the future.",
+        "before_order": "The date cannot be before the order date.",
+        "invalid_choice": "Select a valid option.",
+        "reference_or_note_required": "Enter a reference or a note.",
+        "required": "This field is required.",
+        "invalid": "Enter a valid value.",
+        "max_digits": "The amount is too large.",
+        "max_decimal_places": "Use at most two decimal places."
+      }
     }
   },
   "sync": {
