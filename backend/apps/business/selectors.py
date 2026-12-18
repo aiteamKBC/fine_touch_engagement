@@ -22,7 +22,7 @@ from uuid import UUID
 
 from django.db import connection
 
-from apps.business import finance, financial_actions
+from apps.business import channel_accounts, finance, financial_actions
 from apps.core.errors import DomainError, NotFound
 from apps.crm import vocabulary as cv
 
@@ -127,7 +127,8 @@ def sale_filter(
     alias: str = "s",
     include_test: bool = False,
 ) -> tuple[str, dict]:
-    clauses = [f"{alias}.removed_at_source IS NULL"]
+    # Records removed at the source stay in scope (retention policy 2026-12-18, finance.py).
+    clauses = ["true"]
     params: dict = {}
     if not include_test:
         clauses.append(f"NOT {alias}.is_test")
@@ -152,6 +153,45 @@ def sale_filter(
 
 
 FACTS = finance.facts_sql()
+
+
+def current_line(line: str = "l", sale: str = "s") -> str:
+    """Whether an order line counts in current product-sales figures (order-line rule, owner
+    prompt 2026-12-18). A line counts while it exists at the source, and when it was removed
+    together with its whole order: a deleted order keeps its last recorded lines. A line removed
+    while its order still exists was edited out of that order at the website: it stays in the
+    order's history (sale detail) but no longer counts, so product figures follow the current
+    order. Tombstones written by one synchronisation transaction share one timestamp (engine)."""
+    return (
+        f"({line}.removed_at_source IS NULL OR ({sale}.removed_at_source IS NOT NULL"
+        f" AND {line}.removed_at_source >= {sale}.removed_at_source))"
+    )
+
+
+SOURCE_REVIEW_PAYMENT_REMOVED = "payment_removed"
+SOURCE_REVIEW_LINES_MISMATCH = "lines_mismatch"
+
+
+def source_review_sql(a: str = "s") -> str:
+    """Why a website order that still exists at the source needs staff review, or NULL. A removal
+    is never turned into a refund, payment reversal or adjustment; when the evidence does not add
+    up, the order is flagged instead:
+    - `payment_removed`: a payment record was removed while its order still exists. The payment
+      stays in collections with its last recorded values (no reversal is inferred).
+    - `lines_mismatch`: order lines were removed and the remaining lines no longer add up to the
+      order's amount, so the edit cannot be confirmed from the source.
+    A line removal whose remaining lines match the order's amount is a confirmed order edit."""
+    return f"""(CASE WHEN {a}.removed_at_source IS NULL AND {a}.source_system <> '{finance.HISTORICAL}' THEN
+      CASE WHEN EXISTS (SELECT 1 FROM unified.payment rp
+                         WHERE rp.sale_key = {a}.sale_key AND rp.removed_at_source IS NOT NULL)
+             THEN '{SOURCE_REVIEW_PAYMENT_REMOVED}'
+           WHEN EXISTS (SELECT 1 FROM unified.sale_line rl
+                         WHERE rl.sale_key = {a}.sale_key AND rl.removed_at_source IS NOT NULL)
+            AND {a}.gross_amount IS DISTINCT FROM (
+                SELECT sum(cl.line_total) FROM unified.sale_line cl
+                 WHERE cl.sale_key = {a}.sale_key AND cl.removed_at_source IS NULL)
+             THEN '{SOURCE_REVIEW_LINES_MISMATCH}' END END)"""
+
 
 # A payment record belongs to a customer through its order (payment records carry no customer).
 CUSTOMER_PAYMENT = (
@@ -337,7 +377,7 @@ def top_products(where: str, params: dict) -> dict:
                    (count(DISTINCT s.sale_key) FILTER (WHERE s.is_suspected_test))::int AS suspected_test_orders
               FROM unified.sale_line l JOIN {FACTS} s ON s.sale_key = l.sale_key
              WHERE {where} AND s.financial_class = 'confirmed' AND l.product_key IS NOT NULL
-               AND l.removed_at_source IS NULL
+               AND {current_line()}
              GROUP BY 1 ORDER BY value DESC NULLS LAST, 1 LIMIT 8""",
         params,
     )
@@ -353,7 +393,7 @@ def top_products(where: str, params: dict) -> dict:
               FROM {FACTS} s
               CROSS JOIN LATERAL (SELECT EXISTS (
                   SELECT 1 FROM unified.sale_line l WHERE l.sale_key = s.sale_key
-                     AND l.product_key IS NOT NULL AND l.removed_at_source IS NULL) AS has_lines) x
+                     AND l.product_key IS NOT NULL AND {current_line()}) AS has_lines) x
              WHERE {where}""",
         params,
     )
@@ -504,8 +544,8 @@ def suspected_related_customers(channel: str | None) -> dict:
 PAYMENT_METHOD_KEY = "coalesce(nullif(lower(s.payment_method), ''), 'unknown')"
 
 # A sale with a line of one channel product (alias s; parameter `product_key`).
-PRODUCT_LINE = """EXISTS (SELECT 1 FROM unified.sale_line pl WHERE pl.sale_key = s.sale_key
-                  AND pl.product_key = %(product_key)s AND pl.removed_at_source IS NULL)"""
+PRODUCT_LINE = f"""EXISTS (SELECT 1 FROM unified.sale_line pl WHERE pl.sale_key = s.sale_key
+                  AND pl.product_key = %(product_key)s AND {current_line("pl", "s")})"""
 
 
 def sales_report(*, channel, source, date_from, date_to, group: str) -> dict:
@@ -610,6 +650,7 @@ def sales(
     product_key=None,
     identified=None,
     payment_method=None,
+    source_review=False,
     sort=None,
     page=1,
     page_size=25,
@@ -625,7 +666,9 @@ def sales(
     (qualifying purchases) and `product_ref` (confirmed sales with a line of that product, using
     the top-products key). Product 360 and reports: `product_key` (orders with a line of that
     channel product, any financial class), `identified` (True: linked to a CRM customer; False:
-    purchaser not identified) and `payment_method` (the report's method key, `unknown` for none)."""
+    purchaser not identified) and `payment_method` (the report's method key, `unknown` for none).
+    `source_review`: website orders flagged for review because records were removed at the source
+    while the order still exists (source_review_sql)."""
     where, params = sale_filter(
         channel=channel,
         source=source,
@@ -656,7 +699,7 @@ def sales(
     if product_ref:
         where += f""" AND s.financial_class = 'confirmed' AND EXISTS (
             SELECT 1 FROM unified.sale_line l WHERE l.sale_key = s.sale_key AND l.product_key IS NOT NULL
-               AND l.removed_at_source IS NULL AND {TOP_PRODUCT_REF} = %(product_ref)s)"""
+               AND {current_line()} AND {TOP_PRODUCT_REF} = %(product_ref)s)"""
         params["product_ref"] = product_ref
     if product_key:
         where += f" AND {PRODUCT_LINE}"
@@ -666,6 +709,8 @@ def sales(
     if payment_method:
         where += f" AND {PAYMENT_METHOD_KEY} = %(payment_method)s"
         params["payment_method"] = payment_method
+    if source_review:
+        where += f" AND {source_review_sql()} IS NOT NULL"
     if order_status:
         where += " AND s.order_status = %(order_status)s"
         params["order_status"] = order_status
@@ -693,7 +738,8 @@ def sales(
                    s.is_historical_return_entry, s.is_order,
                    s.verified_collected_amount, s.collection_basis, s.has_refund_record,
                    s.is_suspected_test, s.is_qualifying_purchase, s.payment_method, s.is_test,
-                   s.shipping_amount, count(*) OVER () AS _total
+                   s.shipping_amount, s.removed_at_source, {source_review_sql()} AS source_review,
+                   count(*) OVER () AS _total
               {base} ORDER BY {order}, s.sale_key""",
         params,
         page,
@@ -732,19 +778,23 @@ def hide_amounts(summary: dict) -> dict:
 
 def sale_detail(sale_key: str, *, with_contact: bool) -> dict:
     sale = one(
-        f"""SELECT s.*, coalesce(nullif(c.full_name, ''), nullif(c.organization_name, '')) AS customer_name
+        f"""SELECT s.*, coalesce(nullif(c.full_name, ''), nullif(c.organization_name, '')) AS customer_name,
+                   {source_review_sql()} AS source_review
               FROM {FACTS} s LEFT JOIN crm.customer c ON c.id = s.customer_id WHERE s.sale_key = %(k)s""",
         {"k": sale_key},
     )
     if sale is None:
         raise NotFound(code="sale_not_found")
+    # Every recorded line is listed (history); `counts_in_product_sales` is false for a line
+    # removed at the website while the order still exists (current_line).
     lines = rows(
-        """SELECT l.*, m.url AS image_url FROM unified.sale_line l
+        f"""SELECT l.*, m.url AS image_url, {current_line()} AS counts_in_product_sales
+              FROM unified.sale_line l JOIN unified.sale s ON s.sale_key = l.sale_key
              LEFT JOIN LATERAL (SELECT pm.url FROM unified.product_media pm
                                  WHERE pm.product_key = l.product_key AND pm.media_kind = 'image_2d'
                                    AND pm.url IS NOT NULL AND pm.removed_at_source IS NULL
                                  ORDER BY (pm.media_role = 'primary') DESC, pm.position NULLS LAST LIMIT 1) m ON true
-            WHERE l.sale_key = %(k)s AND l.removed_at_source IS NULL ORDER BY l.line_key""",
+            WHERE l.sale_key = %(k)s ORDER BY l.line_key""",
         {"k": sale_key},
     )
     payments = rows(
@@ -1009,7 +1059,7 @@ def product_sales(
         params["product_ref"] = product_ref
     base = f"""FROM unified.sale_line l JOIN {FACTS} s ON s.sale_key = l.sale_key
               WHERE {where} AND s.financial_class = 'confirmed' AND l.product_key IS NOT NULL
-                AND l.removed_at_source IS NULL AND {match}"""
+                AND {current_line()} AND {match}"""
     result = paged(
         f"""SELECT l.line_key, l.product_key, l.title_ar, l.title_en, l.sku, l.quantity, l.unit_price, l.line_total,
                    s.sale_key, s.source_reference, s.channel_code, s.sale_date, s.currency, s.order_status,
@@ -1043,6 +1093,14 @@ CUSTOMER_SORTS = {
 CUSTOMER_SALES_SORTS = frozenset({"sales_value", "last_sale"})
 
 
+def _account_scope(channel) -> str:
+    """Accounts considered for the selected channel: that website's accounts when one website is
+    selected (none for a website without accounts), otherwise every website's accounts."""
+    if channel and channel not in (HISTORICAL_SCOPE, WEBSITES_SCOPE):
+        return "a.channel_code = %(channel)s::text"
+    return "true"
+
+
 def customers(
     *,
     channel,
@@ -1054,15 +1112,31 @@ def customers(
     page_size=25,
     with_sales=False,
     source=SOURCE_ALL,
+    account_status=None,
 ) -> dict:
     """Customer directory. The sales columns and the sales sorts follow the selected channel and
     source scope (C-03) and are only available with sales access: without it the sales sorts are
-    ignored, so a ranking by spend cannot be inferred from the order of the list (S-01, D13)."""
+    ignored, so a ranking by spend cannot be inferred from the order of the list (S-01, D13).
+
+    `account_status` (retention policy 2026-12-18): customers with at least one linked website
+    account in that status (`active`, `disabled`, `deleted`, `unknown`), or with no linked
+    account (`none`), within the selected channel. A customer with several accounts matches each
+    of their statuses; every row lists its accounts one by one (`website_accounts`)."""
     params: dict = {"channel": channel, "status": status or cv.ACTIVE}
     where = "d.status = %(status)s AND " + directory_scope(channel, source)
     if stage:
         where += " AND d.lifecycle_stage = %(stage)s"
         params["stage"] = stage
+    accounts_sql = channel_accounts.ACCOUNT_ROWS_SQL
+    account_scope = _account_scope(channel)
+    if account_status == channel_accounts.ACCOUNT_NONE:
+        where += f""" AND NOT EXISTS (SELECT 1 FROM ({accounts_sql}) a
+                                  WHERE a.customer_id = d.customer_id AND {account_scope})"""
+    elif account_status:
+        where += f""" AND EXISTS (SELECT 1 FROM ({accounts_sql}) a
+                              WHERE a.customer_id = d.customer_id AND {account_scope}
+                                AND a.account_status = %(account_status)s)"""
+        params["account_status"] = account_status
     like, digits = _like(q), _phone_digits(q)
     if like:
         where += """ AND (d.display_name ILIKE %(like)s OR EXISTS (
@@ -1104,7 +1178,11 @@ def customers(
          GROUP BY f.customer_id) fs ON fs.customer_id = d.customer_id"""
     return paged(
         f"""SELECT d.customer_id, d.customer_type, d.display_name, d.status, d.lifecycle_stage, d.source_system,
-                   d.primary_phone, d.channel_codes, {sales_cols} d.created_at, count(*) OVER () AS _total
+                   d.primary_phone, d.channel_codes, {sales_cols}
+                   (SELECT coalesce(jsonb_agg(jsonb_build_object('channel', a.channel_code, 'status', a.account_status)
+                                              ORDER BY a.channel_code, a.linked_at, a.link_id), '[]'::jsonb)
+                      FROM ({accounts_sql}) a WHERE a.customer_id = d.customer_id) AS website_accounts,
+                   d.created_at, count(*) OVER () AS _total
               FROM unified.customer_directory d {per_customer}
              WHERE {where} ORDER BY {order}, d.customer_id""",
         params,
@@ -1404,12 +1482,12 @@ def product_sales_summary(product_key: str) -> dict:
                    min(s.sale_date) AS first_sale_date, max(s.sale_date) AS last_sale_date
               FROM unified.sale_line l JOIN {FACTS} s ON s.sale_key = l.sale_key
              WHERE l.product_key = %(k)s AND s.financial_class = 'confirmed' AND NOT s.is_test
-               AND s.removed_at_source IS NULL AND l.removed_at_source IS NULL""",
+               AND {current_line()}""",
         {"k": product_key},
     )
     figures["all_orders"] = one(
         f"""SELECT count(*)::int AS n FROM {FACTS} s
-             WHERE NOT s.is_test AND s.removed_at_source IS NULL AND {PRODUCT_LINE}""",
+             WHERE NOT s.is_test AND {PRODUCT_LINE}""",
         {"product_key": product_key},
     )["n"]
     return figures

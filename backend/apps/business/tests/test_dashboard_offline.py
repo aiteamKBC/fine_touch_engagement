@@ -236,7 +236,9 @@ class DrillDownFilterTests(SimpleTestCase):
 
     def test_summary_uses_the_same_filter_as_the_list(self):
         listing, summary, _ = self._sales(financial_classes=["confirmed"], suspected_test=True)
-        where = listing[listing.index("WHERE") : listing.index("ORDER BY")].strip()
+        # The list's own filter (sale_filter starts with "true"); the selected columns may carry
+        # subqueries with their own WHERE (source_review).
+        where = listing[listing.index("WHERE true") : listing.index("ORDER BY")].strip()
         self.assertIn(where, summary)
 
     def test_filters(self):
@@ -373,9 +375,8 @@ class LifecycleRuleTests(SimpleTestCase):
 
     def test_qualifying_sql_counts_distinct_records_and_excludes_tests(self):
         sql = squash(lifecycle._QUALIFYING)
-        self.assertIn(
-            "WHERE s.is_qualifying_purchase AND NOT s.is_test AND s.removed_at_source IS NULL", sql
-        )
+        self.assertIn("WHERE s.is_qualifying_purchase AND NOT s.is_test )", sql)
+        self.assertNotIn("removed_at_source", sql)  # retention policy 2026-12-18
         self.assertIn("count(DISTINCT q.sale_key)::int AS purchases", sql)
         # only customers with a qualifying website purchase are processed here
         self.assertIn("HAVING count(*) FILTER (WHERE q.source_system <> 'historical_import'", sql)

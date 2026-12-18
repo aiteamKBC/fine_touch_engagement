@@ -395,8 +395,16 @@ def create_from_review(review_id, *, actor):
 # cycle. Its name, phone and e-mail are kept as keyed hashes (`sync.identity_baseline`). When the
 # channel changes one of them after the link, the change is recorded as an open `sync.conflict`
 # for staff (field name, rule and hashes only) and is **never** applied to the CRM customer
-# automatically: the CRM owns the customer record (sync design §2). A channel customer account
-# deleted at the source is unlinked (the CRM customer is never deleted) and recorded.
+# automatically: the CRM owns the customer record (sync design §2).
+#
+# Retention policy (owner prompt "CRM Customer Retention and Source Deletion Protection",
+# 2026-12-18; replaces the earlier "unlink" rule): a channel customer account deleted at the
+# source keeps its link. The link is the evidence that this customer placed those orders, so the
+# customer's website purchase history, lifecycle stage and channel listing are preserved; the
+# account is shown as "deleted from website" (mirror tombstone). The deletion is recorded once per
+# account as a `source_record_deleted` notice for staff; the CRM customer is never deleted,
+# archived or downgraded. A later registration is a new source account resolved by the usual
+# identity rules (same phone or e-mail → the same CRM customer, never a duplicate).
 
 _MIRROR_TABLE = {
     (cv.SOURCE_KENT_FINE_TOUCH, "customer_account"): "src_kent_fine_touch.customer",
@@ -505,6 +513,16 @@ def _open_conflict(
     return created
 
 
+def _deletion_recorded(code, ref_type, external_id) -> bool:
+    """A source deletion is recorded once per account, whatever staff later did with it."""
+    return Conflict.objects.filter(
+        source_id=code,
+        entity=ref_type,
+        source_pk=external_id,
+        rule="source_record_deleted",
+    ).exists()
+
+
 def baselines_installed() -> bool:
     """Whether `sync.identity_baseline` exists (migration `channel_sync.0002_hardening`). Until
     the owner applies it, staff review actions must keep working: no baseline is written, and
@@ -556,7 +574,7 @@ def detect_changes(channel: str | None = None) -> Counter:
         (b.source_id, b.reference_type, b.external_id): b
         for b in IdentityBaseline.objects.filter(source_id__in=systems)
     }
-    for link_id, code, ref_type, ext_id, customer_id in links:
+    for _link_id, code, ref_type, ext_id, customer_id in links:
         identity = live.get((code, ref_type, ext_id))
         if identity is None:
             state = _mirror_row_state(code, ref_type, ext_id)
@@ -566,19 +584,20 @@ def detect_changes(channel: str | None = None) -> Counter:
             if ref_type != "customer_account":
                 outcome["source_record_removed_link_kept"] += 1  # sales show "removed at source"
                 continue
-            with transaction.atomic():
-                crm_services.unlink_external_reference(link_id, actor=ACTOR)
-                _open_conflict(
-                    code=code,
-                    ref_type=ref_type,
-                    external_id=ext_id,
-                    customer_id=customer_id,
-                    field_name="*",
-                    rule="source_record_deleted",
-                    crm_hash="",
-                    src_hash="",
-                )
-            outcome["source_record_deleted_unlinked"] += 1
+            if state != "deleted" or _deletion_recorded(code, ref_type, ext_id):
+                outcome["source_account_deleted_link_kept"] += 1
+                continue
+            _open_conflict(
+                code=code,
+                ref_type=ref_type,
+                external_id=ext_id,
+                customer_id=customer_id,
+                field_name="*",
+                rule="source_record_deleted",
+                crm_hash="",
+                src_hash="",
+            )
+            outcome["source_account_deleted_recorded"] += 1
             continue
         baseline = baselines.get((code, ref_type, ext_id))
         if baseline is None or baseline.customer_id != customer_id:

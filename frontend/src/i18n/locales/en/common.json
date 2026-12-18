@@ -1225,7 +1225,11 @@
       "from": "From",
       "to": "To",
       "saleDate": "Sale date",
-      "undatedOnly": "Not recorded"
+      "undatedOnly": "Not recorded",
+      "accountStatus": "Website account",
+      "allStatuses": "All statuses",
+      "sourceReview": "Website changes",
+      "sourceReviewOnly": "Needs review"
     },
     "columns": {
       "customer": "Customer",
@@ -1249,7 +1253,8 @@
       "category": "Category",
       "availability": "Availability",
       "type": "Type",
-      "financialClass": "Classification"
+      "financialClass": "Classification",
+      "websiteAccount": "Website account"
     },
     "sort": {
       "label": "Sort by",
@@ -1384,7 +1389,14 @@
       "history": "Order history",
       "noEvents": "No history recorded.",
       "collected": "Collected",
-      "notVerifiable": "Cannot be verified from the source"
+      "notVerifiable": "Cannot be verified from the source",
+      "removedAtSource": "This order was removed from the website. It is kept here with its last recorded details. Removal is not a cancellation, return or refund.",
+      "sourceReviewBadge": "Needs review",
+      "sourceReview": {
+        "payment_removed": "A payment record of this order was removed from the website while the order still exists. The payment is kept with its last recorded details and is not treated as reversed or refunded. Please review it with the website team.",
+        "lines_mismatch": "Items were removed from this order on the website, and the remaining items no longer match the order amount. No adjustment has been made. Please review the order with the website team."
+      },
+      "lineRemoved": "Removed from the order"
     },
     "payments": {
       "subtitle": "Payments and refunds recorded on the sales channels and in the historical records.",
@@ -1393,7 +1405,7 @@
       "details": "Payment details",
       "open": "Open payment details",
       "needsVerification": "Recorded as received on the website without verification evidence. Verify it before relying on it.",
-      "removedAtSource": "This record was removed on the sales channel.",
+      "removedAtSource": "This payment record was removed from the website. It is kept here with its last recorded details. Removal does not reverse the payment.",
       "evidence": "Evidence",
       "evidenceText": {
         "gateway_verified": "Confirmed by the payment gateway.",
@@ -1979,8 +1991,18 @@
         "full_name": "Name",
         "phone": "Phone",
         "email": "E-mail"
-      }
-    }
+      },
+      "linkedOn": "Linked {{date}}",
+      "removedOn": "Removed from the website {{date}}"
+    },
+    "accountStatus": {
+      "active": "Active",
+      "disabled": "Disabled",
+      "deleted": "Deleted from website",
+      "none": "No website account",
+      "unknown": "Unknown"
+    },
+    "removedFromWebsite": "Removed from website"
   },
   "sync": {
     "title": "Channel synchronisation and data quality",

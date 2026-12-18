@@ -60,7 +60,10 @@ class SalesFilterSqlTests(CaptureMixin, SimpleTestCase):
     def test_product_filter_matches_one_channel_product_line(self):
         seen = self.sales(product_key=PRODUCT)
         listing, params = seen[0]
-        self.assertIn("pl.product_key = %(product_key)s AND pl.removed_at_source IS NULL", listing)
+        self.assertIn("pl.product_key = %(product_key)s", listing)
+        # Current lines only: a line removed from an order that still exists no longer matches
+        # (order-line rule 2026-12-18); deleted orders keep their lines.
+        self.assertIn(squash(selectors.current_line("pl", "s")), listing)
         self.assertEqual(params["product_key"], PRODUCT)
         # The summary is computed over exactly the same filter.
         self.assertIn("pl.product_key = %(product_key)s", seen[1][0])
@@ -114,15 +117,16 @@ class Product360SqlTests(CaptureMixin, SimpleTestCase):
         seen, _ = self.capture(selectors.product_sales_summary, PRODUCT)
         figures, params = seen[0]
         self.assertEqual(params, {"k": PRODUCT})
-        # Confirmed sales only (Option A), test and removed records excluded, own lines only.
+        # Confirmed sales only (Option A), test records excluded, own lines only; records removed
+        # at the source are kept, lines removed from a current order are not (2026-12-18).
         for clause in (
             "s.financial_class = 'confirmed'",
             "NOT s.is_test",
-            "s.removed_at_source IS NULL",
-            "l.removed_at_source IS NULL",
             "l.product_key = %(k)s",
         ):
             self.assertIn(clause, figures)
+        self.assertIn(squash(selectors.current_line()), figures)
+        self.assertNotIn("s.removed_at_source IS NULL", figures)
         # Buyers: distinct identified customers with a qualifying purchase (no name matching).
         self.assertIn(
             "count(DISTINCT s.customer_id) FILTER (WHERE s.is_qualifying_purchase)", figures

@@ -49,6 +49,7 @@ from apps.channel_sync.models import (
     ValueHistory,
 )
 from apps.channel_sync.tests import channel_fixture as fx
+from apps.crm.models import ExternalReference
 
 WNL, KFT = "kent_wnl", "kent_fine_touch"
 LOAD_TRANSACTIONS = int(os.environ.get("FTEC_IT_LOAD_TRANSACTIONS", "5000"))
@@ -476,7 +477,13 @@ class SyncIntegrationTests(TransactionTestCase):
         with fx.owner(KFT) as conn:
             fx.delete(conn, KFT, "customer", account)
         self.drain(KFT)
-        self.assertEqual(identity.detect_changes(KFT)["source_record_deleted_unlinked"], 1)
+        self.assertEqual(identity.detect_changes(KFT)["source_account_deleted_recorded"], 1)
+        self.assertEqual(identity.detect_changes(KFT)["source_account_deleted_link_kept"], 1)
+        self.assertTrue(
+            ExternalReference.objects.filter(
+                system=KFT, external_id=str(account), status="active"
+            ).exists()
+        )
         rules = set(Conflict.objects.filter(source_id=KFT).values_list("rule", flat=True))
         self.assertIn("source_record_deleted", rules)
 

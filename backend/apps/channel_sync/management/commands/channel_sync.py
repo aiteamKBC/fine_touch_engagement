@@ -12,6 +12,10 @@ manage.py channel_sync run --once | --interval N   near-real-time consumption of
 manage.py channel_sync reconcile --channel …       full comparison (dedicated reader only)
 manage.py channel_sync enable|disable --channel …  allow or stop recurring synchronisation
 manage.py channel_sync resume --channel …          resume a paused channel after fixing the cause
+manage.py channel_sync approve-deletions --channel … --confirm
+    authorised review of a change window refused as a mass deletion: applies it (rows are
+    marked removed at the source, never deleted; CRM customers and sales history are kept),
+    resumes the channel and is audited (retention policy, 2026-12-18)
 manage.py channel_sync verify [--channel …]        verify capture triggers and schema (reader only)
 manage.py channel_sync detect-changes [--channel …] linked identity changes → conflicts (C1)
 manage.py channel_sync status                      state per channel (no record data)
@@ -44,6 +48,7 @@ class Command(BaseCommand):
                 "enable",
                 "disable",
                 "resume",
+                "approve-deletions",
                 "verify",
                 "detect-changes",
                 "status",
@@ -136,6 +141,21 @@ class Command(BaseCommand):
             raise CommandError("--channel is required.")
         engine.resume(channel)
         self.stdout.write(f"{channel}: resumed (the next cycle verifies capture and schema first)")
+
+    def _approve_deletions(self, channel, opts):
+        if not channel:
+            raise CommandError("--channel is required.")
+        if not opts["confirm"]:
+            raise CommandError(
+                "Review the refused window first (status, failed run counts), then add --confirm."
+            )
+        result = engine.consume(channel, approve_deletions=True)
+        self.stdout.write(
+            f"{channel}: {result.status}; events={result.events} "
+            f"tombstoned={result.counts.tombstoned} (marked removed at source, nothing deleted)"
+        )
+        for table, c in result.counts.tables.items():
+            self.stdout.write(f"  {table}: {c}")
 
     def _verify(self, channel, opts):
         for code in self._channels(channel):

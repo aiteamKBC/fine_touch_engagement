@@ -17,6 +17,7 @@ import {
   type WebsiteRequest,
 } from "./api";
 import { useChannel } from "./channel";
+import { AccountStatusBadge } from "./components";
 
 const STATUS_TONES: Record<string, "neutral" | "green" | "amber" | "red" | "sky"> = {
   pending: "amber",
@@ -70,11 +71,31 @@ export function WebsiteAccounts({
                 <p className="ui-hint">{t("crm.websiteAccounts.noAccounts")}</p>
               ) : (
                 <>
-                  <p className="ui-hint">
-                    {site.linked
-                      ? t("crm.websiteAccounts.linked")
-                      : t("crm.websiteAccounts.notLinked")}
-                  </p>
+                  {site.accounts.length === 0 ? (
+                    <p className="ui-hint">{t("crm.websiteAccounts.notLinked")}</p>
+                  ) : (
+                    <ul className="space-y-1" data-testid="website-account-list">
+                      {site.accounts.map((account, index) => (
+                        <li key={index} className="flex flex-wrap items-center gap-2">
+                          <AccountStatusBadge status={account.status} />
+                          {account.linked_at && (
+                            <span className="text-xs text-fg-muted">
+                              {t("crm.websiteAccounts.linkedOn", {
+                                date: formatDateTime(account.linked_at, lang),
+                              })}
+                            </span>
+                          )}
+                          {account.removed_at && (
+                            <span className="text-xs text-fg-muted">
+                              {t("crm.websiteAccounts.removedOn", {
+                                date: formatDateTime(account.removed_at, lang),
+                              })}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {!site.delivery_available && (
                     <p className="ui-hint" data-testid="website-delivery-unavailable">
                       {t("crm.websiteAccounts.deliveryUnavailable")}

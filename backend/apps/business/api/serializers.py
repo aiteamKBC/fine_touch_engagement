@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from apps.business import finance, financial_actions, selectors
+from apps.business import channel_accounts, finance, financial_actions, selectors
 from apps.crm import vocabulary as cv
 
 
@@ -88,6 +88,8 @@ class SalesQuery(ListQuery):
     )
     # True: orders linked to a CRM customer; False: purchaser not identified.
     identified = serializers.BooleanField(required=False, allow_null=True, default=None)
+    # Website orders flagged for review (removed source records; selectors.source_review_sql).
+    source_review = serializers.BooleanField(required=False, default=False)
     # Report drill-down by payment method (the report's key; `unknown` when none is recorded).
     payment_method = serializers.RegexField(
         r"^[a-z0-9_ -]{1,40}$", required=False, allow_blank=True, default=""
@@ -116,6 +118,9 @@ class BuyersQuery(SalesQuery):
 
 class CustomerQuery(ListQuery):
     stage = serializers.ChoiceField(choices=cv.LIFECYCLE_STAGES, required=False, allow_blank=True)
+    account_status = serializers.ChoiceField(
+        choices=channel_accounts.ACCOUNT_STATUSES, required=False, allow_blank=True
+    )
     status = serializers.ChoiceField(
         choices=(cv.ACTIVE, cv.ARCHIVED), required=False, default=cv.ACTIVE
     )

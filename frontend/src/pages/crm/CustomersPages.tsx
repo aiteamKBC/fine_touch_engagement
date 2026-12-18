@@ -31,6 +31,7 @@ import { AccessError } from "../../features/crm/access";
 import { RecordLink } from "../../features/crm/drill";
 import { useChannel } from "../../features/crm/channel";
 import {
+  AccountStatusBadge,
   ChannelBadge,
   DateText,
   Filters,
@@ -104,6 +105,7 @@ function CustomersDirectory() {
   const { filters, update, page, setPage, channel } = useListState({
     q: "",
     stage: "",
+    account_status: "",
     sort: "-created",
   });
   const query = useQuery({
@@ -154,6 +156,17 @@ function CustomersDirectory() {
             ]}
           />
           <SelectFilter
+            label={t("crm.filters.accountStatus")}
+            value={filters.account_status}
+            onChange={(account_status) => update({ account_status })}
+            options={[
+              ["", t("crm.filters.allStatuses")],
+              ...(["active", "disabled", "deleted", "none", "unknown"] as const).map(
+                (status) => [status, t(`crm.accountStatus.${status}`)] as [string, string],
+              ),
+            ]}
+          />
+          <SelectFilter
             label={t("crm.sort.label")}
             value={filters.sort}
             onChange={(sort) => update({ sort })}
@@ -174,6 +187,7 @@ function CustomersDirectory() {
                     <th>{t("crm.columns.phone")}</th>
                     <th>{t("crm.columns.stage")}</th>
                     <th>{t("crm.columns.channels")}</th>
+                    <th>{t("crm.columns.websiteAccount")}</th>
                     {showSales && <th>{t("crm.columns.orders")}</th>}
                     {showSales && <th>{t("crm.figures.confirmedSales")}</th>}
                     {showSales && <th>{t("crm.columns.lastSale")}</th>}
@@ -203,6 +217,20 @@ function CustomersDirectory() {
                           ) : (
                             (row.channel_codes ?? []).map((code) => (
                               <ChannelBadge key={code} code={code} />
+                            ))
+                          )}
+                        </span>
+                      </td>
+                      <td>
+                        <span
+                          className="flex flex-wrap gap-1"
+                          data-testid={`customer-accounts-${row.customer_id}`}
+                        >
+                          {(row.website_accounts ?? []).length === 0 ? (
+                            <AccountStatusBadge status="none" />
+                          ) : (
+                            (row.website_accounts ?? []).map((account, index) => (
+                              <AccountStatusBadge key={index} status={account.status} />
                             ))
                           )}
                         </span>

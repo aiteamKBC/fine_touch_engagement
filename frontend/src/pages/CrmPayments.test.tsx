@@ -546,3 +546,92 @@ describe("order payment and collection section", () => {
     );
   });
 });
+
+describe("order lines and payments removed at the website (2026-12-18)", () => {
+  function editedOrder(sourceReview: string | null) {
+    const body = saleDetail(financial(null));
+    return {
+      ...body,
+      sale: { ...body.sale, source_review: sourceReview },
+      lines: [
+        {
+          line_key: "kent_fine_touch:item:1",
+          product_key: "kent_fine_touch:p1",
+          variant_key: null,
+          master_product_id: null,
+          title_ar: "طاولة",
+          title_en: "Table",
+          sku: null,
+          quantity: 1,
+          unit_price: 16000,
+          line_total: 16000,
+          image_url: null,
+          removed_at_source: null,
+          counts_in_product_sales: true,
+        },
+        {
+          line_key: "kent_fine_touch:item:2",
+          product_key: "kent_fine_touch:p2",
+          variant_key: null,
+          master_product_id: null,
+          title_ar: "كرسي",
+          title_en: "Chair",
+          sku: null,
+          quantity: 2,
+          unit_price: 1500,
+          line_total: 3000,
+          image_url: null,
+          removed_at_source: "2026-12-12T10:00:00Z",
+          counts_in_product_sales: false,
+        },
+      ],
+    };
+  }
+
+  it("keeps an item removed from a current order as history, labelled and not hidden", async () => {
+    mockApi(userWith(ALL_PERMS), ({ url }) =>
+      url.pathname.startsWith("/api/v1/crm/sales/kent_fine_touch")
+        ? { status: 200, body: editedOrder(null) }
+        : undefined,
+    );
+    renderApp("/crm/sales/kent_fine_touch:1007");
+    const lines = await screen.findByTestId("sale-lines");
+    const rows = within(lines).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).not.toHaveTextContent("Removed from the order");
+    expect(rows[2]).toHaveTextContent("Chair");
+    expect(rows[2]).toHaveTextContent("Removed from the order");
+    expect(screen.queryByText(/Please review/)).toBeNull();
+  });
+
+  it("flags inconsistent website changes for review in English and Arabic", async () => {
+    mockApi(userWith(ALL_PERMS), ({ url }) =>
+      url.pathname.startsWith("/api/v1/crm/sales/kent_fine_touch")
+        ? { status: 200, body: editedOrder("lines_mismatch") }
+        : undefined,
+    );
+    renderApp("/crm/sales/kent_fine_touch:1007");
+    expect(
+      await screen.findByText(/remaining items no longer match the order amount/),
+    ).toBeInTheDocument();
+    await i18n.changeLanguage("ar");
+    expect(await screen.findByText(/لم تعد الأصناف المتبقية مطابقة/)).toBeInTheDocument();
+    expect(screen.getByText("حُذف من الطلب")).toBeInTheDocument();
+  });
+
+  it("lists the orders that need review with the website changes filter", async () => {
+    const user = userEvent.setup();
+    const row = { ...saleDetail(null).sale, source_review: "payment_removed" };
+    const calls = mockApi(userWith(ALL_PERMS), ({ url }) =>
+      url.pathname === "/api/v1/crm/sales/"
+        ? { status: 200, body: { ...emptySales, results: [row] } }
+        : undefined,
+    );
+    renderApp("/crm/sales");
+    expect(await screen.findByText("Needs review", { selector: "span" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Website changes" }), "true");
+    await waitFor(() =>
+      expect(last(calls, "/api/v1/crm/sales/")?.url.searchParams.get("source_review")).toBe("true"),
+    );
+  });
+});

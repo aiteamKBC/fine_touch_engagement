@@ -287,3 +287,5 @@ Historical sales on 2026-12-15: 540 completed (337 paid, 3 unpaid, 200 unknown p
 
 **`unified.0003_catalogue_currency_unknown` (prepared 2026-12-18, NOT applied; F-07):** `unified.channel_product.price_currency` becomes NULL for Kent Fine Touch (no currency recorded for variant prices); Kent WNL keeps `EGP` (`price_egp`). View redefinition only ([database.md](../database.md)).
 
+**`unified.0004_sale_event_retention` (prepared 2026-12-18, NOT applied; retention policy):** `unified.sale_event` keeps the events of orders removed at the source (Kent Fine Touch `order_event` rows and Kent WNL order dates). Retention rule for the business layer: rows removed at the source (`removed_at_source`) stay in every financial figure, list and lifecycle count (`apps/business/finance.py`); catalogue rows and quotation requests removed at the source keep their earlier handling.
+

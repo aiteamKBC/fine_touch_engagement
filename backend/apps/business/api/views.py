@@ -127,6 +127,7 @@ class SalesView(APIView):
                 product_key=q["product"] or None,
                 identified=q["identified"],
                 payment_method=q["payment_method"] or None,
+                source_review=q.get("source_review", False),
                 q=q["q"],
                 include_test=q["include_test"],
                 sort=q["sort"],
@@ -295,6 +296,7 @@ class CustomersView(APIView):
                 page_size=q["page_size"],
                 with_sales=_can(request, p.VIEW_SALES),
                 source=q["source"],
+                account_status=q.get("account_status") or None,
             )
         )
 

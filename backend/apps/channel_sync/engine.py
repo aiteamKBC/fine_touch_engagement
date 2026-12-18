@@ -79,6 +79,13 @@ BATCH = 500
 # explicitly allowed: protects against an empty or wrong source answering a full read.
 MASS_TOMBSTONE_RATIO = 0.5
 MASS_TOMBSTONE_MIN = 10
+# Retention policy (owner prompt "CRM Customer Retention and Source Deletion Protection",
+# 2026-12-18): a comparison or change window that would mark every remaining row of a table as
+# removed at the source (at least this many rows) is also refused. The same guard applies to
+# incremental change windows, not only to full comparisons: the channel pauses
+# (`mass_tombstone_refused`) until an authorised operator approves the window
+# (`channel_sync approve-deletions`). Removed rows are never physically deleted.
+MASS_TOMBSTONE_ALL_MIN = 2
 # At most this many channel transactions per incremental window (bounded CRM transactions).
 MAX_WINDOW_TRANSACTIONS = 1000
 # Retry back-off after a failed cycle: 10 s, 20 s, 40 s … capped at 5 minutes.
@@ -130,8 +137,12 @@ FINANCIAL_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
 
 
 class MassTombstoneRefused(DomainError):
-    def __init__(self, table: str):
+    def __init__(self, table: str, *, live: int | None = None, missing: int | None = None):
         super().__init__(code="mass_tombstone_refused", fields={"table": [table]})
+        # Counts only (no record data): stored on the failed run for the reviewer.
+        self.table_counts = (
+            {table: {"live": live, "removed_at_source": missing}} if live is not None else {}
+        )
 
 
 class CaptureNotInstalled(DomainError):
@@ -382,10 +393,33 @@ def tombstone_keys(
         return cur.rowcount
 
 
+def is_mass_tombstone(live: int, missing: int) -> bool:
+    """Most of a table (at least MASS_TOMBSTONE_MIN rows), or every remaining row of it (at least
+    MASS_TOMBSTONE_ALL_MIN rows)."""
+    if missing >= MASS_TOMBSTONE_MIN and missing > live * MASS_TOMBSTONE_RATIO:
+        return True
+    return missing >= MASS_TOMBSTONE_ALL_MIN and missing >= live > 0
+
+
 def check_mass_tombstone(table: s.Table, live: int, missing: int, *, allow_mass: bool) -> None:
-    """Refuse a comparison that would tombstone most of a table (empty or wrong source)."""
-    if not allow_mass and missing >= MASS_TOMBSTONE_MIN and missing > live * MASS_TOMBSTONE_RATIO:
-        raise MassTombstoneRefused(table.name)
+    """Refuse a comparison or change window that would tombstone most or all of a table (empty
+    or wrong source, or a suspicious mass deletion at the source) unless authorised."""
+    if not allow_mass and is_mass_tombstone(live, missing):
+        raise MassTombstoneRefused(table.name, live=live, missing=missing)
+
+
+def _live_counts(channel: s.Channel, table: s.Table, keys: list[str]) -> tuple[int, int]:
+    """Live mirror rows of the table, and how many of `keys` are among them."""
+    with connection.cursor() as cur:
+        cur.execute(
+            f"SELECT count(*) FILTER (WHERE sync_deleted_at IS NULL), "  # noqa: S608
+            "count(*) FILTER (WHERE sync_deleted_at IS NULL "
+            f"AND id = ANY(%s::{PK_ARRAY[table.pk]})) "
+            f"FROM {_mirror(channel, table)}",
+            [keys],
+        )
+        live, missing = cur.fetchone()
+    return int(live), int(missing)
 
 
 # --- comparison plan (pure) -------------------------------------------------------------------
@@ -1025,14 +1059,25 @@ class ConsumeResult:
     counts: Counts = field(default_factory=Counts)
 
 
-def consume(code: str) -> ConsumeResult:
+def awaiting_deletion_review(source: Source) -> bool:
+    return source.state == "paused" and source.paused_reason == "mass_tombstone_refused"
+
+
+def consume(code: str, *, approve_deletions: bool = False, actor=None) -> ConsumeResult:
     """Apply one bounded change window of a live channel. Serialised per channel (advisory
-    lock), idempotent, and verified (capture triggers and schema) before every window."""
+    lock), idempotent, and verified (capture triggers and schema) before every window.
+
+    `approve_deletions`: the authorised review of a window refused as a mass deletion. Allowed
+    only while the channel is paused for that reason; applies the window (rows are marked
+    removed at the source, never deleted), resumes the channel and is audited."""
     channel = channel_spec(code)
     source = Source.objects.get(pk=code)
-    if not source.enabled or source.state != "live" or source.cursor_xid is None:
+    if approve_deletions:
+        if not source.enabled or not awaiting_deletion_review(source):
+            raise DomainError(code="no_deletions_awaiting_review")
+    elif not source.enabled or source.state != "live" or source.cursor_xid is None:
         return ConsumeResult("skipped")
-    if not is_due(source, timezone.now()):
+    elif not is_due(source, timezone.now()):
         return ConsumeResult("backoff")
     try:
         with transaction.atomic():
@@ -1044,17 +1089,35 @@ def consume(code: str) -> ConsumeResult:
                 if not report.ok:
                     raise CaptureIntegrityError(report)
                 source = Source.objects.select_for_update().get(pk=code)
-                if source.state != "live" or source.cursor_xid is None:
+                if source.cursor_xid is None:
+                    return ConsumeResult("skipped")
+                if approve_deletions:
+                    if not awaiting_deletion_review(source):
+                        raise DomainError(code="no_deletions_awaiting_review")
+                elif source.state != "live":
                     return ConsumeResult("skipped")
                 cursor = source.cursor_xid
                 if ses.max_purged_xid is not None and ses.max_purged_xid >= cursor:
                     # Retention gap: events the CRM never read were purged. Full comparison.
                     _, counts = _snapshot_in_session(
-                        ses, code, KIND_RECONCILE, allow_mass=False, report=report
+                        ses, code, KIND_RECONCILE, allow_mass=approve_deletions, report=report
                     )
-                    return ConsumeResult("reconciled", counts=counts)
-                upper, events = read_window(ses, cursor)
-                return _apply_window(ses, channel, source, cursor, upper, events, report)
+                    result = ConsumeResult("reconciled", counts=counts)
+                else:
+                    upper, events = read_window(ses, cursor)
+                    result = _apply_window(
+                        ses,
+                        channel,
+                        source,
+                        cursor,
+                        upper,
+                        events,
+                        report,
+                        allow_mass=approve_deletions,
+                    )
+                if approve_deletions:
+                    _approve_review(code, result, actor)
+                return result
     except SyncBusy:
         return ConsumeResult("busy")
     except Exception as exc:
@@ -1062,8 +1125,56 @@ def consume(code: str) -> ConsumeResult:
         raise
 
 
+def _approve_review(code: str, result: ConsumeResult, actor) -> None:
+    """Resume the channel after an authorised deletion review (same transaction as the window)."""
+    source = Source.objects.select_for_update().get(pk=code)
+    reason = source.paused_reason
+    source.state = "live"
+    source.paused_reason = ""
+    source.paused_at = None
+    source.consecutive_failures = 0
+    source.last_error_code = ""
+    source.updated_at = timezone.now()
+    source.save()
+    audit_record(
+        "channel_sync.mass_deletion_approved",
+        actor=actor,
+        system=actor is None,
+        target_type="sync.source",
+        target_id=code,
+        metadata={
+            "previous_reason": reason,
+            "result": result.status,
+            "events": result.events,
+            "tombstoned": result.counts.tombstoned,
+            "tables": {t: c.get("tombstoned", 0) for t, c in result.counts.tables.items()},
+        },
+    )
+
+
+def check_window_deletions(channel: s.Channel, removed: dict, *, allow_mass: bool) -> None:
+    """Refuse a change window whose deletions would mark most or all of a table as removed at
+    the source (`removed`: table name → keys absent at the source). Checked before any write."""
+    if allow_mass:
+        return
+    tables = {t.name: t for t in channel.tables}
+    for name, keys in removed.items():
+        if not keys:
+            continue
+        live, missing = _live_counts(channel, tables[name], keys)
+        check_mass_tombstone(tables[name], live, missing, allow_mass=False)
+
+
 def _apply_window(
-    ses, channel: s.Channel, source: Source, cursor: int, upper: int, events, report
+    ses,
+    channel: s.Channel,
+    source: Source,
+    cursor: int,
+    upper: int,
+    events,
+    report,
+    *,
+    allow_mass: bool = False,
 ) -> ConsumeResult:
     now = timezone.now()
     fields = _capture_fields(source, report, now) + _reset_failures(source)
@@ -1082,6 +1193,18 @@ def _apply_window(
     )
     history = HistoryContext(source.pk, run)
     keys, truncated, skipped, origins = plan_window(events, channel)
+    # Read the whole window first, then check its deletions before any write (retention policy).
+    reads: dict[str, tuple[list, list[str]]] = {}
+    for table in channel.tables:
+        wanted = keys.get(table.name)
+        if table.name in truncated or not wanted:
+            continue
+        rows = read_keys(ses, table, list(wanted))
+        found = {str(r[0]) for r in rows}
+        reads[table.name] = (rows, [k for k in wanted if k not in found])
+    check_window_deletions(
+        channel, {name: removed for name, (_, removed) in reads.items()}, allow_mass=allow_mass
+    )
     _store_events(source, run, events, skipped, now)
     totals = Counts()
     for table in channel.tables:
@@ -1093,7 +1216,7 @@ def _apply_window(
                     source,
                     table,
                     run=run,
-                    allow_mass=True,
+                    allow_mass=allow_mass,
                     now=now,
                     cause=None,
                     history=history,
@@ -1101,15 +1224,11 @@ def _apply_window(
                 table.name,
             )
             continue
-        wanted = keys.get(table.name)
-        if not wanted:
+        if table.name not in reads:
             continue
-        rows = read_keys(ses, table, list(wanted))
-        counts = apply_rows(channel, table, rows, xids=wanted, history=history)
-        found = {str(r[0]) for r in rows}
-        counts.tombstoned = tombstone_keys(
-            channel, table, [k for k in wanted if k not in found], history=history
-        )
+        rows, removed = reads[table.name]
+        counts = apply_rows(channel, table, rows, xids=keys[table.name], history=history)
+        counts.tombstoned = tombstone_keys(channel, table, removed, history=history)
         totals.add(counts, table.name)
     _confirm_origins(source, origins, now)
     source.cursor_xid = raise_cursor(cursor, upper)

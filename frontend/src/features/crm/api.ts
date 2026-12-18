@@ -395,6 +395,10 @@ export const saleRowSchema = z.object({
   payment_method: text,
   is_test: z.boolean(),
   shipping_amount: amount,
+  /** Removed from the website: still counted with its last recorded details. */
+  removed_at_source: text.optional().default(null),
+  /** Website order still on the website whose removed records need review (payment_removed, lines_mismatch). */
+  source_review: text.optional().default(null),
   verified_collected_amount: amount,
   collection_basis: text.default(null),
   has_refund_record: z.boolean().optional().default(false),
@@ -422,6 +426,9 @@ const saleLineSchema = z.looseObject({
   unit_price: amount,
   line_total: amount,
   image_url: text,
+  removed_at_source: text.optional().default(null),
+  /** False for a line removed at the website while its order still exists (kept as history). */
+  counts_in_product_sales: z.boolean().optional().default(true),
 });
 const paymentRowSchema = z.object({
   payment_key: z.string(),
@@ -700,6 +707,12 @@ export const customerRowSchema = z.object({
   source_system: z.string(),
   primary_phone: text,
   channel_codes: z.array(z.string()).nullable(),
+  /** Each linked website account separately, with its status as the website records it. */
+  website_accounts: z
+    .array(z.object({ channel: z.string(), status: z.string() }))
+    .nullable()
+    .optional()
+    .default([]),
   sales: z.number().optional(),
   historical_sales: z.number().optional(),
   register_records: z.number().optional(),
@@ -893,6 +906,10 @@ const websiteAccountsSchema = z.object({
     z.object({
       channel: z.string(),
       accounts_supported: z.boolean(),
+      accounts: z
+        .array(z.object({ status: z.string(), linked_at: text, removed_at: text }))
+        .optional()
+        .default([]),
       linked: z.boolean().optional().default(false),
       can_invite: z.boolean().optional().default(false),
       can_send_update: z.boolean().optional().default(false),

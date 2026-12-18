@@ -48,6 +48,12 @@ Approved rules (Engineering/BRDs/B040 §15, TDR T028 §16, API_CONTRACTS §6.1):
   turned into zero or a default currency. Each figure carries `incomplete`: metric → reasons.
 - Records under an open "suspected test record" review stay in the totals (staff decide; nothing is
   classified automatically); their share of each figure is shown separately.
+- Source deletion (retention policy, owner prompt "CRM Customer Retention and Source Deletion
+  Protection", 2026-12-18): a sale, order line or payment record removed at the source stays in
+  every figure, list and drill-down with its last known values and status, flagged
+  `removed_at_source`. Removal is not a cancellation, return, refund or payment reversal and never
+  changes a financial class, collection, refund, receivable or lifecycle stage. Removed catalogue
+  rows and quotation requests keep their earlier handling (not financial history).
 - Qualifying purchase (owner decision 2026-12-16, B040 §15a): a confirmed sale linked to a CRM
   customer and not under an open suspected-test review. Buyers, repeat buyers and the website
   purchase stages of the customer lifecycle are counted from qualifying purchases only, one per
@@ -115,8 +121,7 @@ def verified_attempts_sql() -> str:
     return f"""SELECT DISTINCT ON (a.order_id) a.id, a.order_id, a.amount_cents, a.currency,
                       a.transaction_id, a.state, a.updated_at
                  FROM src_kent_wnl.payment_attempt a
-                WHERE a.sync_deleted_at IS NULL
-                  AND a.state IN ({_sql_list(KENT_WNL_COLLECTED_ATTEMPT_STATES)})
+                WHERE a.state IN ({_sql_list(KENT_WNL_COLLECTED_ATTEMPT_STATES)})
                 ORDER BY a.order_id, a.updated_at DESC NULLS LAST, a.id DESC"""
 
 
@@ -163,7 +168,7 @@ def facts_sql() -> str:
       FROM (
         SELECT p.sale_key, p.amount, (p.amount IS NULL)::int AS without_amount, 0 AS verified_amount
           FROM unified.payment p
-         WHERE p.kind = 'payment' AND p.is_collected AND p.removed_at_source IS NULL
+         WHERE p.kind = 'payment' AND p.is_collected
            AND p.source_system <> '{HISTORICAL}' AND NOT ({DERIVED_PAYMENT}){_attempts_sql()}
       ) x GROUP BY x.sale_key
   ), refunds AS (
@@ -173,7 +178,7 @@ def facts_sql() -> str:
       LEFT JOIN crm.channel_status_map m
         ON m.source_system = p.source_system AND m.domain = 'payment'
        AND m.source_value = lower(p.source_status)
-     WHERE p.kind = 'refund' AND p.removed_at_source IS NULL
+     WHERE p.kind = 'refund'
        AND m.unified_value IS DISTINCT FROM 'failed'
   ), suspected AS ({_SUSPECTED}
   ), base AS (
