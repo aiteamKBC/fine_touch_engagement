@@ -10,6 +10,7 @@ Authorisation (D13), enforced on every endpoint:
 - business.view_reports     business dashboard and reports
 - business.review_data      identity review, product links, test records, held historical rows
 - business.confirm_payments collection and manual refund confirmations (through the website)
+- business.correct_history  completion and correction of historical sales (audited, append-only)
 The channel filter narrows data; it never widens access.
 """
 
@@ -76,7 +77,10 @@ class DashboardView(APIView):
         q = _query(s.SalesQuery, request)
         return _ok(
             selectors.dashboard(
-                channel=q["channel"], date_from=q["date_from"], date_to=q["date_to"]
+                channel=q["channel"],
+                source=q["source"],
+                date_from=q["date_from"],
+                date_to=q["date_to"],
             )
         )
 
@@ -114,6 +118,7 @@ class SalesView(APIView):
                 financial_class=q.get("financial_class") or None,
                 financial_classes=q["financial_classes"] or None,
                 orders_only=q["orders_only"],
+                undated=q["undated"],
                 receivable=q.get("receivable") or None,
                 collection=q.get("collection") or None,
                 suspected_test=q["suspected_test"],
@@ -140,7 +145,40 @@ class SaleDetailView(APIView):
             data["identity_review"] = None  # review details belong to data reviewers
         if data.get("financial") and not _can(request, p.CONFIRM_PAYMENTS):
             data["financial"]["actions"] = None  # actions only for authorised staff
+        if data.get("history"):
+            data["history"]["can_correct"] = data["history"]["corrections_available"] and _can(
+                request, p.CORRECT_HISTORY
+            )
         return _ok(data)
+
+
+class SaleCorrectionView(APIView):
+    """Complete or correct a historical sale (owner decision 2026-12-18, section 7). Website
+    orders are refused: they are owned and corrected by their website."""
+
+    permission_classes = [p.CanViewSales, p.CanCorrectHistory]
+
+    def post(self, request, sale_key: str):
+        system, _, pk = sale_key.partition(":")
+        if system != finance.HISTORICAL:
+            raise DomainError(code="not_historical_record")
+        try:
+            sale_id = UUID(pk)
+        except ValueError:
+            raise DomainError(code="sale_not_found") from None
+        data = _body(s.HistoricalCorrection, request)
+        from apps.sales_history import corrections
+
+        result = corrections.correct_sale(
+            sale_id,
+            changes=data["changes"],
+            expected=data["expected"],
+            reason=data["reason"],
+            evidence_reference=data["evidence_reference"],
+            actor=request.user,
+            context=RequestContext.from_request(request),
+        )
+        return _ok(result)
 
 
 class SaleFinancialActionView(APIView):
@@ -180,6 +218,7 @@ class BuyersView(APIView):
                 page=q["page"],
                 page_size=q["page_size"],
                 with_sales=_can(request, p.VIEW_SALES),
+                source=q["source"],
             )
         )
 
@@ -203,6 +242,7 @@ class ProductSalesView(APIView):
                 product_key=q["product"] or None,
                 page=q["page"],
                 page_size=q["page_size"],
+                source=q["source"],
             )
         )
 
@@ -254,6 +294,7 @@ class CustomersView(APIView):
                 page=q["page"],
                 page_size=q["page_size"],
                 with_sales=_can(request, p.VIEW_SALES),
+                source=q["source"],
             )
         )
 
@@ -282,6 +323,7 @@ class CustomerDetailView(APIView):
                 with_sales=_can(request, p.VIEW_SALES),
                 with_review=_can(request, p.REVIEW_DATA),
                 channel=q["channel"],
+                source=q["source"],
             )
         )
 
@@ -309,14 +351,68 @@ class CustomerContactsView(APIView):
         return _ok({"contact_id": contact_id}, status.HTTP_201_CREATED)
 
 
+class CustomerWebsiteAccountsView(APIView):
+    """Website accounts of a CRM customer and the CRM → website requests (D2). Requests are
+    queued for the website API; nothing is sent to a website from here."""
+
+    def get_permissions(self):
+        if self.request.method == "POST":
+            return [p.CanViewCustomers(), p.CanManageCustomers()]
+        return [p.CanViewCustomers()]
+
+    def get(self, request, customer_id: UUID):
+        from apps.business import channel_accounts
+
+        return _ok(channel_accounts.account_status(customer_id))
+
+    def post(self, request, customer_id: UUID):
+        from apps.business import channel_accounts
+
+        data = _body(s.WebsiteAccountRequest, request)
+        request_for = (
+            channel_accounts.request_invitation
+            if data["action"] == "invite"
+            else channel_accounts.request_contact_update
+        )
+        result = request_for(
+            customer_id,
+            channel=data["channel"],
+            actor=request.user,
+            context=RequestContext.from_request(request),
+        )
+        return _ok(result, status.HTTP_201_CREATED if result["created"] else status.HTTP_200_OK)
+
+
+class CustomerWebsiteRequestCancelView(APIView):
+    permission_classes = [p.CanViewCustomers, p.CanManageCustomers]
+
+    def post(self, request, customer_id: UUID, request_id: UUID):
+        from apps.business import channel_accounts
+
+        return _ok(
+            channel_accounts.cancel_request(
+                customer_id,
+                request_id,
+                actor=request.user,
+                context=RequestContext.from_request(request),
+            )
+        )
+
+
 class CustomerTimelineView(APIView):
     permission_classes = [p.CanViewCustomers]
 
     def get(self, request, customer_id: UUID):
         q = _query(s.TimelineQuery, request)
+        # The timeline takes the scope as its channel token (ListQuery maps `websites` to
+        # channel None + source channels, which would otherwise list every source).
+        scope = {
+            selectors.SOURCE_CHANNELS: selectors.WEBSITES_SCOPE,
+            selectors.SOURCE_HISTORICAL: selectors.HISTORICAL_SCOPE,
+        }.get(q["source"])
         data = selectors.customer_timeline(
             customer_id,
-            channel=q["channel"],
+            channel=q["channel"] or scope,
             entry_type=q.get("entry_type") or None,
             page=q["page"],
             page_size=q["page_size"],

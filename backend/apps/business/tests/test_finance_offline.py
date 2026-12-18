@@ -42,7 +42,9 @@ class FactsSqlTests(SimpleTestCase):
             self.sql.index("THEN 'register_record'"), self.sql.index("WHEN 'paid' THEN")
         )
         figures = squash(finance.figures_sql())
-        self.assertIn("(count(*) FILTER (WHERE NOT s.is_register_record))::int AS orders", figures)
+        # Orders are purchase orders (C-02): no register row and no historical return entry.
+        self.assertIn("(count(*) FILTER (WHERE s.is_order))::int AS orders", figures)
+        self.assertIn("(NOT b.is_register_record AND NOT (", self.sql)
 
     def test_channel_orders_follow_option_a(self):
         # cancelled and returned are tested before the confirmed flag from the status map
@@ -76,7 +78,7 @@ class FactsSqlTests(SimpleTestCase):
         for sql in (self.sql, finance.figures_sql(), finance.payment_figures_sql("true")):
             self.assertNotIn("'EGP'", sql)
         self.assertIn(
-            "CASE WHEN count(*) FILTER (WHERE NOT s.is_register_record AND s.currency IS NULL) = 0",
+            "CASE WHEN count(*) FILTER (WHERE s.is_order AND s.currency IS NULL) = 0",
             squash(finance.figures_sql()),
         )
 

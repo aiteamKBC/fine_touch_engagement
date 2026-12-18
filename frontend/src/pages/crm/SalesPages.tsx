@@ -17,6 +17,7 @@ import {
   type SaleDetail,
 } from "../../features/crm/api";
 import { AccessError } from "../../features/crm/access";
+import { HistoricalRecordCard } from "../../features/crm/HistoricalCorrection";
 import { CollectionBasisBadge, OrderFinancial } from "../../features/crm/OrderFinancial";
 import { RecordLink, type SalesDrillAmount, useDrill } from "../../features/crm/drill";
 import { useLang } from "../../features/calls/components";
@@ -54,6 +55,7 @@ import {
 } from "../../features/crm/finance";
 import { formatDateTime, formatMoney } from "../../lib/format";
 import { BackLink } from "./CustomersPages";
+import { unrecognised } from "../../lib/labels";
 
 const PAGE_SIZE = 25;
 const ORDER_STATUSES = ["open", "completed", "cancelled", "returned", "unknown"] as const;
@@ -97,6 +99,7 @@ export function SalesPage() {
     financial_class: "",
     date_from: "",
     date_to: "",
+    undated: "",
     sort: "-sale_date",
   });
   const query = useQuery({
@@ -159,6 +162,15 @@ export function SalesPage() {
             label={t("crm.filters.to")}
             value={filters.date_to}
             onChange={(date_to) => update({ date_to })}
+          />
+          <SelectFilter
+            label={t("crm.filters.saleDate")}
+            value={filters.undated}
+            onChange={(undated) => update({ undated })}
+            options={[
+              ["", t("common.all")],
+              ["true", t("crm.filters.undatedOnly")],
+            ]}
           />
           <SelectFilter
             label={t("crm.sort.label")}
@@ -227,7 +239,10 @@ export function SalesPage() {
                         <Money value={row.net_amount} currency={row.currency} />
                       </td>
                       <td>
-                        <FinancialClassBadge value={row.financial_class} />
+                        <FinancialClassBadge
+                          value={row.financial_class}
+                          source={row.source_system}
+                        />
                         {row.is_suspected_test && (
                           <span className="ms-1">
                             <TestBadge suspected />
@@ -344,7 +359,7 @@ export function SaleDetailView({
                   </span>
                 </Item>
                 <Item label={t("crm.columns.financialClass")}>
-                  <FinancialClassBadge value={sale.financial_class} />
+                  <FinancialClassBadge value={sale.financial_class} source={sale.source_system} />
                   {sale.is_suspected_test && (
                     <span className="ms-1">
                       <TestBadge suspected />
@@ -386,6 +401,14 @@ export function SaleDetailView({
 
             {data.financial && (
               <OrderFinancial saleKey={saleKey} financial={data.financial} methodLabel={method} />
+            )}
+
+            {data.history && (
+              <HistoricalRecordCard
+                saleKey={saleKey}
+                history={data.history}
+                currency={sale.currency}
+              />
             )}
 
             <Card title={t("crm.sales.lines")}>
@@ -448,7 +471,9 @@ export function SaleDetailView({
                         <DateText value={payment.occurred_at ?? payment.occurred_date} />
                       </RecordLink>
                       <span>
-                        {t(`crm.paymentKind.${payment.kind}`, { defaultValue: payment.kind })}
+                        {t(`crm.paymentKind.${payment.kind}`, {
+                          defaultValue: unrecognised(t, payment.kind),
+                        })}
                       </span>
                       <Money value={payment.amount} currency={payment.currency} />
                       {payment.amount_basis === "order_total_due" && (
@@ -511,7 +536,9 @@ export function SaleDetailView({
                         {event.occurred_at ? formatDateTime(event.occurred_at, lang) : "—"}
                       </span>
                       <span className="font-medium">
-                        {t(`crm.saleEvent.${event.event_kind}`, { defaultValue: event.event_kind })}
+                        {t(`crm.saleEvent.${event.event_kind}`, {
+                          defaultValue: unrecognised(t, event.event_kind),
+                        })}
                       </span>
                       {event.value_after && (
                         <span className="text-fg-muted">
@@ -541,8 +568,12 @@ function SaleReviewNotice({ review }: { review: NonNullable<SaleDetail["identity
     <Alert tone={open ? "warning" : "info"}>
       <p className="font-medium">
         {t("crm.drill.reviewOnOrder", {
-          reason: t(`crm.reviewReason.${review.reason}`, { defaultValue: review.reason }),
-          status: t(`crm.reviewStatus.${review.status}`, { defaultValue: review.status }),
+          reason: t(`crm.reviewReason.${review.reason}`, {
+            defaultValue: unrecognised(t, review.reason),
+          }),
+          status: t(`crm.reviewStatus.${review.status}`, {
+            defaultValue: unrecognised(t, review.status),
+          }),
         })}
       </p>
       <p className="mt-1">
@@ -646,7 +677,11 @@ export function PaymentsPage() {
                       <td>
                         <ChannelBadge code={row.channel_code} />
                       </td>
-                      <td>{t(`crm.paymentKind.${row.kind}`, { defaultValue: row.kind })}</td>
+                      <td>
+                        {t(`crm.paymentKind.${row.kind}`, {
+                          defaultValue: unrecognised(t, row.kind),
+                        })}
+                      </td>
                       <td>
                         <Money value={row.amount} currency={row.currency} />
                         {row.amount_basis === "order_total_due" && (
@@ -704,7 +739,8 @@ export function PaymentDetailView({ paymentKey }: { paymentKey: string }) {
       {payment && (
         <>
           <h3 className="text-base font-semibold text-fg">
-            {t(`crm.paymentKind.${payment.kind}`, { defaultValue: payment.kind })} ·{" "}
+            {t(`crm.paymentKind.${payment.kind}`, { defaultValue: unrecognised(t, payment.kind) })}{" "}
+            ·{" "}
             <Money
               value={
                 payment.kind === "refund" && payment.amount !== null
@@ -794,7 +830,7 @@ export function PaymentDetailView({ paymentKey }: { paymentKey: string }) {
                 </Item>
                 <Item label={t("crm.columns.status")}>
                   <span className="flex flex-wrap gap-1">
-                    <FinancialClassBadge value={sale.financial_class} />
+                    <FinancialClassBadge value={sale.financial_class} source={sale.source_system} />
                     {sale.order_status && <OrderStatusBadge status={sale.order_status} />}
                     {sale.payment_status && <PaymentStatusBadge status={sale.payment_status} />}
                     {sale.is_suspected_test && <TestBadge suspected />}
@@ -851,7 +887,11 @@ export function PaymentDetailView({ paymentKey }: { paymentKey: string }) {
                     >
                       <DateText value={row.occurred_at ?? row.occurred_date} />
                     </RecordLink>
-                    <span>{t(`crm.paymentKind.${row.kind}`, { defaultValue: row.kind })}</span>
+                    <span>
+                      {t(`crm.paymentKind.${row.kind}`, {
+                        defaultValue: unrecognised(t, row.kind),
+                      })}
+                    </span>
                     <Money value={row.amount} currency={row.currency} />
                     <PaymentStatusBadge status={row.payment_status} />
                     <CollectionBasisBadge basis={row.verification} />
@@ -1001,6 +1041,16 @@ export function ReportsPage() {
             {data.excluded_test_records > 0 && (
               <p className="ui-hint">
                 {t("crm.reports.excludedTests", { count: data.excluded_test_records })}
+              </p>
+            )}
+            {data.undated.records > 0 && (
+              <p className="ui-hint" data-testid="report-undated">
+                {t(
+                  data.undated.excluded_by_date_range
+                    ? "crm.reports.undatedExcluded"
+                    : "crm.reports.undated",
+                  { count: data.undated.records },
+                )}
               </p>
             )}
             <ColumnChart

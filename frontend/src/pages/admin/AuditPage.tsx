@@ -9,12 +9,17 @@ import { RecordLink, type RecordTarget } from "../../features/crm/drill";
 import { type AuditEvent, listAuditEvents } from "../../features/users/api";
 import { formatDateTime } from "../../lib/format";
 import { AuditTable } from "./UsersPages";
+import { unrecognised } from "../../lib/labels";
 
 const ACTION_GROUPS = [
   ["", "all"],
   ["auth.", "auth"],
   ["accounts.", "accounts"],
   ["calls.", "calls"],
+  ["recordings.", "recordings"],
+  ["quality.", "quality"],
+  ["business.", "business"],
+  ["channel_sync.", "channel_sync"],
 ] as const;
 
 /** Read-only audit log (B015; audit.view_auditevent). */
@@ -170,7 +175,7 @@ export function AuditEventView({ event }: { event: AuditEvent }) {
       <Card
         title={
           <Badge tone={event.outcome === "success" ? "green" : "red"}>
-            {t(`audit.outcomes.${event.outcome}`, { defaultValue: event.outcome })}
+            {t(`audit.outcomes.${event.outcome}`, { defaultValue: unrecognised(t, event.outcome) })}
           </Badge>
         }
       >

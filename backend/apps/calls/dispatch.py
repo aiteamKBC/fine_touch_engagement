@@ -23,7 +23,7 @@ from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
 from apps.accounts.selectors import active_users_with_permission
-from apps.calls import engine, realtime
+from apps.calls import engine, realtime, scope
 from apps.calls import lifecycle as lc
 from apps.calls.config import get_config
 from apps.calls.models import Call, CallEvent
@@ -57,11 +57,15 @@ def lock_capacity() -> None:
 
 def lines_in_use() -> int:
     """Customer calls holding a line: queued, ringing or connected (consultations excluded)."""
-    return Call.objects.filter(status__in=lc.OPEN_STATUSES).exclude(leg=lc.LEG_CONSULT).count()
+    return (
+        Call.objects.filter(status__in=lc.OPEN_STATUSES, **scope.call_filter())
+        .exclude(leg=lc.LEG_CONSULT)
+        .count()
+    )
 
 
 def queue_length() -> int:
-    return Call.objects.filter(status=lc.QUEUED).count()
+    return Call.objects.filter(status=lc.QUEUED, **scope.call_filter()).count()
 
 
 def has_capacity(*, in_use: int, max_concurrent: int) -> bool:
@@ -180,7 +184,7 @@ def _assign_one(now: datetime) -> str:
     """One routing step: offer the oldest routable queued call to its best agent."""
     config = get_config()
     queued = list(
-        Call.objects.filter(status=lc.QUEUED)
+        Call.objects.filter(status=lc.QUEUED, **scope.call_filter())
         .order_by("started_at", "id")
         .values_list("pk", flat=True)[:20]
     )
@@ -233,7 +237,7 @@ def _offer(call_id, agent_id, now: datetime, requires_ready_device: bool) -> boo
                 return False
             call = (
                 Call.objects.select_for_update(skip_locked=True)
-                .filter(pk=call_id, status=lc.QUEUED)
+                .filter(pk=call_id, status=lc.QUEUED, **scope.call_filter())
                 .first()
             )
             if call is None:
@@ -262,7 +266,9 @@ def expire_offers(now: datetime) -> int:
     """Offers not answered in time go back to the queue (consultations end as missed)."""
     limit = now - timedelta(seconds=get_config().offer_timeout_seconds)
     call_ids = list(
-        Call.objects.filter(status=lc.RINGING, offered_at__lte=limit).values_list("pk", flat=True)
+        Call.objects.filter(
+            status=lc.RINGING, offered_at__lte=limit, **scope.call_filter()
+        ).values_list("pk", flat=True)
     )
     expired = 0
     for call_id in call_ids:
@@ -288,7 +294,9 @@ def expire_queue(now: datetime) -> int:
     """Calls that waited longer than the queue limit end as missed."""
     limit = now - timedelta(seconds=get_config().queue_max_wait_seconds)
     call_ids = list(
-        Call.objects.filter(status=lc.QUEUED, started_at__lte=limit).values_list("pk", flat=True)
+        Call.objects.filter(
+            status=lc.QUEUED, started_at__lte=limit, **scope.call_filter()
+        ).values_list("pk", flat=True)
     )
     expired = 0
     for call_id in call_ids:

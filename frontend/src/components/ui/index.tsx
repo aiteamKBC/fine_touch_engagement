@@ -5,6 +5,8 @@
 import {
   CircleAlert,
   CircleCheck,
+  Eye,
+  EyeOff,
   Inbox,
   Info,
   LoaderCircle,
@@ -17,6 +19,7 @@ import {
   type InputHTMLAttributes,
   type Ref,
   type ReactNode,
+  useState,
 } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -65,25 +68,58 @@ interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   hint?: string;
 }
 
+/**
+ * A labelled input. Password inputs get a Show / Hide control (owner request 2026-12-18): hidden
+ * by default; toggling only changes the input type, so the typed value, validation and the
+ * confirmation check are untouched, and nothing is stored or logged.
+ */
 export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
-  { label, error, hint, id, ...props },
+  { label, error, hint, id, type, ...props },
   ref,
 ) {
+  const { t } = useTranslation();
+  const [revealed, setRevealed] = useState(false);
   const inputId = id ?? props.name;
   const errors = Array.isArray(error) ? error : error ? [error] : [];
+  const isPassword = type === "password";
+  const input = (
+    <input
+      ref={ref}
+      id={inputId}
+      aria-invalid={errors.length > 0 || undefined}
+      aria-describedby={errors.length ? `${inputId}-error` : undefined}
+      {...props}
+      type={isPassword && revealed ? "text" : type}
+      className={isPassword ? "ui-input pe-11" : "ui-input"}
+    />
+  );
   return (
     <div className="space-y-1.5">
       <label htmlFor={inputId} className="ui-label">
         {label}
       </label>
-      <input
-        ref={ref}
-        id={inputId}
-        aria-invalid={errors.length > 0 || undefined}
-        aria-describedby={errors.length ? `${inputId}-error` : undefined}
-        {...props}
-        className="ui-input"
-      />
+      {isPassword ? (
+        <div className="relative">
+          {input}
+          <button
+            type="button"
+            onClick={() => setRevealed((value) => !value)}
+            aria-label={revealed ? t("auth.hidePassword") : t("auth.showPassword")}
+            aria-pressed={revealed}
+            aria-controls={inputId}
+            title={revealed ? t("auth.hidePassword") : t("auth.showPassword")}
+            className="absolute inset-y-0 end-0 flex w-10 items-center justify-center rounded-control text-fg-muted hover:text-fg focus-visible:outline-gold"
+          >
+            {revealed ? (
+              <EyeOff className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Eye className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      ) : (
+        input
+      )}
       {hint && !errors.length && <p className="ui-hint">{hint}</p>}
       {errors.length > 0 && (
         <ul id={`${inputId}-error`} className="text-xs text-danger">

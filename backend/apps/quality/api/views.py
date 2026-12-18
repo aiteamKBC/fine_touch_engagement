@@ -81,7 +81,7 @@ class CallEvaluationsView(APIView):
         return [CanViewOperations()]
 
     def get(self, request: Request, call_id) -> Response:
-        rows = services.evaluations_of_call(call_id)
+        rows = services.evaluations_of_call(call_id, request.user)
         return _no_store(Response({"evaluations": [evaluation_payload(e) for e in rows]}))
 
     def put(self, request: Request, call_id) -> Response:
@@ -149,7 +149,10 @@ class EvaluationListView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         rows = services.evaluations_list(
-            agent_id=data.get("agent"), status=data["status"], include_test=data["include_test"]
+            request.user,
+            agent_id=data.get("agent"),
+            status=data["status"],
+            include_test=data["include_test"],
         )
         return _no_store(
             Response(

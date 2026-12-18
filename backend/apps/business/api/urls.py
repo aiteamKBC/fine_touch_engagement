@@ -17,12 +17,23 @@ urlpatterns = [
         r"(?P<action>confirm_delivery_and_collection|confirm_collection|confirm_manual_refund)/$",
         v.SaleFinancialActionView.as_view(),
     ),
+    re_path(
+        rf"^crm/sales/{KEY.format(name='sale_key')}/corrections/$", v.SaleCorrectionView.as_view()
+    ),
     path("crm/payments/", v.PaymentsView.as_view()),
     re_path(rf"^crm/payments/{KEY.format(name='payment_key')}/$", v.PaymentDetailView.as_view()),
     path("crm/customers/", v.CustomersView.as_view()),
     path("crm/customers/<uuid:customer_id>/", v.CustomerDetailView.as_view()),
     path("crm/customers/<uuid:customer_id>/contacts/", v.CustomerContactsView.as_view()),
     path("crm/customers/<uuid:customer_id>/timeline/", v.CustomerTimelineView.as_view()),
+    path(
+        "crm/customers/<uuid:customer_id>/website-accounts/",
+        v.CustomerWebsiteAccountsView.as_view(),
+    ),
+    path(
+        "crm/customers/<uuid:customer_id>/website-accounts/<uuid:request_id>/cancel/",
+        v.CustomerWebsiteRequestCancelView.as_view(),
+    ),
     path("crm/customers/<uuid:customer_id>/sales/", v.CustomerSalesView.as_view()),
     path("crm/products/", v.ProductsView.as_view()),
     re_path(rf"^crm/products/{KEY.format(name='product_key')}/$", v.ProductDetailView.as_view()),

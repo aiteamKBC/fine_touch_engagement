@@ -8,6 +8,8 @@
 - request_processing / run_job: transcription and summaries through an approved engine only.
 
 The recording capture policy is OFF (B024): nothing here asks a provider to record a call.
+While it is off, a provider announcement of a recording is not stored and no audio is fetched
+(O-05, 2026-12-18): storage being enabled is not enough. Only the approved policy decides.
 """
 
 from __future__ import annotations
@@ -49,7 +51,13 @@ def capture_enabled() -> bool:
 
 
 def register_provider_recording(call, payload: dict, now: datetime) -> Recording | None:
-    """Inside the provider-event transaction: store the announcement once."""
+    """Inside the provider-event transaction: store the announcement once.
+
+    Refused while the capture policy is off: no metadata row, no fetch. The provider event itself
+    stays in the call's event history (with its safe payload) as evidence of the announcement."""
+    if not capture_enabled():
+        logger.warning("Recording announcement ignored: the recording capture policy is off")
+        return None
     recording_id = str((payload or {}).get("recording_id") or "")[:150]
     if not recording_id:
         logger.warning("Recording announcement without an identifier ignored")
@@ -90,6 +98,8 @@ def fetch_and_store(recording_id) -> Recording:
     recording = Recording.objects.get(pk=recording_id)
     if recording.status == models.AVAILABLE:
         return recording
+    if not capture_enabled():
+        raise RecordingNotAvailable()
     storage = get_storage()
     if not storage.enabled:
         raise StorageUnavailable()

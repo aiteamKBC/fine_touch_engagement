@@ -354,3 +354,52 @@ class ReconciliationLine(models.Model):
 
     def __str__(self) -> str:
         return f"{self.metric} reconciliation"
+
+
+class SaleCorrection(models.Model):
+    """One field of a historical sale completed or corrected by an authorised employee.
+
+    Owner prompt "Master Implementation, Remediation & Operational Readiness" (2026-12-18, §7):
+    staff may complete or correct historical sales when reliable information becomes available.
+    The sale row holds the current value (every report reads it); this table is the permanent,
+    append-only history of each change: previous and new value, reason, evidence, employee and
+    time. The imported originals also stay in `source_row.raw_cells` / `parsed_values`. Rows are
+    never updated or deleted (database triggers refuse it). Written only by
+    `apps.sales_history.corrections`.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
+    # One correction request may change several fields: they share `correction_group`.
+    correction_group = models.UUIDField(db_index=True)
+    sale = models.ForeignKey(Sale, on_delete=models.PROTECT, related_name="corrections")
+    field = models.CharField(max_length=40)
+    # Values as text ("" = empty; None = unknown/NULL), exactly as stored before and after.
+    # NULL is deliberate: it records an unknown value, which must stay distinct from "".
+    previous_value = models.CharField(max_length=2000, null=True, blank=True)  # noqa: DJ001
+    new_value = models.CharField(max_length=2000, null=True, blank=True)  # noqa: DJ001
+    reason = models.CharField(max_length=500)
+    evidence_reference = models.CharField(max_length=200, blank=True, default="")
+    actor = models.ForeignKey(
+        "accounts.User", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    actor_reference = models.CharField(max_length=200)
+    request_id = models.CharField(max_length=100, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = history_table("sale_correction")
+        default_permissions = ()
+        ordering = ("-created_at", "field")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(field__in=v.CORRECTABLE_FIELDS), name="hist_corr_field_valid"
+            ),
+            models.CheckConstraint(condition=~Q(reason=""), name="hist_corr_reason_required"),
+            models.CheckConstraint(
+                condition=~Q(actor_reference=""), name="hist_corr_actor_required"
+            ),
+        ]
+        indexes = [models.Index(fields=["sale", "created_at"], name="hist_corr_sale_idx")]
+
+    def __str__(self) -> str:
+        return f"correction of {self.field} on historical sale {self.sale_id}"

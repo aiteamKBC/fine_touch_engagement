@@ -33,8 +33,9 @@ class SyncModelTests(SimpleTestCase):
         self.assertEqual(Source._meta.get_field("state").db_default, v.STATE_NOT_INSTALLED)
 
     def test_inbound_events_are_idempotent_per_channel_event(self):
-        unique = _constraint(InboundEvent, "sync_event_unique")
-        self.assertEqual(tuple(unique.fields), ("source", "source_event_id"))
+        # Y-04: the transaction id is part of the identity (event ids restart after a reinstall).
+        unique = _constraint(InboundEvent, "sync_event_unique_xid")
+        self.assertEqual(tuple(unique.fields), ("source", "source_event_id", "source_xid"))
 
     def test_live_state_requires_a_snapshot_horizon(self):
         condition = str(_constraint(Source, "sync_source_live_has_cursor").condition)

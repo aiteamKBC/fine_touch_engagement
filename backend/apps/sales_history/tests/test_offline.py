@@ -427,7 +427,8 @@ class CommandTests(SimpleTestCase):
 class SchemaAndMigrationTests(SimpleTestCase):
     def test_tables_live_in_schema_sales_history(self):
         models = list(django_apps.get_app_config("sales_history").get_models())
-        self.assertEqual(len(models), 5)
+        # 5 import tables + the append-only historical corrections (sales_history.0003).
+        self.assertEqual(len(models), 6)
         for model in models:
             self.assertTrue(model._meta.db_table.startswith('sales_history"."'), model.__name__)
             self.assertEqual(model._meta.default_permissions, ())
@@ -540,3 +541,22 @@ class NoLiveSideEffectsTests(SimpleTestCase):
             self.assertNotRegex(imports, rf"\b{re.escape(forbidden)}\b")
         for forbidden in ("send_mail", "on_commit", "post_save", ".delay("):
             self.assertNotIn(forbidden, source)
+
+
+class CorrectionMigrationTests(SimpleTestCase):
+    """sales_history.0003: the corrections table is append-only and nothing else changes."""
+
+    def test_only_creates_the_corrections_table_and_its_guards(self):
+        import importlib
+
+        from django.db import migrations
+
+        module = importlib.import_module("apps.sales_history.migrations.0003_sale_correction")
+        ops = module.Migration.operations
+        self.assertIsInstance(ops[0], migrations.CreateModel)
+        self.assertEqual(ops[0].name, "SaleCorrection")
+        self.assertEqual(len(ops), 2)
+        sql = " ".join(ops[1].sql)
+        self.assertIn("BEFORE UPDATE OR DELETE ON sales_history.sale_correction", sql)
+        self.assertIn("BEFORE TRUNCATE ON sales_history.sale_correction", sql)
+        self.assertNotIn("sales_history.sale ", sql.replace("sales_history.sale_correction", ""))

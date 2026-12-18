@@ -21,6 +21,7 @@ import {
   LogOut,
   type LucideIcon,
   ScrollText,
+  Activity,
   Users,
 } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
@@ -216,6 +217,12 @@ function Shell() {
           {can("audit.view_auditevent") && (
             <NavItem to="/admin/audit" icon={ScrollText}>
               {t("nav.audit")}
+            </NavItem>
+          )}
+          {/* System status: technical diagnostics, Super Admins only (U-03; AGENTS.md §9). */}
+          {user.role === "super_admin" && (
+            <NavItem to="/status" icon={Activity}>
+              {t("health.title")}
             </NavItem>
           )}
           {can("accounts.access_agent_workspace") && (

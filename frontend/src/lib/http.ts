@@ -95,11 +95,32 @@ export interface RequestOptions extends Omit<RequestInit, "body"> {
   body?: RequestInit["body"];
 }
 
+/**
+ * Employee activity for the idle timeout (S-02): a request made while nobody has used the page
+ * for IDLE_AFTER_MS (background refresh of an unattended screen) is marked, and the server does
+ * not count it as activity. Only the time of the last interaction is kept, in memory.
+ */
+export const IDLE_AFTER_MS = 60_000;
+let lastInteraction = Date.now();
+if (typeof window !== "undefined") {
+  const mark = () => {
+    lastInteraction = Date.now();
+  };
+  for (const name of ["pointerdown", "keydown", "wheel", "touchstart"] as const) {
+    window.addEventListener(name, mark, { capture: true, passive: true });
+  }
+}
+
+export function isIdle(now = Date.now()): boolean {
+  return now - lastInteraction >= IDLE_AFTER_MS;
+}
+
 async function send(path: string, { acceptStatuses = [], json, ...init }: RequestOptions) {
   const method = (init.method ?? (json === undefined ? "GET" : "POST")).toUpperCase();
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   headers.set("Accept-Language", document.documentElement.lang || "ar");
+  if (method === "GET" && isIdle()) headers.set("X-FTEC-Activity", "idle");
   if (UNSAFE_METHODS.has(method)) {
     const token = await csrfToken();
     if (token) headers.set("X-CSRFToken", token);

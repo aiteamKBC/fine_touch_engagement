@@ -285,6 +285,13 @@ class WebhookEndpointTests(SimpleTestCase):
 # Live updates socket (T025 §7.5)
 # ---------------------------------------------------------------------------------------------
 class LiveSocketTests(SimpleTestCase):
+    def setUp(self):
+        patcher = mock.patch(
+            "apps.accounts.services.validate_active_session", return_value=object()
+        )
+        self.session_check = patcher.start()
+        self.addCleanup(patcher.stop)
+
     def connect(self, user):
         async def run():
             communicator = WebsocketCommunicator(LiveUpdatesConsumer.as_asgi(), "/ws/live/")
@@ -317,6 +324,17 @@ class LiveSocketTests(SimpleTestCase):
         connected, _code, message = self.connect(self.user({HANDLE_CALLS}))
         self.assertTrue(connected)
         self.assertEqual(message, {"type": "ready"})
+        self.assertFalse(self.session_check.call_args.kwargs["activity"])
+
+    @override_settings(
+        CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+    )
+    def test_an_ended_session_cannot_open_the_socket(self):
+        """S-05: revoked, expired or not MFA-verified sessions are refused like anonymous users."""
+        self.session_check.return_value = None
+        connected, code, _message = self.connect(self.user({HANDLE_CALLS}))
+        self.assertFalse(connected)
+        self.assertEqual(code, CLOSE_UNAUTHORISED)
 
 
 # ---------------------------------------------------------------------------------------------

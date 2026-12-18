@@ -2,15 +2,24 @@
 measures the owner asked for, computed only from recorded data).
 
 Test calls (test adapter) are excluded unless `include_test` is set, so no simulated activity is
-ever reported as real performance. Definitions (also shown in the UI):
+ever reported as real performance. Definitions (also shown in the UI). Internal consultation
+legs (an agent ringing a colleague during an attended transfer) are excluded from every agent
+measure, so offered, missed and handled count the same kinds of calls (O-04, 2026-12-18); a
+consultation that becomes the transfer is a transfer leg and is counted as such.
 - Offered: offers made to the agent (routed or transferred), from `offered` events.
 - Missed offers: offers the agent declined or let time out.
-- Handled: calls of the agent that were answered (consultations excluded).
-- Talk time: answer to end of handled calls (hold included).
+- Offers abandoned: offers that ended while ringing for the agent because the caller hung up
+  (customer or transfer leg), neither answered nor missed by the agent.
+- Handled: calls of the agent that were answered; `handled_in_progress` of them had not ended at
+  the time of the report.
+- Talk time: answer to end of handled calls that have ended (hold included).
 - After-call work: time in wrap-up after a call (PresenceEvent history).
-- Average handle time: (talk + after-call work) / handled.
+- Averages (talk, handle = talk + after-call work) are over handled calls that have ended: a call
+  still in progress has no talk time yet and never lowers an average.
 - Queue: inbound customer calls that arrived in the period; wait = arrival to answer;
-  service level = share of answered calls answered within SERVICE_LEVEL_SECONDS.
+  service level = share of answered calls answered within SERVICE_LEVEL_SECONDS. A transferred
+  caller who hangs up before the colleague answers is counted apart (`transfers_abandoned`): the
+  customer leg already ended as transferred, so the queue figures never count it.
 """
 
 from __future__ import annotations
@@ -70,7 +79,9 @@ def agent_performance(date_from: date, date_to: date, *, include_test: bool = Fa
             "agent": {"id": str(a.pk), "full_name": a.full_name},
             "offered": 0,
             "missed_offers": 0,
+            "offers_abandoned": 0,
             "handled": 0,
+            "handled_in_progress": 0,
             "outbound_placed": 0,
             "outbound_connected": 0,
             "talk_seconds": 0,
@@ -83,11 +94,15 @@ def agent_performance(date_from: date, date_to: date, *, include_test: bool = Fa
         for a in agents
     }
 
-    for payload in events.filter(event_type=lc.EV_OFFERED).values_list("payload", flat=True):
-        agent_id = (payload or {}).get("agent_id")
-        for pk, row in rows.items():
-            if str(pk) == agent_id:
-                row["offered"] += 1
+    by_text_id = {str(pk): row for pk, row in rows.items()}
+    for payload in (
+        events.filter(event_type=lc.EV_OFFERED)
+        .exclude(call__leg=lc.LEG_CONSULT)
+        .values_list("payload", flat=True)
+    ):
+        row = by_text_id.get((payload or {}).get("agent_id"))
+        if row is not None:
+            row["offered"] += 1
     for row in (
         events.filter(event_type__in=(lc.EV_DECLINED, lc.EV_REQUEUED), actor_id__isnull=False)
         .exclude(call__leg=lc.LEG_CONSULT)
@@ -97,12 +112,24 @@ def agent_performance(date_from: date, date_to: date, *, include_test: bool = Fa
         if row["actor_id"] in rows:
             rows[row["actor_id"]]["missed_offers"] = row["n"]
 
+    for row in (
+        calls.filter(agent_id__in=rows, answered_at__isnull=True, end_reason=lc.CALLER_ABANDONED)
+        .exclude(leg=lc.LEG_CONSULT)
+        .values("agent_id")
+        .annotate(n=Count("id"))
+    ):
+        rows[row["agent_id"]]["offers_abandoned"] = row["n"]
+
     handled = calls.filter(agent_id__in=rows, answered_at__isnull=False).exclude(leg=lc.LEG_CONSULT)
+    ended_handled: dict = dict.fromkeys(rows, 0)
     for agent_id, answered_at, ended_at in handled.values_list(
         "agent_id", "answered_at", "ended_at"
     ):
         rows[agent_id]["handled"] += 1
-        if ended_at is not None:
+        if ended_at is None:
+            rows[agent_id]["handled_in_progress"] += 1
+        else:
+            ended_handled[agent_id] += 1
             rows[agent_id]["talk_seconds"] += _seconds(ended_at - answered_at)
     for row in (
         calls.filter(agent_id__in=rows, direction=lc.OUTBOUND, leg=lc.LEG_CUSTOMER)
@@ -147,15 +174,11 @@ def agent_performance(date_from: date, date_to: date, *, include_test: bool = Fa
         )
         rows[row["agent_id"]]["quality_evaluations"] = row["n"]
 
-    for row in rows.values():
-        handled_count = row["handled"]
-        row["average_talk_seconds"] = (
-            row["talk_seconds"] // handled_count if handled_count else None
-        )
+    for agent_id, row in rows.items():
+        ended_count = ended_handled[agent_id]
+        row["average_talk_seconds"] = row["talk_seconds"] // ended_count if ended_count else None
         row["average_handle_seconds"] = (
-            (row["talk_seconds"] + row["wrap_up_seconds"]) // handled_count
-            if handled_count
-            else None
+            (row["talk_seconds"] + row["wrap_up_seconds"]) // ended_count if ended_count else None
         )
 
     return {
@@ -184,8 +207,12 @@ def _queue_summary(calls) -> dict:
         )
     ]
     within = sum(1 for wait in waits if wait <= SERVICE_LEVEL_SECONDS)
+    transfers_abandoned = calls.filter(
+        leg=lc.LEG_TRANSFER, answered_at__isnull=True, end_reason=lc.CALLER_ABANDONED
+    ).count()
     return {
         **totals,
+        "transfers_abandoned": transfers_abandoned,
         "average_wait_seconds": sum(waits) // len(waits) if waits else None,
         "longest_wait_seconds": max(waits) if waits else None,
         "service_level_percent": round(within * 100 / len(waits), 1) if waits else None,

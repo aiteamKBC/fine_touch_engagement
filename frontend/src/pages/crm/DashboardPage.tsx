@@ -50,6 +50,7 @@ import { type SalesDrillAmount, useDrill } from "../../features/crm/drill";
 import { FinancialClassBadge, FinancialNotes, Incomplete } from "../../features/crm/finance";
 import { formatDateTime, formatMoney, monthRange } from "../../lib/format";
 import { DrillProvider } from "./DashboardDrill";
+import { unrecognised } from "../../lib/labels";
 
 export function DashboardPage() {
   return (
@@ -228,6 +229,14 @@ function DashboardBody({
             detail={
               <>
                 {t("crm.dashboard.salesCount", { count: totals.receivables })}
+                {totals.receivables_unverified > 0 && (
+                  <>
+                    {" · "}
+                    {t("crm.dashboard.receivablesUnverified", {
+                      count: totals.receivables_unverified,
+                    })}
+                  </>
+                )}
                 {totals.suspected_test_receivables_value ? (
                   <>
                     {" · "}
@@ -436,6 +445,11 @@ function DashboardBody({
           { collection: "refund_review" },
           "collected",
         )}
+        onUndated={sales(t("crm.dashboard.undatedRecords"), {
+          undated: true,
+          date_from: undefined,
+          date_to: undefined,
+        })}
         onSuspected={sales(t("crm.drill.suspectedOrders"), {
           suspected_test: true,
           orders_only: true,
@@ -483,9 +497,11 @@ function DashboardBody({
                     status:
                       scope === "historical"
                         ? t(`crm.financialClass.${row.financial_class}`, {
-                            defaultValue: row.financial_class,
+                            defaultValue: unrecognised(t, row.financial_class),
                           })
-                        : t(`crm.orderStatus.${row.status}`, { defaultValue: row.status }),
+                        : t(`crm.orderStatus.${row.status}`, {
+                            defaultValue: unrecognised(t, row.status),
+                          }),
                   }),
                   params: {
                     ...base,
@@ -734,7 +750,7 @@ function StatusBreakdown({
                                 onClick={() => onOpen(scope, row)}
                                 aria-label={t("crm.drill.viewRecordsFor", {
                                   name: t(`crm.orderStatus.${row.status}`, {
-                                    defaultValue: row.status,
+                                    defaultValue: unrecognised(t, row.status),
                                   }),
                                 })}
                               >
@@ -938,6 +954,7 @@ function OrderOverview({
     count: number;
     value: number | null;
     classes?: string;
+    extra?: Query;
   }[] = [
     { key: "total", count: totals.orders, value: totals.order_value },
     {
@@ -953,8 +970,25 @@ function OrderOverview({
       value: totals.cancelled_value,
       classes: "cancelled",
     },
-    { key: "returned", count: totals.returns, value: totals.returns_value, classes: "returned" },
+    {
+      key: "returned",
+      count: totals.returns,
+      value: totals.returns_value,
+      classes: "returned",
+      extra: { source: "channels" },
+    },
   ];
+  // Historical return entries are corrections in the imported ledger, not website returns:
+  // they are listed apart so the two are never added together (C-02).
+  if (totals.historical_return_entries > 0) {
+    rows.push({
+      key: "historicalReturned",
+      count: totals.historical_return_entries,
+      value: totals.historical_return_entries_value,
+      classes: "returned",
+      extra: { source: "historical" },
+    });
+  }
   if (otherCount > 0) {
     rows.push({
       key: "other",
@@ -982,7 +1016,10 @@ function OrderOverview({
             <tbody>
               {rows.map((row) => {
                 const label = t(`crm.overview.${row.key}`);
-                const onOpen = open(label, row.classes ? { financial_classes: row.classes } : {});
+                const onOpen = open(
+                  label,
+                  row.classes ? { financial_classes: row.classes, ...row.extra } : {},
+                );
                 return (
                   <tr
                     key={row.key}
@@ -1033,6 +1070,7 @@ function ActionRequired({
   onAwaitingCollection,
   onToVerify,
   onRefundReview,
+  onUndated,
   onSuspected,
   onQuotes,
   onIdentities,
@@ -1043,6 +1081,7 @@ function ActionRequired({
   onAwaitingCollection?: () => void;
   onToVerify?: () => void;
   onRefundReview?: () => void;
+  onUndated?: () => void;
   onSuspected?: () => void;
   onQuotes?: () => void;
   onIdentities?: () => void;
@@ -1064,9 +1103,16 @@ function ActionRequired({
           <WorkItem
             testId="action-awaiting-collection"
             label={t("crm.dashboard.awaitingCollection")}
-            value={totals.receivables}
+            value={totals.receivable_records}
             amount={<Money value={totals.receivables_value} currency={currency} />}
-            detail={t("crm.dashboard.awaitingCollectionDetail")}
+            detail={
+              totals.receivables_unverified > 0
+                ? `${t("crm.dashboard.awaitingCollectionDetail")} ${t(
+                    "crm.dashboard.receivablesUnverified",
+                    { count: totals.receivables_unverified },
+                  )}`
+                : t("crm.dashboard.awaitingCollectionDetail")
+            }
             onOpen={onAwaitingCollection}
           />
           <WorkItem
@@ -1104,6 +1150,19 @@ function ActionRequired({
                   : t("crm.dashboard.openQuotesDetail", { count: work.quote_requests })
               }
               onOpen={onQuotes}
+            />
+          )}
+          {data.undated.records > 0 && (
+            <WorkItem
+              testId="action-undated"
+              label={t("crm.dashboard.undatedRecords")}
+              value={data.undated.records}
+              detail={
+                data.undated.excluded_by_date_range
+                  ? t("crm.dashboard.undatedExcluded")
+                  : t("crm.dashboard.undatedDetail")
+              }
+              onOpen={onUndated}
             />
           )}
           {totals.suspected_test_orders > 0 && (
@@ -1275,7 +1334,7 @@ function BySourceTable({
                   {cell(
                     row.source,
                     t("crm.figures.receivables"),
-                    row.receivables,
+                    row.receivable_records,
                     <>
                       <Money value={row.receivables_value} currency={row.currency} />
                       <Incomplete reasons={row.incomplete.receivables_value} />
@@ -1420,13 +1479,7 @@ function DataSourceItem({
             : t("crm.dashboard.notCopied")}
         </span>
       </p>
-      <p className="text-xs text-fg-muted">
-        {source.live_updates ? t("crm.dashboard.liveOn") : t("crm.dashboard.liveOff")}
-        {" · "}
-        {source.pending_changes === null
-          ? t("crm.dashboard.pendingUnknown")
-          : t("crm.dashboard.pendingCount", { count: source.pending_changes })}
-      </p>
+      {/* Update mechanics (automatic updates, pending changes) are shown on System status only. */}
       {source.last_update_failed && (
         <p className="text-xs text-danger">{t("crm.dashboard.lastUpdateFailed")}</p>
       )}

@@ -8,6 +8,9 @@
  * - Unsaved changes: content registers them with `useUnsavedChanges(true)`; any attempt to close
  *   then asks for confirmation inside the drawer instead of discarding them.
  * - Focus is kept inside while open; the title and description label the dialog for screen readers.
+ * - When the content changes inside an open drawer (`focusKey`: a record opened on top of another
+ *   or "back"), focus moves to the title and the body scrolls to the top, so keyboard and
+ *   screen-reader users are never left on an element that was just hidden.
  */
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import { Dialog } from "radix-ui";
@@ -19,6 +22,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -53,6 +57,8 @@ export interface SideDrawerProps {
   children: ReactNode;
   footer?: ReactNode;
   testId?: string;
+  /** Changes when different content is shown in the open drawer (moves focus to the title). */
+  focusKey?: string | number;
 }
 
 export function SideDrawer({
@@ -64,8 +70,24 @@ export function SideDrawer({
   children,
   footer,
   testId = "side-drawer",
+  focusKey,
 }: SideDrawerProps) {
   const { t, i18n } = useTranslation();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const shownKey = useRef(focusKey);
+  useEffect(() => {
+    if (!open) {
+      shownKey.current = undefined;
+      return;
+    }
+    const previous = shownKey.current;
+    shownKey.current = focusKey;
+    // The first content gets Radix's initial focus; later content changes move focus here.
+    if (previous === undefined || previous === focusKey) return;
+    bodyRef.current?.scrollTo?.({ top: 0 });
+    titleRef.current?.focus();
+  }, [open, focusKey]);
   const [dirtyIds, setDirtyIds] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<(() => void) | null>(null);
   const set = useCallback((id: string, dirty: boolean) => {
@@ -122,7 +144,13 @@ export function SideDrawer({
               </button>
             )}
             <div className="min-w-0 flex-1">
-              <Dialog.Title className="ui-section-title truncate">{title}</Dialog.Title>
+              <Dialog.Title
+                ref={titleRef}
+                tabIndex={-1}
+                className="ui-section-title truncate outline-none"
+              >
+                {title}
+              </Dialog.Title>
               {description ? (
                 <Dialog.Description className="mt-1 text-sm text-fg-muted">
                   {description}
@@ -172,6 +200,7 @@ export function SideDrawer({
           )}
           <UnsavedContext.Provider value={registry}>
             <div
+              ref={bodyRef}
               className="min-h-0 flex-1 overflow-y-auto px-5 py-5"
               data-testid={`${testId}-body`}
             >

@@ -32,13 +32,15 @@ class CallbackAlreadyReserved(Conflict):
     default_message = "Finish or release your current callback first."
 
 
-def list_for_agent(agent, *, include_test: bool = True, limit: int = 50) -> list[Callback]:
-    """Open callbacks plus the one this agent has reserved, oldest first."""
+def list_for_agent(agent, *, limit: int = 50) -> list[Callback]:
+    """Open callbacks plus the one this agent has reserved, oldest first; only callbacks of the
+    current mode (test callbacks only while the test adapter is active, O-03)."""
+    from apps.calls import scope
+
     qs = Callback.objects.filter(
-        Q(status=Callback.OPEN) | Q(status=Callback.RESERVED, reserved_by=agent)
+        Q(status=Callback.OPEN) | Q(status=Callback.RESERVED, reserved_by=agent),
+        **scope.callback_filter(),
     ).select_related("source_call")
-    if not include_test:
-        qs = qs.filter(is_test=False)
     return list(qs.order_by("created_at", "id")[: max(1, min(limit, 100))])
 
 
@@ -56,6 +58,10 @@ def reserve(agent, callback_id, now: datetime | None = None) -> Callback:
     try:
         with transaction.atomic():
             callback = _lock(callback_id)
+            from apps.calls import scope
+
+            if callback.is_test != scope.test_mode():
+                raise CallbackUnavailable()  # never mix test and real callbacks (O-03)
             if callback.status == Callback.RESERVED and callback.reserved_by_id == agent.pk:
                 callback.reserved_until = now + timedelta(seconds=seconds)
                 callback.save(update_fields=["reserved_until", "updated_at"])

@@ -1,5 +1,7 @@
 """Audit log API: read-only, Super Admin (audit.view_auditevent)."""
 
+import uuid
+
 from rest_framework.pagination import CursorPagination
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -9,6 +11,7 @@ from apps.accounts.permissions import CanViewAudit
 from apps.audit.api.serializers import AuditEventSerializer
 from apps.audit.models import Outcome
 from apps.audit.selectors import audit_events
+from apps.core.errors import DomainError
 
 
 class AuditPagination(CursorPagination):
@@ -24,6 +27,13 @@ class AuditEventListView(APIView):
     def get(self, request: Request) -> Response:
         params = request.query_params
         outcome = params.get("outcome", "")
+        for name in ("actor", "user"):  # S-07: a malformed identifier is a 400, never a 500
+            value = params.get(name)
+            if value:
+                try:
+                    uuid.UUID(value)
+                except ValueError:
+                    raise DomainError(code="invalid_filter", fields={name: ["invalid"]}) from None
         qs = audit_events(
             actor_id=params.get("actor") or None,
             target_type="accounts.user" if params.get("user") else None,

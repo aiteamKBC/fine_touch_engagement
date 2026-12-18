@@ -508,8 +508,8 @@ class GuestCheckoutMigrationTests(SimpleTestCase):
     def test_contract_version_matches(self):
         # crm.0004 introduced 2.0.0; crm.0005 (historical import, B039) 2.1.0; crm.0006
         # (multi-channel registry and catalogue, B040/T028) 2.2.0; crm.0007 (channel provenance)
-        # 2.3.0 (deployed); crm.0008 (website purchase stages, prepared 2026-12-16, not
-        # applied) 2.4.0.
+        # 2.3.0; crm.0008 (website purchase stages) 2.4.0, the deployed contract (applied
+        # 2026-12-17).
         self.assertEqual(M4.CONTRACT_VERSION, "2.0.0")
         self.assertIn("'2.0.0'", M4.CONTRACT)
         m5 = importlib.import_module("apps.crm.migrations.0005_historical_import_operations")
@@ -518,11 +518,12 @@ class GuestCheckoutMigrationTests(SimpleTestCase):
         self.assertEqual(m6.CONTRACT_VERSION, "2.2.0")
         self.assertIn(m5.CONTRACT, m6.Migration.operations[-1].reverse_sql)
         m7 = importlib.import_module("apps.crm.migrations.0007_channel_provenance_and_test_review")
-        # The deployed contract (vocabulary) is 2.3.0 until crm.0008 (prepared) is applied.
-        self.assertEqual(m7.CONTRACT_VERSION, v.CONTRACT_VERSION)
-        self.assertIn(f"'{v.CONTRACT_VERSION}'", m7.CONTRACT)
+        self.assertEqual(m7.CONTRACT_VERSION, "2.3.0")
+        self.assertIn("'2.3.0'", m7.CONTRACT)
         self.assertIn(m6.CONTRACT, m7.Migration.operations[-1].reverse_sql)
         m8 = importlib.import_module("apps.crm.migrations.0008_channel_purchase_lifecycle")
+        # The deployed contract (vocabulary) is the latest applied migration's: crm.0008.
+        self.assertEqual(m8.CONTRACT_VERSION, v.CONTRACT_VERSION)
         self.assertEqual(m8.CONTRACT_VERSION, "2.4.0")
         self.assertIn("'2.4.0'", m8.CONTRACT)
         self.assertIn(m7.CONTRACT, m8.Migration.operations[-1].reverse_sql)

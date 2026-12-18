@@ -22,9 +22,8 @@ import time
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from apps.business import lifecycle
 from apps.channel_mirror import spec
-from apps.channel_sync import engine, identity, integrity, matcher, outbound, source_db
+from apps.channel_sync import engine, identity, integrity, matcher, source_db, tasks
 from apps.channel_sync.models import Source, TableState
 
 CHANNELS = [c.code for c in spec.CHANNELS]
@@ -108,14 +107,9 @@ class Command(BaseCommand):
         while True:
             for code in self._channels(channel):
                 try:
-                    result = engine.consume(code)
-                    if result.status in ("applied", "reconciled"):
-                        identity.resolve(code)
-                        identity.detect_changes(code)
-                        lifecycle.qualify_safely(channel=code)
-                    delivered = outbound.deliver_due(code)
+                    status, delivered = tasks.run_cycle(code)  # same cycle as the worker (Y-03)
                     self.stdout.write(
-                        f"{timezone.now():%H:%M:%S} {code}: {result.status} events={result.events} outbound={delivered}"
+                        f"{timezone.now():%H:%M:%S} {code}: {status} outbound={delivered}"
                     )
                 except Exception as exc:  # report and continue with the next cycle
                     self.stderr.write(

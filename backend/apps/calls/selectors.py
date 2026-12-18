@@ -27,6 +27,7 @@ from django.db.models import Avg, Count, DurationField, ExpressionWrapper, F, Ma
 
 from apps.accounts.selectors import active_users_with_permission
 from apps.calls import lifecycle as lc
+from apps.calls import scope
 from apps.calls.models import Call, Callback, CallOutcome
 from apps.presence import lifecycle as presence_lc
 from apps.presence import selectors as presence_selectors
@@ -228,7 +229,9 @@ def overview(now: datetime) -> dict:
         "test_calls_today": Call.objects.filter(
             started_at__gte=day_start, provider=TEST_PROVIDER, leg=lc.LEG_CUSTOMER
         ).count(),
-        "open_callbacks": Callback.objects.filter(status__in=Callback.ACTIVE_STATUSES).count(),
+        "open_callbacks": Callback.objects.filter(
+            status__in=Callback.ACTIVE_STATUSES, **scope.callback_filter()
+        ).count(),
         "average_talk_seconds": None if average_talk is None else int(average_talk.total_seconds()),
     }
     recent = list(Call.objects.select_related("agent").order_by("-started_at", "-id")[:8])

@@ -70,7 +70,7 @@ class QualifyingPurchaseTests(SimpleTestCase):
             figures,
         )
         self.assertIn(
-            "FILTER (WHERE NOT s.is_register_record AND s.source_system = 'historical_import'))::int AS historical_sales",
+            "FILTER (WHERE s.is_order AND s.source_system = 'historical_import'))::int AS historical_sales",
             figures,
         )
 
@@ -167,7 +167,7 @@ class StatusBreakdownTests(SimpleTestCase):
         self.assertEqual(result["historical"]["orders"], 4)
         self.assertIsNone(result["historical"]["currency"])  # never assumed
         self.assertEqual(result["historical"]["rows"][0]["orders_share"], "75.0")
-        self.assertIn("AND NOT s.is_register_record", sql)  # register rows are not orders
+        self.assertIn("AND s.is_order", sql)  # register rows and return entries are not orders
         self.assertIn("THEN 'historical' ELSE 'website' END AS scope", sql)
 
     def test_share_is_exact_and_none_without_a_denominator(self):
@@ -245,7 +245,7 @@ class DrillDownFilterTests(SimpleTestCase):
                 ["cancelled", "returned"],
                 "s.financial_class = ANY (%(financial_classes)s)",
             ),
-            "orders_only": (True, "AND NOT s.is_register_record"),
+            "orders_only": (True, "AND s.is_order"),
             "receivable": ("due", "s.financial_class = 'confirmed' AND s.receivable_amount > 0"),
             "suspected_test": (True, "s.is_suspected_test = %(suspected_test)s"),
             "qualifying_only": (True, "AND s.is_qualifying_purchase"),

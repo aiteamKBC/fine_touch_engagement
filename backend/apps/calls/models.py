@@ -372,11 +372,12 @@ class Callback(models.Model):
                 | Q(status__in=("completed", "cancelled"), closed_at__isnull=False),
                 name="calls_callback_closed_consistent",
             ),
-            # One active callback per number: a repeated missed call updates it.
+            # One active callback per number and kind (real or test, O-02): a repeated missed
+            # call updates it; a test call never counts on the callback of a real customer.
             models.UniqueConstraint(
-                fields=["number_e164"],
+                fields=["number_e164", "is_test"],
                 condition=Q(status__in=("open", "reserved")),
-                name="calls_callback_one_active_per_number",
+                name="calls_callback_one_active_per_number_kind",
             ),
             # Preview dialling: an agent works on one callback at a time.
             models.UniqueConstraint(

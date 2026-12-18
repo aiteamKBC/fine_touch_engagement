@@ -14,7 +14,7 @@ from django.db.models import Count, Max, Min
 from django.utils import timezone
 
 from apps.accounts.selectors import active_users_with_permission
-from apps.calls import dispatch, engine, maintenance, realtime
+from apps.calls import dispatch, engine, maintenance, realtime, scope
 from apps.calls import lifecycle as lc
 from apps.calls.config import get_config
 from apps.calls.models import Call, Callback, CallEvent
@@ -107,7 +107,9 @@ def telephony_diagnostics() -> dict:
             if oldest is None
             else max(0, int((now - oldest).total_seconds())),
             "lines_in_use": dispatch.lines_in_use(),
-            "open_callbacks": Callback.objects.filter(status__in=Callback.ACTIVE_STATUSES).count(),
+            "open_callbacks": Callback.objects.filter(
+                status__in=Callback.ACTIVE_STATUSES, **scope.callback_filter()
+            ).count(),
         },
         "agents": {"by_state": by_state, "devices": devices, "rows": agent_rows},
         "realtime": {

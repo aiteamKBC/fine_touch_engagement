@@ -36,10 +36,21 @@ def channels() -> list[dict]:
     )
 
 
+# Source scopes of the Global Channel Selector besides the channels themselves (owner decision
+# 2026-12-18, "Financial Source Separation"): every website together, or historical data only.
+# `websites` becomes channel None + source `channels` (serializers); `historical` stays a channel
+# value: sale_filter turns it into the historical rows, and website-only records (products,
+# quotations, reviews) match nothing under it, which is exact: the history has none.
+WEBSITES_SCOPE = "websites"
+HISTORICAL_SCOPE = "historical"
+
+
 def validate_channel(value: str | None) -> str | None:
     value = (value or "").strip()
     if value in ("", "all"):
         return None
+    if value in (WEBSITES_SCOPE, HISTORICAL_SCOPE):
+        return value
     if value not in {c["code"] for c in channels()}:
         raise DomainError(code="invalid_channel", fields={"channel": ["invalid_channel"]})
     return value
@@ -120,7 +131,11 @@ def sale_filter(
     params: dict = {}
     if not include_test:
         clauses.append(f"NOT {alias}.is_test")
-    if channel:
+    if channel == HISTORICAL_SCOPE:
+        clauses.append(f"{alias}.source_system = 'historical_import'")
+    elif channel == WEBSITES_SCOPE:
+        clauses.append(f"{alias}.channel_code IS NOT NULL")
+    elif channel:
         clauses.append(f"{alias}.channel_code = %(f_channel)s")
         params["f_channel"] = channel
     elif source == SOURCE_HISTORICAL:
@@ -201,7 +216,8 @@ def status_breakdown(where: str, params: dict) -> dict:
 
     Website orders are grouped by unified order status and financial class, with the source
     statuses mapped to them; historical sales by their B039 financial class (the ledger has payment
-    states only). Register rows are not orders and are left out. `orders_share` is the share of the
+    states only). Register rows and historical return entries are not purchase orders and are left
+    out (C-02; the return entries are reported apart as `historical_return_entries`). `orders_share` is the share of the
     scope's orders, `value_share` of the scope's order value (None when that value is not positive)."""
     data = rows(
         f"""SELECT {_SCOPE} AS scope,
@@ -215,7 +231,7 @@ def status_breakdown(where: str, params: dict) -> dict:
                    (count(*) FILTER (WHERE s.is_suspected_test))::int AS suspected_test_orders,
                    CASE WHEN count(*) FILTER (WHERE s.currency IS NULL) = 0 AND count(DISTINCT s.currency) = 1
                         THEN min(s.currency) END AS currency
-              FROM {FACTS} s WHERE {where} AND NOT s.is_register_record
+              FROM {FACTS} s WHERE {where} AND s.is_order
              GROUP BY 1, 2, 3 ORDER BY 1 DESC, 5 DESC, 2""",
         params,
     )
@@ -257,10 +273,25 @@ def buyers_sql(where: str) -> str:
                  FROM {FACTS} s WHERE {where} AND s.is_qualifying_purchase GROUP BY s.customer_id"""
 
 
-def customer_metrics(*, channel, date_from, date_to) -> dict:
+def directory_scope(channel: str | None, source: str = SOURCE_ALL, alias: str = "d") -> str:
+    """Customers (unified.customer_directory) belonging to the selected channel or source scope:
+    a channel → customers known to it; websites → known to any channel; historical → customers
+    with historical sales records. Parameter `channel`."""
+    if channel == HISTORICAL_SCOPE or (not channel and source == SOURCE_HISTORICAL):
+        return (
+            f"EXISTS (SELECT 1 FROM sales_history.sale h WHERE h.customer_id = {alias}.customer_id)"
+        )
+    if channel == WEBSITES_SCOPE or (not channel and source == SOURCE_CHANNELS):
+        return f"cardinality({alias}.channel_codes) > 0"
+    return f"(%(channel)s::text IS NULL OR %(channel)s::text = ANY ({alias}.channel_codes))"
+
+
+def customer_metrics(*, channel, date_from, date_to, source=SOURCE_ALL) -> dict:
     """CRM contacts (all-time, active, every stage) and buyers / repeat buyers (customers with
     qualifying purchases in the selected channel and period, counted once per CRM customer)."""
-    where, params = sale_filter(channel=channel, date_from=date_from, date_to=date_to)
+    where, params = sale_filter(
+        channel=channel, source=source, date_from=date_from, date_to=date_to
+    )
     buyers = one(
         f"""SELECT count(*)::int AS buyers,
                    (count(*) FILTER (WHERE b.purchases >= 2))::int AS repeat_buyers,
@@ -275,7 +306,8 @@ def customer_metrics(*, channel, date_from, date_to) -> dict:
                   (count(*) FILTER (WHERE d.lifecycle_stage = 'customer'))::int AS customers,
                   (count(*) FILTER (WHERE d.lifecycle_stage = 'repeat_customer'))::int AS repeat_customers
              FROM unified.customer_directory d
-            WHERE d.status = 'active' AND (%(channel)s::text IS NULL OR %(channel)s::text = ANY (d.channel_codes))""",
+            WHERE d.status = 'active' AND """
+        + directory_scope(channel, source),
         {"channel": channel},
     )
     return {**contacts, **buyers}
@@ -289,10 +321,16 @@ def top_products(where: str, params: dict) -> dict:
     (historical ledger sales have none); line values exclude shipping."""
     items = rows(
         f"""SELECT {TOP_PRODUCT_REF} AS product_ref,
-                   l.product_key, l.master_product_id,
+                   -- One row per master product (C-04): its channel listings are merged, exactly
+                   -- as the drill-down merges them by product_ref. product_key is kept only when
+                   -- the row has a single listing.
+                   CASE WHEN count(DISTINCT l.product_key) = 1 THEN min(l.product_key) END AS product_key,
+                   (array_agg(l.master_product_id) FILTER (WHERE l.master_product_id IS NOT NULL))[1]
+                     AS master_product_id,
+                   count(DISTINCT l.product_key)::int AS listings,
                    max(coalesce(l.title_ar, l.title_en)) AS title_ar,
                    max(l.title_en) AS title_en,
-                   max(l.channel_code) AS channel_code,
+                   CASE WHEN count(DISTINCT l.channel_code) = 1 THEN min(l.channel_code) END AS channel_code,
                    coalesce(sum(l.quantity), 0)::int AS units,
                    coalesce(sum(l.line_total), 0) AS value,
                    count(DISTINCT s.sale_key)::int AS orders,
@@ -300,7 +338,7 @@ def top_products(where: str, params: dict) -> dict:
               FROM unified.sale_line l JOIN {FACTS} s ON s.sale_key = l.sale_key
              WHERE {where} AND s.financial_class = 'confirmed' AND l.product_key IS NOT NULL
                AND l.removed_at_source IS NULL
-             GROUP BY 1, 2, 3 ORDER BY value DESC NULLS LAST, 1 LIMIT 8""",
+             GROUP BY 1 ORDER BY value DESC NULLS LAST, 1 LIMIT 8""",
         params,
     )
     coverage = one(
@@ -359,9 +397,17 @@ def work_counts(channel: str | None) -> dict:
     )
 
 
-def dashboard(*, channel: str | None, date_from: date | None, date_to: date | None) -> dict:
-    where, params = sale_filter(channel=channel, date_from=date_from, date_to=date_to)
-    figures = totals(channel=channel, source=SOURCE_ALL, date_from=date_from, date_to=date_to)
+def dashboard(
+    *,
+    channel: str | None,
+    date_from: date | None,
+    date_to: date | None,
+    source: str = SOURCE_ALL,
+) -> dict:
+    where, params = sale_filter(
+        channel=channel, source=source, date_from=date_from, date_to=date_to
+    )
+    figures = totals(channel=channel, source=source, date_from=date_from, date_to=date_to)
     by_source = _grouped(
         f"""SELECT coalesce(s.channel_code, 'historical') AS source, {figures_sql()}
               FROM {FACTS} s WHERE {where} GROUP BY 1 ORDER BY 1""",
@@ -375,14 +421,14 @@ def dashboard(*, channel: str | None, date_from: date | None, date_to: date | No
                    (count(*) FILTER (WHERE s.financial_class = 'confirmed'))::int AS confirmed_sales,
                    coalesce(sum(s.receivable_amount) FILTER (WHERE s.financial_class = 'confirmed'), 0) AS receivables_value,
                    count(*)::int AS orders
-              FROM {FACTS} s WHERE {where} AND s.sale_date IS NOT NULL AND NOT s.is_register_record
+              FROM {FACTS} s WHERE {where} AND s.sale_date IS NOT NULL AND s.is_order
              GROUP BY 1, 2 ORDER BY 1, 2""",
         params,
     )
     undated = one(
         f"""SELECT (count(*) FILTER (WHERE s.financial_class = 'confirmed'))::int AS confirmed_sales,
                    coalesce(sum(s.net_amount) FILTER (WHERE s.financial_class = 'confirmed'), 0) AS confirmed_sales_value
-              FROM {FACTS} s WHERE {where} AND s.sale_date IS NULL AND NOT s.is_register_record""",
+              FROM {FACTS} s WHERE {where} AND s.sale_date IS NULL AND s.is_order""",
         params,
     )
     products = top_products(where, params)
@@ -392,9 +438,15 @@ def dashboard(*, channel: str | None, date_from: date | None, date_to: date | No
         "status_breakdown": status_breakdown(where, params),
         "monthly": monthly,
         "monthly_undated": undated,
+        "undated": undated_records(
+            channel=channel, source=source, date_from=date_from, date_to=date_to
+        ),
         "top_products": products["items"],
         "product_coverage": products["coverage"],
-        "customers": customer_metrics(channel=channel, date_from=date_from, date_to=date_to),
+        "customers": customer_metrics(
+            channel=channel, source=source, date_from=date_from, date_to=date_to
+        ),
+        "source": HISTORICAL_SCOPE if channel == HISTORICAL_SCOPE else source,
         "work": work_counts(channel),
         "suspected_related_customers": len(suspected_related_customers(channel)),
         "data_sources": data_sources(),
@@ -481,14 +533,17 @@ def sales_report(*, channel, source, date_from, date_to, group: str) -> dict:
     by_payment_method = rows(
         f"""SELECT {PAYMENT_METHOD_KEY} AS payment_method, count(*)::int AS orders,
                    coalesce(sum(s.net_amount), 0) AS order_value
-              FROM {FACTS} s WHERE {where} AND NOT s.is_register_record GROUP BY 1 ORDER BY 3 DESC""",
+              FROM {FACTS} s WHERE {where} AND s.is_order GROUP BY 1 ORDER BY 3 DESC""",
         params,
     )
     figures = totals(channel=channel, source=source, date_from=date_from, date_to=date_to)
+    # Confirmed test records the same filters would otherwise include (F-07).
+    test_where, test_params = sale_filter(
+        channel=channel, source=source, date_from=date_from, date_to=date_to, include_test=True
+    )
     excluded_tests = one(
-        "SELECT count(*)::int AS n FROM unified.sale s WHERE s.is_test"
-        + (" AND s.channel_code = %(c)s" if channel else ""),
-        {"c": channel},
+        f"SELECT count(*)::int AS n FROM unified.sale s WHERE {test_where} AND s.is_test",
+        test_params,
     )["n"]
     return {
         "totals": figures,
@@ -497,7 +552,30 @@ def sales_report(*, channel, source, date_from, date_to, group: str) -> dict:
         "by_source": by_source,
         "by_payment_method": by_payment_method,
         "excluded_test_records": excluded_tests,
+        "undated": undated_records(
+            channel=channel, source=source, date_from=date_from, date_to=date_to
+        ),
     }
+
+
+def undated_records(*, channel, source, date_from, date_to) -> dict:
+    """Records without a sale date in the scope (F-06). Dates are never invented: under a date
+    range these records cannot be placed in it and are excluded, so the count is reported with
+    `excluded_by_date_range` and the records can be listed (`sales(undated=True)`) for manual date
+    completion through the historical correction capability."""
+    where, params = sale_filter(channel=channel, source=source)
+    data = one(
+        f"""SELECT count(*)::int AS records,
+                   (count(*) FILTER (WHERE s.is_order))::int AS orders,
+                   (count(*) FILTER (WHERE s.is_register_record))::int AS register_records,
+                   (count(*) FILTER (WHERE s.is_historical_return_entry))::int AS historical_return_entries,
+                   (count(*) FILTER (WHERE s.financial_class = 'confirmed'))::int AS confirmed_sales,
+                   (count(*) FILTER (WHERE s.source_system = 'historical_import'))::int AS historical_records
+              FROM {FACTS} s WHERE {where} AND s.sale_date IS NULL""",
+        params,
+    )
+    data["excluded_by_date_range"] = bool(date_from or date_to) and data["records"] > 0
+    return data
 
 
 # --- sales, payments --------------------------------------------------------------------------
@@ -523,6 +601,7 @@ def sales(
     include_test=False,
     financial_classes=None,
     orders_only=False,
+    undated=False,
     receivable=None,
     collection=None,
     suspected_test=None,
@@ -537,8 +616,9 @@ def sales(
 ) -> dict:
     """Sales and orders, with the summary computed over every matching record (not the page).
 
-    Drill-down filters (dashboard): `financial_classes` (several classes), `orders_only` (no
-    register rows), `receivable` (`due`: amount due > 0; `due_or_unverified`: also confirmed sales
+    Drill-down filters (dashboard): `financial_classes` (several classes), `orders_only` (purchase
+    orders: no register rows, no historical return entries; C-02), `undated` (records without a
+    sale date, F-06; combine it with no date range), `receivable` (`due`: amount due > 0; `due_or_unverified`: also confirmed sales
     whose amount due cannot be verified), `collection` (`completed_collected`: confirmed sales with
     money recorded as collected; `refund_review`: returned orders with money recorded as collected
     and no refund record), `suspected_test` (True/False), `qualifying_only`
@@ -557,7 +637,9 @@ def sales(
         where += " AND s.financial_class = ANY (%(financial_classes)s)"
         params["financial_classes"] = list(financial_classes)
     if orders_only:
-        where += " AND NOT s.is_register_record"
+        where += " AND s.is_order"
+    if undated:
+        where += " AND s.sale_date IS NULL"
     if receivable == "due":
         where += " AND s.financial_class = 'confirmed' AND s.receivable_amount > 0"
     elif receivable == "due_or_unverified":
@@ -608,6 +690,7 @@ def sales(
                    s.sale_at, s.sale_date, s.currency, s.net_amount, s.order_status, s.source_order_status,
                    s.payment_status, s.source_payment_status, s.is_confirmed_sale, s.confirmation_decided,
                    s.financial_class, s.collected_amount, s.receivable_amount, s.is_register_record,
+                   s.is_historical_return_entry, s.is_order,
                    s.verified_collected_amount, s.collection_basis, s.has_refund_record,
                    s.is_suspected_test, s.is_qualifying_purchase, s.payment_method, s.is_test,
                    s.shipping_amount, count(*) OVER () AS _total
@@ -686,6 +769,41 @@ def sale_detail(sale_key: str, *, with_contact: bool) -> dict:
         "contact": contact,
         "identity_review": sale_identity_review(sale),
         "financial": financial_actions.financial_summary(sale, payments),
+        "history": historical_record(sale),
+    }
+
+
+def historical_record(sale: dict) -> dict | None:
+    """A historical sale's correctable values as stored, the value of each corrected field as
+    imported, and its correction history (owner decision 2026-12-18, section 7). None for website
+    orders: they are corrected at their website, never in the CRM."""
+    if sale.get("source_system") != finance.HISTORICAL:
+        return None
+    from apps.sales_history import corrections
+    from apps.sales_history import vocabulary as hv
+
+    values = one(
+        f"""SELECT {", ".join("h." + f for f in hv.CORRECTABLE_FIELDS)}, h.source_layout,
+                   h.date_as_recorded, h.date_interpretation, h.source_page_reference
+              FROM sales_history.sale h WHERE h.id = %(id)s""",
+        {"id": sale["source_pk"]},
+    )
+    if values is None:
+        return None
+    ready = corrections.available()
+    return {
+        "corrections_available": ready,
+        "values": {f: corrections.as_text(values[f]) for f in hv.CORRECTABLE_FIELDS},
+        "source_layout": values["source_layout"],
+        "date_as_recorded": values["date_as_recorded"],
+        "date_interpretation": values["date_interpretation"],
+        "source_page_reference": values["source_page_reference"],
+        "original_values": corrections.original_values(sale["source_pk"]) if ready else {},
+        "corrections": corrections.history(sale["source_pk"]) if ready else [],
+        "options": {
+            "payment_status": list(hv.PAYMENT_STATUSES),
+            "payment_method_code": list(hv.PAYMENT_METHOD_CODES),
+        },
     }
 
 
@@ -827,11 +945,14 @@ def buyers(
     page=1,
     page_size=25,
     with_sales=False,
+    source=SOURCE_ALL,
 ) -> dict:
     """Customers with qualifying purchases in the channel and period (dashboard Buyers and Repeat
     buyers): one row per CRM customer with its purchase count; the summary covers every buyer.
     `product_key` (Product 360): only purchases with a line of that channel product."""
-    where, params = sale_filter(channel=channel, date_from=date_from, date_to=date_to)
+    where, params = sale_filter(
+        channel=channel, source=source, date_from=date_from, date_to=date_to
+    )
     if product_key:
         where += f" AND {PRODUCT_LINE}"
         params["product_key"] = product_key
@@ -864,12 +985,22 @@ def buyers(
 
 
 def product_sales(
-    *, channel, date_from, date_to, product_ref=None, product_key=None, page=1, page_size=25
+    *,
+    channel,
+    date_from,
+    date_to,
+    product_ref=None,
+    product_key=None,
+    page=1,
+    page_size=25,
+    source=SOURCE_ALL,
 ) -> dict:
     """The confirmed sale lines behind one top-products entry (same key and rules: confirmed sales,
     product lines only, line values without shipping). `product_key` instead lists the lines of
     one channel product (Product 360 units, value and completed orders)."""
-    where, params = sale_filter(channel=channel, date_from=date_from, date_to=date_to)
+    where, params = sale_filter(
+        channel=channel, source=source, date_from=date_from, date_to=date_to
+    )
     if product_key:
         match = "l.product_key = %(product_key)s"
         params["product_key"] = product_key
@@ -905,8 +1036,11 @@ CUSTOMER_SORTS = {
     "name": "d.display_name",
     "created": "d.created_at",
     "sales_value": "fs.confirmed_sales_value",
-    "last_sale": "d.last_sale_date",
+    # The list shows the last sale under the financial rules and the selected scope (F-07).
+    "last_sale": "fs.last_sale_date",
 }
+# Sorts that reveal sales information: only with business.view_sales (S-01).
+CUSTOMER_SALES_SORTS = frozenset({"sales_value", "last_sale"})
 
 
 def customers(
@@ -919,9 +1053,13 @@ def customers(
     page=1,
     page_size=25,
     with_sales=False,
+    source=SOURCE_ALL,
 ) -> dict:
+    """Customer directory. The sales columns and the sales sorts follow the selected channel and
+    source scope (C-03) and are only available with sales access: without it the sales sorts are
+    ignored, so a ranking by spend cannot be inferred from the order of the list (S-01, D13)."""
     params: dict = {"channel": channel, "status": status or cv.ACTIVE}
-    where = "d.status = %(status)s AND (%(channel)s::text IS NULL OR %(channel)s::text = ANY (d.channel_codes))"
+    where = "d.status = %(status)s AND " + directory_scope(channel, source)
     if stage:
         where += " AND d.lifecycle_stage = %(stage)s"
         params["stage"] = stage
@@ -932,25 +1070,37 @@ def customers(
                            AND (cp.value ILIKE %(like)s OR (%(digits)s::text IS NOT NULL
                                 AND regexp_replace(cp.value, '\\D', '', 'g') LIKE '%%' || %(digits)s::text || '%%'))))"""
         params.update(like=like, digits=digits.lstrip("0") if digits else None)
-    order = _sort(sort, CUSTOMER_SORTS, "-created")
+    allowed_sorts = (
+        CUSTOMER_SORTS
+        if with_sales
+        else {k: v for k, v in CUSTOMER_SORTS.items() if k not in CUSTOMER_SALES_SORTS}
+    )
+    order = _sort(sort, allowed_sorts, "-created")
     sales_cols = (
         """coalesce(fs.sales, 0) AS sales, coalesce(fs.historical_sales, 0) AS historical_sales,
            coalesce(fs.register_records, 0) AS register_records,
-           coalesce(fs.confirmed_sales_value, 0) AS confirmed_sales_value, fs.last_sale_date,"""
+           CASE WHEN coalesce(fs.confirmed_sales, 0) = 0 THEN 0 ELSE fs.confirmed_sales_value END
+             AS confirmed_sales_value,
+           coalesce(fs.confirmed_without_amount, 0) AS confirmed_without_amount, fs.last_sale_date,"""
         if with_sales
         else ""
     )
+    scope_where, scope_params = sale_filter(channel=channel, source=source, alias="f")
+    params.update(scope_params)
     # Sales per customer under the financial rules (finance.py): register rows are not sales and
     # only confirmed sales count toward the value (unified.customer_directory predates B039/Option A).
     per_customer = f"""LEFT JOIN (
         SELECT f.customer_id,
-               (count(*) FILTER (WHERE NOT f.is_register_record))::int AS sales,
-               (count(*) FILTER (WHERE NOT f.is_register_record AND f.source_system = 'historical_import'))::int AS historical_sales,
+               (count(*) FILTER (WHERE f.is_order))::int AS sales,
+               (count(*) FILTER (WHERE f.is_order AND f.source_system = 'historical_import'))::int AS historical_sales,
                (count(*) FILTER (WHERE f.is_register_record))::int AS register_records,
+               (count(*) FILTER (WHERE f.financial_class = 'confirmed'))::int AS confirmed_sales,
+               (count(*) FILTER (WHERE f.financial_class = 'confirmed' AND f.net_amount IS NULL))::int
+                 AS confirmed_without_amount,
                sum(f.net_amount) FILTER (WHERE f.financial_class = 'confirmed') AS confirmed_sales_value,
-               max(f.sale_date) FILTER (WHERE NOT f.is_register_record) AS last_sale_date
+               max(f.sale_date) FILTER (WHERE f.is_order) AS last_sale_date
           FROM {FACTS} f
-         WHERE f.customer_id IS NOT NULL AND NOT f.is_test AND f.removed_at_source IS NULL
+         WHERE f.customer_id IS NOT NULL AND {scope_where}
          GROUP BY f.customer_id) fs ON fs.customer_id = d.customer_id"""
     return paged(
         f"""SELECT d.customer_id, d.customer_type, d.display_name, d.status, d.lifecycle_stage, d.source_system,
@@ -964,7 +1114,12 @@ def customers(
 
 
 def customer_profile(
-    customer_id: UUID, *, with_sales: bool, with_review: bool = False, channel: str | None = None
+    customer_id: UUID,
+    *,
+    with_sales: bool,
+    with_review: bool = False,
+    channel: str | None = None,
+    source: str = SOURCE_ALL,
 ) -> dict:
     """Customer 360 header, contacts and summary. The summary uses the dashboard rules (test
     records excluded) for the selected channel, or every channel and historical sales when none
@@ -1000,11 +1155,11 @@ def customer_profile(
         "SELECT * FROM unified.customer_channel WHERE customer_id = %(id)s ORDER BY channel_code",
         {"id": customer_id},
     )
-    where, params = sale_filter(channel=channel)
+    where, params = sale_filter(channel=channel, source=source)
     figures = one(
         f"""SELECT {figures_sql()},
-                   min(s.sale_date) FILTER (WHERE NOT s.is_register_record) AS first_sale_date,
-                   max(s.sale_date) FILTER (WHERE NOT s.is_register_record) AS last_sale_date
+                   min(s.sale_date) FILTER (WHERE s.is_order) AS first_sale_date,
+                   max(s.sale_date) FILTER (WHERE s.is_order) AS last_sale_date
               FROM {FACTS} s WHERE s.customer_id = %(id)s AND {where}""",
         {**params, "id": customer_id},
     )
@@ -1012,7 +1167,7 @@ def customer_profile(
         figures.update(
             payment_figures(
                 channel=channel,
-                source=SOURCE_ALL,
+                source=source,
                 date_from=None,
                 date_to=None,
                 customer_id=customer_id,
@@ -1055,7 +1210,10 @@ def customer_timeline(
                   f.financial_class, t.is_test, count(*) OVER () AS _total
              FROM unified.customer_360 t
              LEFT JOIN {FACTS} f ON t.entry_type = 'sale' AND f.sale_key = t.entry_key
-            WHERE t.customer_id = %(id)s AND (%(channel)s::text IS NULL OR t.channel_code = %(channel)s::text)
+            WHERE t.customer_id = %(id)s
+              AND (%(channel)s::text IS NULL OR t.channel_code = %(channel)s::text
+                   OR (%(channel)s::text = 'historical' AND t.source_system = 'historical_import')
+                   OR (%(channel)s::text = 'websites' AND t.channel_code IS NOT NULL))
               AND (%(entry_type)s::text IS NULL OR t.entry_type = %(entry_type)s::text)
             ORDER BY t.occurred_at DESC NULLS LAST, t.entry_key""",
         {"id": customer_id, "channel": channel, "entry_type": entry_type},

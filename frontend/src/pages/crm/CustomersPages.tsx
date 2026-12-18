@@ -57,6 +57,8 @@ import {
   ProfileTabs,
 } from "./Customer360";
 import { DrillProvider } from "./DashboardDrill";
+import { WebsiteAccounts } from "../../features/crm/WebsiteAccounts";
+import { unrecognised } from "../../lib/labels";
 
 const PAGE_SIZE = 25;
 
@@ -681,6 +683,7 @@ function CustomerContacts({
   return (
     <div className="space-y-6" data-testid="customer-contact-details">
       <ContactsCard customerId={customerId} contacts={data.contacts} canManage={canManage} />
+      <WebsiteAccounts customerId={customerId} canManage={canManage} />
       <Card title={t("crm.customers.addresses")}>
         {data.addresses.length === 0 ? (
           <p className="ui-hint">{t("crm.customer360.noAddresses")}</p>
@@ -761,14 +764,16 @@ function LifecycleNotice({
   const { t } = useTranslation();
   if (!check || check.qualifying_purchases === undefined) return null;
   const supported = check.supported_stage
-    ? t(`crm.stage.${check.supported_stage}`, { defaultValue: check.supported_stage })
+    ? t(`crm.stage.${check.supported_stage}`, {
+        defaultValue: unrecognised(t, check.supported_stage),
+      })
     : t("crm.drill.noPurchaseStage");
   if (check.consistent === false) {
     return (
       <Alert tone="warning">
         <p data-testid="lifecycle-unsupported">
           {t("crm.drill.lifecycleUnsupported", {
-            stage: t(`crm.stage.${stage}`, { defaultValue: stage }),
+            stage: t(`crm.stage.${stage}`, { defaultValue: unrecognised(t, stage) }),
             supported,
             count: check.qualifying_purchases,
           })}
@@ -781,7 +786,9 @@ function LifecycleNotice({
       <Alert tone="info">
         <p data-testid="lifecycle-pending">
           {t("crm.drill.lifecyclePending", {
-            stage: t(`crm.stage.${check.pending_stage}`, { defaultValue: check.pending_stage }),
+            stage: t(`crm.stage.${check.pending_stage}`, {
+              defaultValue: unrecognised(t, check.pending_stage),
+            }),
             count: check.qualifying_purchases,
           })}
         </p>
@@ -825,7 +832,9 @@ function ContactsCard({
         {contacts.map((contact) => (
           <li key={contact.id} className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-fg-muted">
-              {t(`crm.contactKind.${contact.kind}`, { defaultValue: contact.kind })}
+              {t(`crm.contactKind.${contact.kind}`, {
+                defaultValue: unrecognised(t, contact.kind),
+              })}
             </span>
             <Ltr>{contact.value}</Ltr>
             {contact.is_primary && (

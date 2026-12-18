@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, ShieldCheck } from "lucide-react";
+import { KeyRound, LogIn, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate } from "react-router";
@@ -8,13 +8,14 @@ import { Alert, Button, Card, ErrorAlert, Field, Spinner } from "../../component
 import {
   confirmMfaEnrollment,
   homePathFor,
+  logout,
   SESSION_QUERY_KEY,
   startMfaEnrollment,
   useSession,
   verifyMfa,
 } from "../../features/auth/api";
 import { ApiError } from "../../lib/http";
-import { nextPathFor } from "./LoginPage";
+import { nextPathFor, useReturnPath } from "./LoginPage";
 
 function useStepGuard(expected: "mfa_required" | "mfa_enrollment_required") {
   const session = useSession();
@@ -28,6 +29,37 @@ function useStepGuard(expected: "mfa_required" | "mfa_enrollment_required") {
   return null;
 }
 
+/**
+ * Leave the second sign-in step and start again, possibly with another account (owner request
+ * 2026-12-18). The pending sign-in is ended on the server (the session is flushed), so nothing of
+ * it can carry over to the next attempt; MFA itself is unchanged.
+ */
+export function SwitchAccountButton() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: logout,
+    onSettled: async () => {
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== SESSION_QUERY_KEY[0] });
+      queryClient.setQueryData(SESSION_QUERY_KEY, { state: "anonymous", user: null });
+      await navigate("/login", { replace: true });
+    },
+  });
+  return (
+    <Button
+      variant="secondary"
+      className="w-full"
+      disabled={mutation.isPending}
+      onClick={() => mutation.mutate()}
+      data-testid="switch-account"
+    >
+      <LogIn aria-hidden className="size-4" />
+      {t("auth.useDifferentAccount")}
+    </Button>
+  );
+}
+
 /** Sign-in step 2 for enrolled Super Admins: authenticator code or recovery code. */
 export function MfaVerifyPage() {
   const { t } = useTranslation();
@@ -36,12 +68,13 @@ export function MfaVerifyPage() {
   const [useRecovery, setUseRecovery] = useState(false);
   const [value, setValue] = useState("");
   const guard = useStepGuard("mfa_required");
+  const returnTo = useReturnPath();
 
   const mutation = useMutation({
     mutationFn: () => verifyMfa(useRecovery ? { recovery_code: value } : { code: value }),
     onSuccess: async (result) => {
       queryClient.setQueryData(SESSION_QUERY_KEY, result);
-      await navigate(nextPathFor(result), { replace: true });
+      await navigate(nextPathFor(result, returnTo), { replace: true });
     },
     onError: async (error) => {
       setValue("");
@@ -95,6 +128,7 @@ export function MfaVerifyPage() {
           </button>
         </form>
       </Card>
+      <SwitchAccountButton />
     </div>
   );
 }
@@ -108,13 +142,14 @@ export function MfaSetupPage() {
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [nextPath, setNextPath] = useState("/");
   const guard = useStepGuard("mfa_enrollment_required");
+  const returnTo = useReturnPath();
 
   const start = useMutation({ mutationFn: startMfaEnrollment });
   const confirm = useMutation({
     mutationFn: () => confirmMfaEnrollment(code),
     onSuccess: (result) => {
       setRecoveryCodes(result.recovery_codes);
-      setNextPath(nextPathFor(result));
+      setNextPath(nextPathFor(result, returnTo));
       // The session is updated only after the codes have been acknowledged.
     },
     onError: () => setCode(""),
@@ -201,6 +236,7 @@ export function MfaSetupPage() {
           </li>
         </ol>
       </Card>
+      <SwitchAccountButton />
     </div>
   );
 }

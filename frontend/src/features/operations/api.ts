@@ -15,7 +15,11 @@ export const agentPerformanceSchema = z.object({
   agent: person,
   offered: z.number(),
   missed_offers: z.number(),
+  /** Offers ended by the caller hanging up while ringing for the agent. */
+  offers_abandoned: z.number().optional().default(0),
   handled: z.number(),
+  /** Handled calls not ended yet: not part of the averages. */
+  handled_in_progress: z.number().optional().default(0),
   outbound_placed: z.number(),
   outbound_connected: z.number(),
   talk_seconds: z.number(),
@@ -44,6 +48,8 @@ export const analyticsSchema = z.object({
     longest_wait_seconds: z.number().nullable(),
     service_level_percent: z.number().nullable(),
     service_level_seconds: z.number(),
+    /** Transferred callers who hung up before the colleague answered (not in the queue figures). */
+    transfers_abandoned: z.number().optional().default(0),
   }),
   callbacks: z.object({ created: z.number(), completed: z.number(), open_now: z.number() }),
 });

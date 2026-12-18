@@ -126,6 +126,11 @@ export function PerformancePage() {
               open: n(data.callbacks.open_now),
             })}
           </p>
+          {data.queue.transfers_abandoned > 0 && (
+            <p className="ui-hint" data-testid="transfers-abandoned">
+              {t("performance.transfersAbandoned", { count: data.queue.transfers_abandoned })}
+            </p>
+          )}
           <Card title={t("performance.agents")}>
             {data.agents.length === 0 ? (
               <EmptyState icon={BarChart3}>{t("performance.noAgents")}</EmptyState>
@@ -138,6 +143,7 @@ export function PerformancePage() {
                       <th>{t("performance.offered")}</th>
                       <th>{t("performance.handled")}</th>
                       <th>{t("performance.missedOffers")}</th>
+                      <th>{t("performance.offersAbandoned")}</th>
                       <th>{t("performance.outbound")}</th>
                       <th>{t("performance.averageTalk")}</th>
                       <th>{t("performance.averageHandle")}</th>
@@ -177,8 +183,16 @@ export function PerformancePage() {
                           )}
                         </td>
                         <td className="tabular-nums">{n(row.offered)}</td>
-                        <td className="tabular-nums">{n(row.handled)}</td>
+                        <td className="tabular-nums">
+                          {n(row.handled)}
+                          {row.handled_in_progress > 0 && (
+                            <span className="block text-xs text-fg-muted">
+                              {t("performance.inProgress", { count: row.handled_in_progress })}
+                            </span>
+                          )}
+                        </td>
                         <td className="tabular-nums">{n(row.missed_offers)}</td>
+                        <td className="tabular-nums">{n(row.offers_abandoned)}</td>
                         <td className="tabular-nums">
                           {n(row.outbound_connected)} / {n(row.outbound_placed)}
                         </td>

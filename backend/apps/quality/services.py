@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.audit.services import record
@@ -97,9 +98,18 @@ def save_evaluation(
     return evaluation
 
 
-def evaluations_of_call(call_id) -> list[QualityEvaluation]:
+def visible_to(viewer):
+    """Evaluations a viewer may see (O-06, 2026-12-18; T026): submitted evaluations, and drafts
+    only of their own. A draft is the evaluator's unfinished work: no other user, whatever their
+    role, sees it until it is submitted."""
+    return Q(status=SUBMITTED) | Q(status=DRAFT, evaluator_id=viewer.pk)
+
+
+def evaluations_of_call(call_id, viewer) -> list[QualityEvaluation]:
     return list(
-        QualityEvaluation.objects.filter(call_id=call_id).select_related("evaluator", "agent")
+        QualityEvaluation.objects.filter(visible_to(viewer), call_id=call_id).select_related(
+            "evaluator", "agent"
+        )
     )
 
 
@@ -132,9 +142,11 @@ def evaluation_queue(evaluator, *, include_test: bool = False, days: int = 30, l
 
 
 def evaluations_list(
-    *, agent_id=None, status: str = "", include_test: bool = False, limit: int = 100
+    viewer, *, agent_id=None, status: str = "", include_test: bool = False, limit: int = 100
 ) -> list[QualityEvaluation]:
-    qs = QualityEvaluation.objects.select_related("evaluator", "agent", "call", "call__agent")
+    qs = QualityEvaluation.objects.filter(visible_to(viewer)).select_related(
+        "evaluator", "agent", "call", "call__agent"
+    )
     if agent_id is not None:
         qs = qs.filter(agent_id=agent_id)
     if status:

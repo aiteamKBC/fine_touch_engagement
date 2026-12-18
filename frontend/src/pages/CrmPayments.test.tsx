@@ -454,7 +454,7 @@ describe("order payment and collection section", () => {
     const collect = within(section).getByTestId("action-confirm_collection");
     expect(collect).toHaveTextContent("Confirm collection");
     expect(within(collect).getByTestId("action-unavailable")).toHaveTextContent(
-      "Available once the website connection is in place",
+      "Recorded on the website",
     );
     // Not available: no button, no form, nothing sent.
     expect(within(collect).queryByRole("button")).toBeNull();

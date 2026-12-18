@@ -162,7 +162,11 @@ MATCH_LIMIT = 20
 # 2.2.0 (crm.0006, additive; B040/T028 approved 2026-12-15): source-system registry (FK instead
 # of CHECK lists), identity review, master products, channel product links, channel status map,
 # confirmed test records. No function signature changed; the website contract is unchanged.
-CONTRACT_VERSION = "2.3.0"  # crm.0008 (prepared, not applied) raises it to 2.4.0 when applied
+# 2.3.0 (crm.0007): channel provenance and test review. 2.4.0 (crm.0008): forward-only channel
+# purchase lifecycle function. crm.0008 is recorded as applied to the central CRM on 2026-12-17
+# (django_migrations; the live crm.contract_version() returns 2.4.0, checked read-only on
+# 2026-12-18), so the deployed contract is 2.4.0.
+CONTRACT_VERSION = "2.4.0"
 
 # Lifecycle history reason recorded for a newly created customer.
 LIFECYCLE_REASON_CREATED = "created"

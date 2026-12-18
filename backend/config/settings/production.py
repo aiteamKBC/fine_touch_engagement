@@ -33,6 +33,8 @@ CSRF_COOKIE_SECURE = True
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = False  # done by nginx; loopback health probes stay plain HTTP
 # HSTS: start low and raise to 31536000 once HTTPS is confirmed stable (deploy/README.md §6).
+# S-06 (2026-12-18): raising it is a deployment step (DJANGO_HSTS_SECONDS and the nginx header
+# together) once the server's HTTPS is confirmed; it is not raised by default.
 SECURE_HSTS_SECONDS = env_int("DJANGO_HSTS_SECONDS", 3600)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = False
 SECURE_HSTS_PRELOAD = False

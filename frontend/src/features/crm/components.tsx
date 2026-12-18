@@ -5,12 +5,14 @@
 import { ChevronLeft, ChevronRight, ImageOff, Search } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router";
 
 import { Badge, Button } from "../../components/ui";
 import { formatCompact, formatDate, formatMoney, formatNumber } from "../../lib/format";
 import { useSession } from "../auth/api";
 import { useLang } from "../calls/components";
 import { useChannel } from "./channel";
+import { unrecognised } from "../../lib/labels";
 
 type Tone = "neutral" | "green" | "amber" | "red" | "sky";
 
@@ -78,7 +80,7 @@ export function OrderStatusBadge({ status }: { status: string }) {
   const { t } = useTranslation();
   return (
     <Badge tone={ORDER_TONES[status] ?? "neutral"}>
-      {t(`crm.orderStatus.${status}`, { defaultValue: status })}
+      {t(`crm.orderStatus.${status}`, { defaultValue: unrecognised(t, status) })}
     </Badge>
   );
 }
@@ -87,7 +89,7 @@ export function PaymentStatusBadge({ status }: { status: string }) {
   const { t } = useTranslation();
   return (
     <Badge tone={PAYMENT_TONES[status] ?? "neutral"}>
-      {t(`crm.paymentStatus.${status}`, { defaultValue: status })}
+      {t(`crm.paymentStatus.${status}`, { defaultValue: unrecognised(t, status) })}
     </Badge>
   );
 }
@@ -95,7 +97,9 @@ export function PaymentStatusBadge({ status }: { status: string }) {
 export function StageBadge({ stage }: { stage: string }) {
   const { t } = useTranslation();
   const tone: Tone = stage === "repeat_customer" ? "green" : stage === "customer" ? "sky" : "amber";
-  return <Badge tone={tone}>{t(`crm.stage.${stage}`, { defaultValue: stage })}</Badge>;
+  return (
+    <Badge tone={tone}>{t(`crm.stage.${stage}`, { defaultValue: unrecognised(t, stage) })}</Badge>
+  );
 }
 
 /** A confirmed test record, or (suspected) one under an open review: never decided here. */
@@ -366,20 +370,49 @@ export function Item({ label, children }: { label: string; children: ReactNode }
   );
 }
 
-/** Page-level list state: page, search and filters, reset to page 1 when a filter changes. */
+/**
+ * Page-level list state: page, search and filters, reset to page 1 when a filter changes.
+ *
+ * Kept in the URL query (U-01), so a reload, a new tab, a shared link or "back" from a record
+ * shows the same list. Only values that differ from the defaults are written, and the URL is
+ * replaced rather than pushed, so typing in a search box does not fill the browser history.
+ * The page belongs to one data-source selection: switching source starts again at page 1.
+ */
 export function useListState<F extends Record<string, string>>(initial: F) {
   const { channel } = useChannel();
-  const [filters, setFilters] = useState(initial);
-  // The page belongs to one channel selection: switching channel starts again at page 1.
-  const [paging, setPaging] = useState({ channel, page: 1 });
-  const page = paging.channel === channel ? paging.page : 1;
-  const setPage = (next: number) => setPaging({ channel, page: next });
+  const [params, setParams] = useSearchParams();
+  const [initialFilters] = useState(initial);
+  const filters = Object.fromEntries(
+    Object.entries(initialFilters).map(([key, fallback]) => [key, params.get(key) ?? fallback]),
+  ) as F;
+  const requested = Number.parseInt(params.get(PAGE_PARAM) ?? "", 10);
+  const [pageChannel, setPageChannel] = useState(channel);
+  const page = pageChannel === channel && requested > 1 ? requested : 1;
+  const write = (patch: Record<string, string | number>) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const [key, value] of Object.entries(patch)) {
+          const fallback = key === PAGE_PARAM ? "1" : initialFilters[key];
+          if (String(value) === fallback || value === "") next.delete(key);
+          else next.set(key, String(value));
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  const setPage = (next: number) => {
+    setPageChannel(channel);
+    write({ [PAGE_PARAM]: next });
+  };
   const update = (patch: Partial<F>) => {
-    setFilters((current) => ({ ...current, ...patch }));
-    setPage(1);
+    setPageChannel(channel);
+    write({ ...(patch as Record<string, string>), [PAGE_PARAM]: 1 });
   };
   return { filters, update, page, setPage, channel };
 }
+
+const PAGE_PARAM = "page";
 
 /** Permission check for showing or hiding interface elements (the backend still enforces it). */
 export function useCan() {

@@ -21,6 +21,7 @@ import {
   WORKSPACE_QUERY_KEY,
 } from "../../features/calls/api";
 import { ButtonSpinner, CallTimeline, PresenceBadge } from "../../features/calls/components";
+import { unrecognised } from "../../lib/labels";
 
 const TONE_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"] as const;
 
@@ -237,7 +238,7 @@ export function CallerPanel({ callId }: { callId: string }) {
           <p className="flex flex-wrap gap-2">
             <Badge tone="sky">
               {t(`caller.stage.${customer.lifecycle_stage}`, {
-                defaultValue: customer.lifecycle_stage,
+                defaultValue: unrecognised(t, customer.lifecycle_stage),
               })}
             </Badge>
             {customer.preferred_language && (

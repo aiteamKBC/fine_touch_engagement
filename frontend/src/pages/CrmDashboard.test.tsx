@@ -321,13 +321,11 @@ describe("dashboard figures", () => {
     expect(screen.queryByTestId("status-breakdown-historical")).not.toBeInTheDocument();
   });
 
-  it("says that pending changes are not measured instead of showing zero", async () => {
+  it("shows data freshness without update diagnostics (System status only)", async () => {
     mockApi(userWith(ALL_PERMS), dashboardApi());
     renderApp();
     const source = await screen.findByTestId("data-source");
-    expect(source).toHaveTextContent("pending changes not measured");
-    expect(source).toHaveTextContent("automatic updates not yet enabled");
-    expect(source).not.toHaveTextContent("pending changes: 0");
+    expect(source).not.toHaveTextContent(/pending changes|automatic updates/i);
   });
 });
 
@@ -505,3 +503,67 @@ function renderAppWith(extra: (url: URL) => Reply | Promise<Reply> | undefined) 
   mockApi(userWith(ALL_PERMS), extra);
   return renderApp();
 }
+
+describe("final remediation (F-01, F-06)", () => {
+  it("shows verified and unverifiable outstanding records, matching the drill-down", async () => {
+    const user = userEvent.setup();
+    const body = dashboard();
+    Object.assign(body.totals, {
+      receivables: 1,
+      receivables_unverified: 2,
+      receivable_records: 3,
+    });
+    const urls = mockApi(
+      userWith(ALL_PERMS),
+      dashboardApi(body, (url) =>
+        url.pathname === "/api/v1/crm/sales/" ? { status: 200, body: salesPage } : undefined,
+      ),
+    );
+    renderApp();
+    const card = await screen.findByTestId("figure-receivables");
+    expect(card).toHaveTextContent("Sales: 1");
+    expect(card).toHaveTextContent("Amount due cannot be verified: 2");
+    // The work item counts every record its drill-down lists.
+    expect(screen.getByTestId("action-awaiting-collection")).toHaveTextContent("3");
+    await user.click(card);
+    await waitFor(() =>
+      expect(lastRequest(urls, "/api/v1/crm/sales/")!.searchParams.get("receivable")).toBe(
+        "due_or_unverified",
+      ),
+    );
+  });
+
+  it("lists records without a sale date without any date range", async () => {
+    const user = userEvent.setup();
+    const body = {
+      ...dashboard(),
+      undated: {
+        records: 18,
+        orders: 0,
+        register_records: 18,
+        historical_return_entries: 0,
+        confirmed_sales: 0,
+        historical_records: 18,
+        excluded_by_date_range: true,
+      },
+    };
+    const urls = mockApi(
+      userWith(ALL_PERMS),
+      dashboardApi(body, (url) =>
+        url.pathname === "/api/v1/crm/sales/" ? { status: 200, body: salesPage } : undefined,
+      ),
+    );
+    renderApp();
+    const item = await screen.findByTestId("action-undated");
+    expect(item).toHaveTextContent("Records without a sale date");
+    expect(item).toHaveTextContent("18");
+    expect(item).toHaveTextContent("Not included in the selected period");
+    await user.click(within(item).getByRole("button"));
+    await waitFor(() => {
+      const params = lastRequest(urls, "/api/v1/crm/sales/")!.searchParams;
+      expect(params.get("undated")).toBe("true");
+      expect(params.get("date_from")).toBeNull();
+      expect(params.get("date_to")).toBeNull();
+    });
+  });
+});

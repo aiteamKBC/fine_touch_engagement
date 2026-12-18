@@ -54,6 +54,7 @@ import { ProductDetailView } from "./ProductsPages";
 import { OpportunityDetailView, QuoteDetailView } from "./QuotesPages";
 import { IdentityReviewItem, SuggestionItem } from "./ReviewPages";
 import { PaymentDetailView, SaleDetailView, useMethodLabel } from "./SalesPages";
+import { unrecognised } from "../../lib/labels";
 
 const PAGE_SIZE = 25;
 const NO_LAYERS: DrillTarget[] = [];
@@ -138,6 +139,7 @@ export function DrillProvider({
         onBack={stack.length > 1 ? () => setStack((current) => current.slice(0, -1)) : undefined}
         title={title}
         testId="drill-drawer"
+        focusKey={`${stack.length}:${JSON.stringify(stack.at(-1) ?? null)}`}
       >
         <InDrawerContext.Provider value={true}>
           {keepLayers
@@ -346,7 +348,10 @@ function SalesDrill({
                       {row.channel_code ? (
                         <OrderStatusBadge status={row.order_status} />
                       ) : (
-                        <FinancialClassBadge value={row.financial_class} />
+                        <FinancialClassBadge
+                          value={row.financial_class}
+                          source={row.source_system}
+                        />
                       )}
                       <PaymentStatusBadge status={row.payment_status} />
                     </span>
@@ -475,7 +480,7 @@ function PaymentsDrill({
                     )}
                   </td>
                   <td>
-                    {t(`crm.paymentKind.${row.kind}`, { defaultValue: row.kind })}
+                    {t(`crm.paymentKind.${row.kind}`, { defaultValue: unrecognised(t, row.kind) })}
                     <p className="text-xs text-fg-muted">{method(row.method)}</p>
                   </td>
                   <td>

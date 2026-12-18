@@ -32,6 +32,7 @@ from apps.accounts.api.serializers import (
 from apps.accounts.permissions import CanManageUsers, CanViewAudit
 from apps.audit.api.serializers import AuditEventSerializer
 from apps.audit.selectors import events_about_user
+from apps.core.api.throttling import AccountScopedRateThrottle
 from apps.core.errors import NotFound
 from apps.core.request_context import RequestContext
 
@@ -88,6 +89,10 @@ class SessionView(APIView):
 
 class LoginView(AuthThrottleMixin, APIView):
     permission_classes = [AllowAny]
+    account_throttle_scope = "auth_account"
+
+    def get_throttles(self):
+        return [*super().get_throttles(), AccountScopedRateThrottle()]
 
     def post(self, request: Request) -> Response:
         data = _valid(LoginSerializer, request)

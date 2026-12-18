@@ -413,7 +413,7 @@ function LiveCalls({
                 <th>{t("calls.totalTime")}</th>
                 {canSimulate && (
                   <th>
-                    <span className="sr-only">{t("operations.simTitle")}</span>
+                    <span className="sr-only">{t("operations.columns.endTestCall")}</span>
                   </th>
                 )}
               </tr>

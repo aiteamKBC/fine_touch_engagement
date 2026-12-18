@@ -26,7 +26,8 @@ export function RequireAuth({
   if (state === "mfa_required") return <Navigate to="/login/mfa" replace />;
   if (state === "mfa_enrollment_required") return <Navigate to="/login/mfa/setup" replace />;
   if (state !== "authenticated" || !user) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    // The requested page (with its filters) is reopened after sign-in (U-02).
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   }
   if ((permission && !user.permissions.includes(permission)) || (role && user.role !== role)) {
     return <Navigate to={homePathFor(user)} replace />;

@@ -1,6 +1,6 @@
 # Business dashboard and drill-downs
 
-Status: 🟢 Implemented 2026-12-16. The lifecycle rule is **inactive**: `crm.0008` is prepared and **not applied**.
+Status: 🟢 Implemented 2026-12-16. The lifecycle rule is **inactive**: `crm.0008` is recorded as applied on 2026-12-17 (see database.md, status correction 2026-12-18), but `FTEC_CRM_CHANNEL_LIFECYCLE_ENABLED` is off and no `channel_purchase` transition exists.
 Governing documents: [B040 §15 and §15b](../../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md), [T028](../../TDR/T028-central-crm-unified-data-model-and-selective-two-way-synchronisation.md), B039. API: [API_CONTRACTS.md §6.1–6.2](../API_CONTRACTS.md). Authorising prompt: "Business Dashboard — Approved Implementation".
 
 ## 1. Metric definitions (B040 §15b)
@@ -43,7 +43,7 @@ Governing documents: [B040 §15 and §15b](../../BRDs/B040-unified-central-crm-c
   - It is called after each synchronisation batch (`channel_sync` task and command) and after each identity link or create decision.
   - `manage.py channel_lifecycle` evaluates read-only by default; `--apply` refuses while the rule is inactive.
 - **Activation needs both:**
-  1. Migration `crm.0008_channel_purchase_lifecycle` (`crm.record_channel_purchase`, contract 2.4.0) applied through the guarded procedure. It is **not applied**.
+  1. Migration `crm.0008_channel_purchase_lifecycle` (`crm.record_channel_purchase`, contract 2.4.0) applied through the guarded procedure. Recorded as applied on 2026-12-17 (authorisation not recorded in the repository).
   2. `FTEC_CRM_CHANNEL_LIFECYCLE_ENABLED=true`. It is off.
 
   Until then the rule writes nothing and the customer profile shows the pending stage (`lifecycle_check`).
@@ -78,3 +78,10 @@ Governing documents: [B040 §15 and §15b](../../BRDs/B040-unified-central-crm-c
 
 ## 7. Revised layout (2026-12-17)
 The dashboard was reorganised into sections A–E (Sales and collections, Order overview, Financial summary, Customers, Action required), with recorded and verified collections shown separately, by the owner prompt "Implement Payment & Collection Workflow and Business Dashboard Improvements". The customer metrics, status breakdown and drill-down rules above are unchanged. Definitions, new drill-downs and verification: [payment-collection-workflow.md](./payment-collection-workflow.md).
+
+## Final remediation (2026-12-18, owner prompt "Final Remediation and Deployment Readiness")
+- **C-02 (owner decision):** historical ledger return entries are not purchase orders. Every order count and order value, the status breakdown, the monthly chart and the per-customer sale counts use purchase orders only (`is_order`); the 15 entries (−1,577.34, signed as recorded) stay visible in every sales list, labelled "Historical return entry", and in their own overview row. Effect on the live figures (read-only, 2026-12-18): All sources 404 → 389 orders, order value 3,680,945.18 → 3,682,522.52 (+1,577.34); Historical 395 → 380 orders, 3,571,381.18 → 3,572,958.52. Confirmed sales, collections, rates and receivables are unchanged (the entries were never confirmed sales).
+- **F-01:** the Outstanding card shows the verified count and, apart, the records whose amount due cannot be verified; its work item and the by-source cell count `receivable_records`, exactly the drill-down's records.
+- **F-06:** "Records without a sale date" (work item and report note) counts them for the scope regardless of the date range, says when a range excludes them, and opens `sales/?undated=true`. Today: 18 historical register rows, none with an amount.
+- **KPI ↔ drill-down check (read-only, all five scopes):** orders, confirmed sales, outstanding records, verified due, completed collected, website returns, historical return entries, cancelled, qualifying purchases and suspected-test orders each equal their drill-down count; no mismatch.
+

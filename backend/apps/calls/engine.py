@@ -203,11 +203,12 @@ def _after_call_ended(call: Call, now: datetime) -> None:
 
 
 def register_missed_call(call: Call, now: datetime) -> Callback:
-    """One active callback per number: a new missed call creates it or counts on it."""
+    """One active callback per number and kind: a new missed call creates it or counts on it.
+    A test call never counts on the callback of a real customer, nor the reverse (O-02)."""
     number = call.remote_number
     existing = (
         Callback.objects.select_for_update()
-        .filter(number_e164=number, status__in=Callback.ACTIVE_STATUSES)
+        .filter(number_e164=number, is_test=call.is_test, status__in=Callback.ACTIVE_STATUSES)
         .first()
     )
     if existing is not None:
@@ -225,7 +226,7 @@ def register_missed_call(call: Call, now: datetime) -> Callback:
             callback.save(force_insert=True)
     except IntegrityError:  # a concurrent missed call from the same number won
         existing = Callback.objects.select_for_update().get(
-            number_e164=number, status__in=Callback.ACTIVE_STATUSES
+            number_e164=number, is_test=call.is_test, status__in=Callback.ACTIVE_STATUSES
         )
         existing.missed_count += 1
         existing.save(update_fields=["missed_count", "updated_at"])

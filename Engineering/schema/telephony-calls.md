@@ -1164,7 +1164,7 @@ Outcomes can be recorded once the call is `in_progress` or final (not while ring
 Constraints:
 - `calls_callback_reservation_consistent`: `reserved` has `reserved_by_id` and `reserved_until`; other statuses have neither.
 - `calls_callback_closed_consistent`: `completed`/`cancelled` have `closed_at`; open ones do not.
-- Partial UNIQUE `calls_callback_one_active_per_number` (number_e164) WHERE status IN ('open','reserved').
+- Partial UNIQUE `calls_callback_one_active_per_number` (number_e164) WHERE status IN ('open','reserved'). **Prepared 2026-12-18, not applied** (`calls.0005`): replaced by `calls_callback_one_active_per_number_kind` (number_e164, is_test), so test and real callbacks never block or absorb each other. Since 2026-12-18 the dispatcher, callback lists, preview, missed-call registration and open-callback counts also filter by the active provider's kind (`apps/calls/scope.py`).
 - Partial UNIQUE `calls_callback_one_reservation_per_agent` (reserved_by_id) WHERE status = 'reserved'.
 - Index `callback_open_idx` (created_at) WHERE status IN ('open','reserved').
 
