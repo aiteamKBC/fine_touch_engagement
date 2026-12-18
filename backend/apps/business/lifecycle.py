@@ -4,9 +4,10 @@ B040 §15a). Approved rules:
 
 - A qualifying purchase is a confirmed sale (Option A for website orders: delivered and not
   returned, whatever the payment status; B039 for historical sales) linked to a CRM customer, not
-  under an open suspected-test review, not a confirmed test record and not removed at the source
-  (finance: `is_qualifying_purchase`). Cancelled, returned, confirmed-test and unresolved
-  suspected-test orders never qualify.
+  under an open suspected-test review and not a confirmed test record (finance:
+  `is_qualifying_purchase`). Cancelled, returned, confirmed-test and unresolved suspected-test
+  orders never qualify. A purchase removed at the source still counts (retention policy
+  2026-12-18): deleting a website account or order never lowers the purchase count.
 - One qualifying purchase → `customer`; two or more distinct purchases (distinct sale records)
   → `repeat_customer`. Historical purchases count towards the total, so a customer with one
   historical purchase and one website purchase is a repeat customer.
@@ -89,7 +90,7 @@ _QUALIFYING = f"""
   WITH q AS (
     SELECT s.customer_id, s.sale_key, s.source_system, s.channel_code, s.sale_at, s.sale_date
       FROM {finance.facts_sql()} s
-     WHERE s.is_qualifying_purchase AND NOT s.is_test AND s.removed_at_source IS NULL
+     WHERE s.is_qualifying_purchase AND NOT s.is_test
   )
   SELECT q.customer_id, c.lifecycle_stage, c.status,
          count(DISTINCT q.sale_key)::int AS purchases,
@@ -178,11 +179,10 @@ def lifecycle_check(customer_id) -> dict:
         cur.execute(
             f"""SELECT c.lifecycle_stage,
                        (SELECT count(DISTINCT s.sale_key) FROM {finance.facts_sql()} s
-                         WHERE s.customer_id = c.id AND s.is_qualifying_purchase AND NOT s.is_test
-                           AND s.removed_at_source IS NULL)::int,
+                         WHERE s.customer_id = c.id AND s.is_qualifying_purchase AND NOT s.is_test)::int,
                        (SELECT count(DISTINCT s.sale_key) FROM {finance.facts_sql()} s
                          WHERE s.customer_id = c.id AND s.is_qualifying_purchase AND NOT s.is_test
-                           AND s.removed_at_source IS NULL AND s.source_system <> '{finance.HISTORICAL}')::int
+                           AND s.source_system <> '{finance.HISTORICAL}')::int
                   FROM crm.customer c WHERE c.id = %s""",
             [customer_id],
         )

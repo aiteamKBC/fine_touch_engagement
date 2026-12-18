@@ -102,6 +102,30 @@ export function StageBadge({ stage }: { stage: string }) {
   );
 }
 
+const ACCOUNT_TONES: Record<string, "neutral" | "green" | "amber" | "red"> = {
+  active: "green",
+  disabled: "amber",
+  deleted: "red",
+  none: "neutral",
+  unknown: "neutral",
+};
+
+/** A website account's status, only as the website records it (unknown when it does not). */
+export function AccountStatusBadge({ status }: { status: string }) {
+  const { t } = useTranslation();
+  return (
+    <Badge tone={ACCOUNT_TONES[status] ?? "neutral"}>
+      {t(`crm.accountStatus.${status}`, { defaultValue: unrecognised(t, status) })}
+    </Badge>
+  );
+}
+
+/** A record the website no longer has: kept in the CRM with its last recorded details. */
+export function RemovedFromWebsiteBadge() {
+  const { t } = useTranslation();
+  return <Badge tone="neutral">{t("crm.removedFromWebsite")}</Badge>;
+}
+
 /** A confirmed test record, or (suspected) one under an open review: never decided here. */
 export function TestBadge({ suspected = false }: { suspected?: boolean }) {
   const { t } = useTranslation();

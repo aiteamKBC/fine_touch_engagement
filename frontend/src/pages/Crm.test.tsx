@@ -497,3 +497,63 @@ describe("list state in the address", () => {
     });
   });
 });
+
+describe("customer retention filters (2026-12-18)", () => {
+  it("combines the lifecycle and website account filters with the selected channel", async () => {
+    const user = userEvent.setup();
+    const urls = mockApi(agent, customersApi);
+    renderApp("/crm/customers?stage=customer");
+    await screen.findByTestId("customers-table");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Website account" }), "deleted");
+    await waitFor(() => {
+      const last = requestsTo(urls, "/api/v1/crm/customers/").at(-1);
+      expect(last?.searchParams.get("account_status")).toBe("deleted");
+      expect(last?.searchParams.get("stage")).toBe("customer");
+      expect(last?.searchParams.get("page")).toBe("1");
+    });
+    const options = within(screen.getByRole("combobox", { name: "Website account" }))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(options).toEqual([
+      "All statuses",
+      "Active",
+      "Disabled",
+      "Deleted from website",
+      "No website account",
+      "Unknown",
+    ]);
+  });
+
+  it("shows every website account separately, never one collapsed status", async () => {
+    mockApi(agent, (url) =>
+      url.pathname === "/api/v1/crm/customers/"
+        ? {
+            status: 200,
+            body: {
+              ...emptyPage,
+              count: 1,
+              results: [
+                customerRow({
+                  website_accounts: [
+                    { channel: "kent_fine_touch", status: "active" },
+                    { channel: "kent_fine_touch", status: "deleted" },
+                  ],
+                }),
+              ],
+            },
+          }
+        : undefined,
+    );
+    renderApp("/crm/customers");
+    const table = await screen.findByTestId("customers-table");
+    expect(within(table).getByText("Active")).toBeInTheDocument();
+    expect(within(table).getByText("Deleted from website")).toBeInTheDocument();
+  });
+
+  it("labels a customer without a website account", async () => {
+    mockApi(agent, customersApi);
+    renderApp("/crm/customers");
+    const table = await screen.findByTestId("customers-table");
+    expect(within(table).getByText("No website account")).toBeInTheDocument();
+  });
+});

@@ -17,6 +17,15 @@ adapter. Nothing here writes to a website database or calls a website.
   commands. A rejected or conflicting change becomes `sync.conflict` in the worker (base hash).
 - A pending request can be cancelled by staff before delivery (stale requests are never sent
   silently months later).
+
+Website account status (retention policy, owner prompt "CRM Customer Retention and Source
+Deletion Protection", 2026-12-18). Per linked account, only from source evidence:
+`active` / `disabled` (the website's `is_active` flag on the mirrored account), `deleted`
+(the account no longer exists on the website: mirror tombstone), `unknown` (no mirrored row, or
+no flag). A customer without a linked account on a website with accounts has `none`. Accounts
+are listed one by one, never collapsed into one status. A deleted account keeps its link (the
+evidence of the customer's orders); a customer whose accounts are all deleted can be invited
+again, and a new registration is linked by the usual identity rules.
 """
 
 from __future__ import annotations
@@ -43,6 +52,30 @@ UPDATE = "customer.update"
 # Not final: still to be delivered or retried.
 OPEN_STATUSES = (sv.OUTBOUND_PENDING, "sending", "failed")
 CONTACT_FIELDS = ("full_name", "phone", "email")
+ACCOUNT_ACTIVE, ACCOUNT_DISABLED, ACCOUNT_DELETED = "active", "disabled", "deleted"
+ACCOUNT_NONE, ACCOUNT_UNKNOWN = "none", "unknown"
+ACCOUNT_STATUSES = (
+    ACCOUNT_ACTIVE,
+    ACCOUNT_DISABLED,
+    ACCOUNT_DELETED,
+    ACCOUNT_NONE,
+    ACCOUNT_UNKNOWN,
+)
+
+# One row per active customer-account link with its source-evidenced status (see module doc).
+# Kent Fine Touch is the only website with customer accounts (D2, E6).
+ACCOUNT_ROWS_SQL = """SELECT e.id AS link_id, e.customer_id, e.system AS channel_code,
+       e.external_id, e.linked_at, m.sync_deleted_at AS removed_at,
+       CASE WHEN m.id IS NULL THEN 'unknown'
+            WHEN m.sync_deleted_at IS NOT NULL THEN 'deleted'
+            WHEN m.is_active IS TRUE THEN 'active'
+            WHEN m.is_active IS FALSE THEN 'disabled'
+            ELSE 'unknown' END AS account_status
+  FROM crm.external_reference e
+  LEFT JOIN src_kent_fine_touch.customer m
+    ON e.system = 'kent_fine_touch' AND m.id::text = e.external_id
+ WHERE e.reference_type = 'customer_account' AND e.status = 'active'
+   AND e.system IN ('kent_fine_touch')"""
 
 
 class ChannelHasNoAccounts(DomainError):
@@ -94,17 +127,26 @@ def _primary(customer_id: UUID, kind: str) -> str | None:
     return contact.value if contact else None
 
 
-def _account(customer_id: UUID, channel: str) -> ExternalReference | None:
-    return (
-        ExternalReference.objects.filter(
-            customer_id=customer_id,
-            system=channel,
-            reference_type=ACCOUNT_REFERENCE,
-            status=cv.ACTIVE,
+def accounts(customer_id: UUID, channel: str) -> list[dict]:
+    """The customer's linked accounts on this website with their source-evidenced status."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT * FROM ({ACCOUNT_ROWS_SQL}) a "  # noqa: S608
+            "WHERE a.customer_id = %s AND a.channel_code = %s ORDER BY a.linked_at, a.link_id",
+            [customer_id, channel],
         )
-        .order_by("linked_at", "id")
-        .first()
-    )
+        names = [c.name for c in cursor.description]
+        return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+
+def _account(customer_id: UUID, channel: str) -> ExternalReference | None:
+    """The linked account requests go to: the first one not deleted on the website. Deleted
+    accounts keep their link (history) but receive nothing; with only deleted accounts the
+    customer can be invited again."""
+    current = [a for a in accounts(customer_id, channel) if a["account_status"] != ACCOUNT_DELETED]
+    if not current:
+        return None
+    return ExternalReference.objects.filter(pk=current[0]["link_id"]).first()
 
 
 def _crm_contact(customer: Customer) -> dict:
@@ -318,10 +360,20 @@ def account_status(customer_id: UUID) -> dict:
         open_invite = any(
             r["operation"] == INVITE and r["status"] in OPEN_STATUSES for r in requests
         )
+        linked = accounts(customer_id, code)
         channels.append(
             {
                 "channel": code,
                 "accounts_supported": True,
+                # Each linked account separately (never collapsed); no website identifiers.
+                "accounts": [
+                    {
+                        "status": a["account_status"],
+                        "linked_at": a["linked_at"],
+                        "removed_at": a["removed_at"],
+                    }
+                    for a in linked
+                ],
                 "linked": account is not None,
                 "can_invite": account is None and not open_invite,
                 "can_send_update": account is not None,

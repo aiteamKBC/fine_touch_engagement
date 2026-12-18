@@ -5,7 +5,15 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 
-import { Alert, Card, EmptyState, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
+import {
+  Alert,
+  Badge,
+  Card,
+  EmptyState,
+  ErrorAlert,
+  PageHeader,
+  Spinner,
+} from "../../components/ui";
 import {
   fetchPayment,
   fetchPayments,
@@ -39,6 +47,7 @@ import {
   ProductImage,
   SearchBox,
   SelectFilter,
+  RemovedFromWebsiteBadge,
   TestBadge,
   useBilingual,
   useCan,
@@ -100,6 +109,7 @@ export function SalesPage() {
     date_from: "",
     date_to: "",
     undated: "",
+    source_review: "",
     sort: "-sale_date",
   });
   const query = useQuery({
@@ -170,6 +180,15 @@ export function SalesPage() {
             options={[
               ["", t("common.all")],
               ["true", t("crm.filters.undatedOnly")],
+            ]}
+          />
+          <SelectFilter
+            label={t("crm.filters.sourceReview")}
+            value={filters.source_review}
+            onChange={(source_review) => update({ source_review })}
+            options={[
+              ["", t("common.all")],
+              ["true", t("crm.filters.sourceReviewOnly")],
             ]}
           />
           <SelectFilter
@@ -248,6 +267,16 @@ export function SalesPage() {
                             <TestBadge suspected />
                           </span>
                         )}
+                        {row.removed_at_source && (
+                          <span className="ms-1">
+                            <RemovedFromWebsiteBadge />
+                          </span>
+                        )}
+                        {row.source_review && (
+                          <span className="ms-1">
+                            <Badge tone="amber">{t("crm.sales.sourceReviewBadge")}</Badge>
+                          </span>
+                        )}
                       </td>
                       <td>
                         <OrderStatusBadge status={row.order_status} />
@@ -311,6 +340,16 @@ export function SaleDetailView({
         <div className={page ? "grid gap-6 xl:grid-cols-3" : "grid gap-6"}>
           <div className={page ? "space-y-6 xl:col-span-2" : "space-y-6"}>
             {data.identity_review && <SaleReviewNotice review={data.identity_review} />}
+            {sale.removed_at_source && (
+              <Alert tone="warning">{t("crm.sales.removedAtSource")}</Alert>
+            )}
+            {sale.source_review && (
+              <Alert tone="warning">
+                {t(`crm.sales.sourceReview.${sale.source_review}`, {
+                  defaultValue: t("crm.sales.sourceReviewBadge"),
+                })}
+              </Alert>
+            )}
             <Card
               title={
                 <span className="flex flex-wrap items-center gap-2">
@@ -437,6 +476,9 @@ export function SaleDetailView({
                                 </RecordLink>
                               ) : (
                                 name(line.title_ar, line.title_en)
+                              )}
+                              {!line.counts_in_product_sales && (
+                                <Badge tone="neutral">{t("crm.sales.lineRemoved")}</Badge>
                               )}
                             </span>
                           </td>

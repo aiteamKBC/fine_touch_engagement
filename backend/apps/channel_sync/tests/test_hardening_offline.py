@@ -466,11 +466,25 @@ class IdentityChangeDetectionTests(SimpleTestCase):
         saved.assert_called_once()  # the new value becomes the baseline: one conflict per change
         self.assertEqual(crm.method_calls, [])  # nothing written to the CRM customer
 
-    def test_a_deleted_channel_account_is_unlinked_and_recorded(self):
-        outcome, conflict, _, crm = self._run({}, None, row_state="deleted")
-        self.assertEqual(outcome["source_record_deleted_unlinked"], 1)
-        crm.unlink_external_reference.assert_called_once_with("L1", actor=None)
+    def test_a_deleted_channel_account_keeps_its_link_and_is_recorded_once(self):
+        # Retention policy 2026-12-18: the link (evidence of the customer's orders) is kept.
+        with mock.patch.object(identity, "_deletion_recorded", return_value=False):
+            outcome, conflict, _, crm = self._run({}, None, row_state="deleted")
+        self.assertEqual(outcome["source_account_deleted_recorded"], 1)
+        crm.unlink_external_reference.assert_not_called()
+        self.assertEqual(crm.method_calls, [])  # the CRM customer is never changed
         self.assertEqual(conflict.call_args.kwargs["rule"], "source_record_deleted")
+        with mock.patch.object(identity, "_deletion_recorded", return_value=True):
+            outcome, conflict, _, crm = self._run({}, None, row_state="deleted")
+        self.assertEqual(outcome["source_account_deleted_link_kept"], 1)
+        conflict.assert_not_called()  # recorded once, even after staff closed the notice
+        crm.unlink_external_reference.assert_not_called()
+
+    def test_an_account_without_a_mirror_row_keeps_its_link_without_a_notice(self):
+        outcome, conflict, _, crm = self._run({}, None, row_state="absent")
+        self.assertEqual(outcome["source_account_deleted_link_kept"], 1)
+        conflict.assert_not_called()
+        crm.unlink_external_reference.assert_not_called()
 
     def test_staff_review_actions_work_before_the_migration_is_applied(self):
         with (

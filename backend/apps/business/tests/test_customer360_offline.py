@@ -100,9 +100,7 @@ class CustomerScopedSqlTests(CaptureMixin, SimpleTestCase):
             selectors.customer_profile, CUSTOMER_ID, with_sales=True, channel="kent_fine_touch"
         )
         summary_sql, params = next((s, p) for s, p in seen if "first_sale_date" in s)
-        self.assertIn(
-            "s.customer_id = %(id)s AND s.removed_at_source IS NULL AND NOT s.is_test", summary_sql
-        )
+        self.assertIn("s.customer_id = %(id)s AND true AND NOT s.is_test", summary_sql)
         self.assertIn("s.channel_code = %(f_channel)s", summary_sql)
         self.assertEqual(params["f_channel"], "kent_fine_touch")
         # Collections and refunds use the payment figures of the same customer and channel.
