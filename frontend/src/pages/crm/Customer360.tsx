@@ -38,6 +38,7 @@ import { RecordLink } from "../../features/crm/drill";
 import { FinancialClassBadge, Incomplete } from "../../features/crm/finance";
 import { CollectionBasisBadge } from "../../features/crm/OrderFinancial";
 import { useMethodLabel } from "./SalesPages";
+import { unrecognised } from "../../lib/labels";
 
 const PAGE_SIZE = 10;
 
@@ -242,7 +243,10 @@ export function CustomerOrders({
                       {row.channel_code ? (
                         <OrderStatusBadge status={row.order_status} />
                       ) : (
-                        <FinancialClassBadge value={row.financial_class} />
+                        <FinancialClassBadge
+                          value={row.financial_class}
+                          source={row.source_system}
+                        />
                       )}
                       <PaymentStatusBadge status={row.payment_status} />
                     </span>
@@ -358,7 +362,7 @@ export function CustomerPayments({ customerId }: { customerId: string }) {
                     </p>
                   </td>
                   <td>
-                    {t(`crm.paymentKind.${row.kind}`, { defaultValue: row.kind })}
+                    {t(`crm.paymentKind.${row.kind}`, { defaultValue: unrecognised(t, row.kind) })}
                     {row.method && <p className="text-xs text-fg-muted">{method(row.method)}</p>}
                   </td>
                   <td>
@@ -467,7 +471,7 @@ export function CustomerQuotes({ customerId }: { customerId: string }) {
                       ) : (
                         <Badge>
                           {t(`crm.activityStatus.${(row.source_status ?? "").toLowerCase()}`, {
-                            defaultValue: row.source_status ?? "—",
+                            defaultValue: unrecognised(t, row.source_status),
                           })}
                         </Badge>
                       )}
@@ -544,11 +548,15 @@ function OpportunityTable({ rows, testId }: { rows: OpportunityRow[]; testId: st
                   <DateText value={row.created_at} />
                 </RecordLink>
               </td>
-              <td>{t(`crm.opportunityKind.${row.kind}`, { defaultValue: row.kind })}</td>
+              <td>
+                {t(`crm.opportunityKind.${row.kind}`, { defaultValue: unrecognised(t, row.kind) })}
+              </td>
               <td className="max-w-80 truncate">{row.interest_summary || "—"}</td>
               <td>
                 <Badge>
-                  {t(`crm.opportunityStatus.${row.status}`, { defaultValue: row.status })}
+                  {t(`crm.opportunityStatus.${row.status}`, {
+                    defaultValue: unrecognised(t, row.status),
+                  })}
                 </Badge>
               </td>
               <td>
@@ -624,7 +632,7 @@ export function CustomerCalls({
                     </td>
                     <td>
                       {t(`outcome.options.${row.status ?? ""}`, {
-                        defaultValue: row.status ?? "—",
+                        defaultValue: unrecognised(t, row.status),
                       })}
                       {row.is_test && (
                         <span className="ms-2">
@@ -735,16 +743,19 @@ export function CustomerActivity({
                     </td>
                     <td>
                       {row.entry_type === "sale" && row.financial_class ? (
-                        <FinancialClassBadge value={row.financial_class} />
+                        <FinancialClassBadge
+                          value={row.financial_class}
+                          source={row.source_system}
+                        />
                       ) : row.entry_type === "sale" && row.status ? (
                         <OrderStatusBadge status={row.status} />
                       ) : row.entry_type === "call_outcome" ? (
                         t(`outcome.options.${row.status ?? ""}`, {
-                          defaultValue: row.status ?? "—",
+                          defaultValue: unrecognised(t, row.status),
                         })
                       ) : (
                         t(`crm.activityStatus.${(row.status ?? "").toLowerCase()}`, {
-                          defaultValue: row.status ?? "—",
+                          defaultValue: unrecognised(t, row.status),
                         })
                       )}
                     </td>

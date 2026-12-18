@@ -107,3 +107,31 @@ describe("side drawer", () => {
     expect(screen.getByTestId("side-drawer-close")).toHaveAccessibleName("إغلاق");
   });
 });
+
+function Stacked() {
+  const [layer, setLayer] = useState(1);
+  return (
+    <SideDrawer
+      open
+      onClose={() => undefined}
+      title={`Record ${layer}`}
+      focusKey={layer}
+      onBack={layer > 1 ? () => setLayer(layer - 1) : undefined}
+    >
+      <button type="button" onClick={() => setLayer(layer + 1)}>
+        Open related record
+      </button>
+    </SideDrawer>
+  );
+}
+
+describe("side drawer focus", () => {
+  it("moves focus to the title when another record opens inside it", async () => {
+    const user = userEvent.setup();
+    render(<Stacked />);
+    await user.click(screen.getByRole("button", { name: "Open related record" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Record 2" })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Record 1" })).toHaveFocus());
+  });
+});

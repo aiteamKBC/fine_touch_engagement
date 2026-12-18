@@ -53,6 +53,7 @@ import {
 } from "../../features/crm/components";
 import { useUnsavedChanges } from "../../components/SideDrawer";
 import { RecordLink } from "../../features/crm/drill";
+import { unrecognised } from "../../lib/labels";
 
 const PAGE_SIZE = 20;
 
@@ -172,7 +173,7 @@ export function IdentityReviewItem({ review }: { review: IdentityReview }) {
       <div className="flex flex-wrap items-center gap-2">
         <ChannelBadge code={review.channel_code} />
         <Badge tone={review.reason === "suspected_test_record" ? "neutral" : "amber"}>
-          {t(`crm.reviewReason.${review.reason}`, { defaultValue: review.reason })}
+          {t(`crm.reviewReason.${review.reason}`, { defaultValue: unrecognised(t, review.reason) })}
         </Badge>
         <span className="text-xs text-fg-muted">
           {t(`crm.referenceType.${review.reference_type}`, { defaultValue: review.reference_type })}{" "}
@@ -237,7 +238,9 @@ export function IdentityReviewItem({ review }: { review: IdentityReview }) {
                 <span className="text-xs text-fg-muted">
                   {t("crm.review.sharedContact", {
                     kinds: related.shared
-                      .map((kind) => t(`crm.contactKind.${kind}`, { defaultValue: kind }))
+                      .map((kind) =>
+                        t(`crm.contactKind.${kind}`, { defaultValue: unrecognised(t, kind) }),
+                      )
                       .join(" · "),
                   })}
                 </span>
@@ -355,7 +358,12 @@ export function SuggestionItem({ suggestion }: { suggestion: ProductSuggestion }
               </p>
               <p className="text-fg-muted">
                 <Money value={link.price_min} />
-                {link.is_set && ` · ${t("crm.products.set", { count: link.piece_count ?? 0 })}`}
+                {link.is_set &&
+                  ` · ${
+                    link.piece_count
+                      ? t("crm.products.set", { count: link.piece_count })
+                      : t("crm.products.setUnknown")
+                  }`}
               </p>
               {(link.match_evidence?.signals ?? []).length > 0 && (
                 <p className="text-xs text-fg-muted">
@@ -451,7 +459,9 @@ export function TestRecordsPage() {
                     <td>{row.reason || "—"}</td>
                     <td>
                       <Badge tone={row.status === "active" ? "neutral" : "amber"}>
-                        {t(`crm.testStatus.${row.status}`, { defaultValue: row.status })}
+                        {t(`crm.testStatus.${row.status}`, {
+                          defaultValue: unrecognised(t, row.status),
+                        })}
                       </Badge>
                     </td>
                     <td className="text-end">
@@ -499,7 +509,7 @@ export function HeldHistoricalPage() {
               (r) =>
                 [
                   r.reason,
-                  `${t(`crm.heldReason.${r.reason}`, { defaultValue: r.reason })} (${r.n})`,
+                  `${t(`crm.heldReason.${r.reason}`, { defaultValue: unrecognised(t, r.reason) })} (${r.n})`,
                 ] as [string, string],
             ),
           ]}
@@ -538,7 +548,7 @@ export function HeldHistoricalPage() {
                     <td>
                       <Badge tone="amber">
                         {t(`crm.heldReason.${row.resolution_reason}`, {
-                          defaultValue: row.resolution_reason,
+                          defaultValue: unrecognised(t, row.resolution_reason),
                         })}
                       </Badge>
                     </td>

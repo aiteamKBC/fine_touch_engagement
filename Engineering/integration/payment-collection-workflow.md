@@ -1,6 +1,6 @@
 # Payment, collection and refund workflow (CRM side)
 
-**Status:** 🟢 implemented 2026-12-17. The CRM side is complete. Staff actions are **unavailable** until each website delivers the financial API in §6, and migration `business.0003` is **prepared, not applied**.
+**Status:** 🟢 implemented 2026-12-17. The CRM side is complete. Staff actions are **unavailable** until each website delivers the financial API in §6, Migration `business.0003` is recorded as applied on 2026-12-17 (database.md, status correction 2026-12-18), so Super Admins hold `business.confirm_payments`.
 
 **Owner prompt:** "Implement Payment & Collection Workflow and Business Dashboard Improvements" (2026-12-17), following the read-only audit "Payment, Collection & Refund Lifecycle — Business Process Audit".
 
@@ -136,7 +136,7 @@ When an API is delivered, a new adapter is written behind `FinancialChannelPort`
 
 ## 7. What is not done here (out of scope or blocked)
 - **Blocked on the website teams (§6):** writing anything to the websites, and enabling the actions.
-- **Prepared, not applied:** migration `business.0003_confirm_payments_permission`, which grants `business.confirm_payments` to Super Admins. Until it is applied through the guarded procedure, no one has the permission and the action section is hidden.
+- **Recorded as applied 2026-12-17** (documented until 2026-12-18 as prepared, not applied): migration `business.0003_confirm_payments_permission`, which grants `business.confirm_payments` to Super Admins. The actions stay unavailable until each website delivers its financial API.
 - **Out of scope:** bank settlement, courier systems, a CRM ledger, profit, multi-level approvals, new gateways, deposits, website changes.
 
 ## 8. Verification (2026-12-17)

@@ -142,12 +142,14 @@ def _financial(code: str) -> dict:
             "         AND r.external_id = o.customer_id::text)"
             "     OR (r.reference_type = 'order_contact' AND r.external_id = o.id::text)))"
         )
+        # Same definition as the dashboard (finance: collected money of a returned order with no
+        # refund record that has not failed; F-02, 2026-12-18), so both report one number.
         refunds = _one(
-            "SELECT count(*) AS returned_without_refund_record FROM unified.sale s"
-            " WHERE s.channel_code = 'kent_fine_touch'"
-            " AND s.order_status IN ('returned', 'refunded')"
-            " AND s.removed_at_source IS NULL AND NOT EXISTS (SELECT 1 FROM unified.payment p"
-            "  WHERE p.sale_key = s.sale_key AND p.kind = 'refund')"
+            "SELECT count(*) AS returned_without_refund_record"  # noqa: S608 - constant SQL
+            f" FROM {finance.facts_sql()} f"
+            " WHERE f.channel_code = 'kent_fine_touch' AND NOT f.is_test"
+            " AND f.removed_at_source IS NULL AND f.financial_class = 'returned'"
+            " AND f.collected_amount > 0 AND NOT f.has_refund_record"
         )
         derived = 0
     else:
@@ -270,7 +272,9 @@ def _channel(row: dict, ready: bool, now: datetime) -> dict:
         )
         for item in recent:
             item["field_names"] = _json(item["field_names"])
-        unexplained = sum(r["n"] for r in summary if r["cause"] == "unexplained")
+        # Drift = unexplained differences not yet repaired; repaired ones stay in the 30-day
+        # history and the table keeps "drift" until its next clean comparison (Y-02).
+        unexplained = sum(r["unrepaired"] for r in summary if r["cause"] == "unexplained")
         discrepancies = {"summary": summary, "recent": recent}
         value_history = _one(
             "SELECT count(*) AS changes FROM sync.value_history WHERE source_id = %s"

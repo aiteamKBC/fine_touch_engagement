@@ -1,9 +1,10 @@
 # ruff: noqa: S608  -- SQL is built only from module constants (search_path, signatures), never input.
 """Website purchase stages of the commercial lifecycle (owner decision 2026-12-16; B036, B040 §15a).
 
-PREPARED, NOT APPLIED. Applying it to the central CRM database needs separate owner approval and
-the guarded migration procedure (Engineering/ENVIRONMENTS.md §4). Until it is applied, the
-website lifecycle qualification (`apps.business.lifecycle`) stays inactive and writes nothing.
+Recorded as APPLIED to the central CRM on 2026-12-17 (django_migrations; the live
+crm.contract_version() returns 2.4.0, checked read-only on 2026-12-18; previously documented as
+prepared, not applied). The website lifecycle qualification (`apps.business.lifecycle`) still
+writes nothing while FTEC_CRM_CHANNEL_LIFECYCLE_ENABLED is off.
 
 - `crm.record_channel_purchase`: moves a customer forward to `customer` (one qualifying purchase)
   or `repeat_customer` (two or more distinct qualifying purchases), with an evidence reference to

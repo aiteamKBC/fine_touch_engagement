@@ -63,6 +63,10 @@ export const figuresSchema = z.looseObject({
   receivables: count,
   receivables_value: amount,
   receivables_unverified: count,
+  /** Outstanding drill-down records: amount due verified (`receivables`) or not verifiable. */
+  receivable_records: count,
+  /** Records without a sale date in the scope (never given an invented date). */
+  undated_records: count,
   /** Money recorded as collected for completed (confirmed) sales, with its evidence basis. */
   completed_collected: count,
   completed_collected_value: amount,
@@ -81,8 +85,13 @@ export const figuresSchema = z.looseObject({
   payment_unknown_value: amount,
   not_paid: count,
   not_paid_value: amount,
+  /** Website returns only; historical return entries are reported apart (never added together). */
   returns: int,
   returns_value: amount,
+  returns_without_amount: count,
+  historical_return_entries: count,
+  historical_return_entries_value: amount,
+  historical_return_entries_without_amount: count,
   cancelled: int,
   cancelled_value: amount,
   open_orders: int,
@@ -177,6 +186,29 @@ const statusScopeSchema = z.object({
 });
 export type StatusScope = z.infer<typeof statusScopeSchema>;
 
+/** Records without a sale date (F-06): excluded from any date range, listed with `undated`. */
+const undatedSchema = z
+  .object({
+    records: count,
+    orders: count,
+    register_records: count,
+    historical_return_entries: count,
+    confirmed_sales: count,
+    historical_records: count,
+    excluded_by_date_range: z.boolean(),
+  })
+  .optional()
+  .default({
+    records: 0,
+    orders: 0,
+    register_records: 0,
+    historical_return_entries: 0,
+    confirmed_sales: 0,
+    historical_records: 0,
+    excluded_by_date_range: false,
+  });
+export type Undated = z.infer<typeof undatedSchema>;
+
 export const dashboardSchema = z.object({
   totals: totalsSchema,
   by_source: z.array(figuresSchema.extend({ source: z.string() })),
@@ -199,6 +231,7 @@ export const dashboardSchema = z.object({
     .object({ confirmed_sales: count, confirmed_sales_value: amount })
     .optional()
     .default({ confirmed_sales: 0, confirmed_sales_value: 0 }),
+  undated: undatedSchema,
   top_products: z.array(
     z.object({
       product_ref: z.string(),
@@ -325,6 +358,7 @@ export const salesReportSchema = z.object({
     z.object({ payment_method: z.string(), orders: int, order_value: amount }),
   ),
   excluded_test_records: int,
+  undated: undatedSchema,
 });
 export type SalesReport = z.infer<typeof salesReportSchema>;
 
@@ -354,6 +388,8 @@ export const saleRowSchema = z.object({
   collected_amount: amount,
   receivable_amount: amount,
   is_register_record: z.boolean().optional().default(false),
+  /** A historical ledger return entry: shown, never counted as a purchase order (C-02). */
+  is_historical_return_entry: z.boolean().optional().default(false),
   is_suspected_test: z.boolean().optional().default(false),
   is_qualifying_purchase: z.boolean().optional().default(false),
   payment_method: text,
@@ -464,8 +500,77 @@ export const saleDetailSchema = z.object({
     .nullable()
     .optional()
     .default(null),
+  /** Historical sales only: correctable values, values as imported and the correction history. */
+  history: z
+    .lazy(() => historicalRecordSchema)
+    .nullable()
+    .optional()
+    .default(null),
 });
 export type SaleDetail = z.infer<typeof saleDetailSchema>;
+
+// --- historical sale corrections (API_CONTRACTS §6.4) ----------------------------------------
+export const CORRECTABLE_FIELDS = [
+  "invoice_number",
+  "sale_date",
+  "currency",
+  "total_amount",
+  "deduction_amount",
+  "net_amount",
+  "payment_status",
+  "payment_method_code",
+  "collection_details",
+  "items_description",
+] as const;
+export type CorrectableField = (typeof CORRECTABLE_FIELDS)[number];
+
+const storedValue = z.string().nullable();
+const historicalRecordSchema = z.object({
+  /** False until the correction log is installed: then nothing can be corrected. */
+  corrections_available: z.boolean().optional().default(false),
+  /** Set by the backend for users allowed to correct historical records. */
+  can_correct: z.boolean().optional().default(false),
+  values: z.record(z.string(), storedValue),
+  date_as_recorded: text,
+  date_interpretation: text,
+  source_page_reference: text,
+  original_values: z.record(z.string(), storedValue),
+  corrections: z.array(
+    z.object({
+      id: z.string(),
+      correction_group: z.string(),
+      field: z.string(),
+      previous_value: storedValue,
+      new_value: storedValue,
+      reason: z.string(),
+      evidence_reference: z.string(),
+      actor_name: z.string(),
+      created_at: text,
+    }),
+  ),
+  options: z.object({
+    payment_status: z.array(z.string()),
+    payment_method_code: z.array(z.string()),
+  }),
+});
+export type HistoricalRecord = z.infer<typeof historicalRecordSchema>;
+
+export interface HistoricalCorrectionInput {
+  /** Field → new value; null records the value as unknown. */
+  changes: Partial<Record<CorrectableField, string | null>>;
+  /** Field → the value the employee saw: a different stored value is a conflict. */
+  expected: Partial<Record<CorrectableField, string | null>>;
+  reason: string;
+  evidence_reference: string;
+}
+
+export function submitHistoricalCorrection(saleKey: string, input: HistoricalCorrectionInput) {
+  return requestJson(
+    `${API}/sales/${encodeURIComponent(saleKey)}/corrections/`,
+    z.object({ correction_group: z.string(), changed: z.array(z.string()) }).loose(),
+    { method: "POST", json: input },
+  );
+}
 
 // --- order financial summary and staff financial actions (API_CONTRACTS §6.3) ----------------
 export const FINANCIAL_ACTIONS = [
@@ -766,6 +871,54 @@ export function addContact(
       method: "POST",
       json: input,
     },
+  );
+}
+
+// --- website accounts (CRM → website requests, B040 D2; API_CONTRACTS §6.6) -------------------
+const websiteRequestSchema = z.object({
+  id: z.string(),
+  channel: z.string(),
+  operation: z.string(),
+  status: z.string(),
+  fields: z.array(z.string()),
+  attempts: int,
+  last_error_code: z.string(),
+  created_at: z.string(),
+  sent_at: z.string().nullable(),
+  confirmed_at: z.string().nullable(),
+});
+export type WebsiteRequest = z.infer<typeof websiteRequestSchema>;
+const websiteAccountsSchema = z.object({
+  channels: z.array(
+    z.object({
+      channel: z.string(),
+      accounts_supported: z.boolean(),
+      linked: z.boolean().optional().default(false),
+      can_invite: z.boolean().optional().default(false),
+      can_send_update: z.boolean().optional().default(false),
+      delivery_available: z.boolean().optional().default(false),
+      requests: z.array(websiteRequestSchema).optional().default([]),
+    }),
+  ),
+});
+export function fetchWebsiteAccounts(customerId: string) {
+  return requestJson(`${API}/customers/${customerId}/website-accounts/`, websiteAccountsSchema);
+}
+export function requestWebsiteAccount(
+  customerId: string,
+  input: { channel: string; action: "invite" | "update" },
+) {
+  return requestJson(
+    `${API}/customers/${customerId}/website-accounts/`,
+    z.object({ request: websiteRequestSchema, created: z.boolean() }),
+    { method: "POST", json: input },
+  );
+}
+export function cancelWebsiteRequest(customerId: string, requestId: string) {
+  return requestJson(
+    `${API}/customers/${customerId}/website-accounts/${requestId}/cancel/`,
+    z.object({ request: websiteRequestSchema }),
+    { method: "POST", json: {} },
   );
 }
 

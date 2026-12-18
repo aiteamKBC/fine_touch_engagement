@@ -19,6 +19,7 @@ from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.models import Group
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.sessions.models import Session
+from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
@@ -116,7 +117,9 @@ def _revoke_sessions(user, reason: str, *, except_key: str | None = None) -> int
     return count
 
 
-def validate_active_session(user, session_key: str | None) -> UserSession | None:
+def validate_active_session(
+    user, session_key: str | None, *, activity: bool = True
+) -> UserSession | None:
     """Return the active UserSession if it is still valid; revoke it when it has expired.
 
     Called by `SessionEnforcementMiddleware` on every authenticated request.
@@ -156,7 +159,9 @@ def validate_active_session(user, session_key: str | None) -> UserSession | None
     if requires_mfa(role) and not session.mfa_verified:
         # e.g. promoted to Super Admin while signed in without MFA: force a new sign-in.
         return None
-    if now - session.last_seen_at >= policy.LAST_SEEN_UPDATE_INTERVAL:
+    # Only requests made while the employee is using the page extend the idle timeout; the
+    # background refresh of an unattended screen does not (S-02, 2026-12-18).
+    if activity and now - session.last_seen_at >= policy.LAST_SEEN_UPDATE_INTERVAL:
         UserSession.objects.filter(pk=session.pk).update(last_seen_at=now)
     return session
 
@@ -183,6 +188,7 @@ def _start_session(request, user, *, mfa_verified: bool, context: RequestContext
         user_agent=context.user_agent,
     )
     User.objects.filter(pk=user.pk).update(failed_login_count=0, locked_until=None)
+    _clear_source_failures(user, context)
     record(
         "auth.login",
         actor=user,
@@ -201,6 +207,21 @@ class LoginResult:
     user: User | None = None
 
 
+def _source_key(user: User, context: RequestContext, kind: str) -> str:
+    """Cache key of the per-source lockout state (the address is hashed, never stored raw)."""
+    ip = (context.ip_address or "unknown").encode()
+    return f"auth:{kind}:{user.pk}:{hashlib.sha256(ip).hexdigest()[:32]}"
+
+
+def source_locked(user: User, context: RequestContext) -> bool:
+    """True while this account is locked for this source address (B013 per source)."""
+    return bool(cache.get(_source_key(user, context, "lock")))
+
+
+def _clear_source_failures(user: User, context: RequestContext) -> None:
+    cache.delete_many([_source_key(user, context, "fail"), _source_key(user, context, "lock")])
+
+
 def _register_failure(
     user: User,
     context: RequestContext,
@@ -208,15 +229,30 @@ def _register_failure(
     *,
     action: str = "auth.login_failed",
     metadata: dict | None = None,
+    account_threshold: int = policy.ACCOUNT_LOCKOUT_THRESHOLD,
 ) -> None:
-    """Count a failed attempt on the account; lock it at the threshold.
+    """Count a failed attempt; lock the account for this source at the B013 threshold, and for
+    every source at `account_threshold` (MFA code failures use the B013 threshold account-wide:
+    the password is already proven, so a lockout there cannot be caused by a stranger).
 
-    Password failures and MFA code failures share this one per-account counter, so parallel
-    sign-in attempts cannot multiply the number of guesses. Caller holds the row lock.
+    Password failures and MFA code failures share these counters, so parallel sign-in attempts
+    cannot multiply the number of guesses. Caller holds the row lock.
     """
     now = timezone.now()
+    ttl = int(policy.LOCKOUT_DURATION.total_seconds())
+    fail_key = _source_key(user, context, "fail")
+    cache.add(fail_key, 0, ttl)
+    try:
+        source_failures = cache.incr(fail_key)
+    except ValueError:  # expired between add and incr
+        cache.set(fail_key, 1, ttl)
+        source_failures = 1
+    source_lock = source_failures >= policy.LOCKOUT_THRESHOLD
+    if source_lock:
+        cache.set(_source_key(user, context, "lock"), True, ttl)
+        cache.delete(fail_key)
     user.failed_login_count += 1
-    locked = user.failed_login_count >= policy.LOCKOUT_THRESHOLD
+    locked = user.failed_login_count >= account_threshold
     if locked:
         user.locked_until = now + policy.LOCKOUT_DURATION
         user.failed_login_count = 0
@@ -229,8 +265,14 @@ def _register_failure(
         context=context,
         metadata={"reason": reason, **(metadata or {})},
     )
-    if locked:
-        record("auth.account_locked", target=user, outcome=Outcome.DENIED, context=context)
+    if locked or source_lock:
+        record(
+            "auth.account_locked",
+            target=user,
+            outcome=Outcome.DENIED,
+            context=context,
+            metadata={"scope": "account" if locked else "source"},
+        )
 
 
 def _check_password(user: User, password: str) -> bool:
@@ -275,7 +317,7 @@ def begin_login(request, email: str, password: str) -> LoginResult:
                 context=context,
                 metadata={"reason": "unknown_email"},
             )
-        elif policy.is_locked(user.locked_until, now):
+        elif policy.is_locked(user.locked_until, now) or source_locked(user, context):
             record(
                 "auth.login_failed",
                 target=user,
@@ -350,6 +392,7 @@ def _mfa_failure(request, user: User, pending: dict, context: RequestContext) ->
         "mfa_code",
         action="auth.mfa_failed",
         metadata={"attempt": pending["attempts"]},
+        account_threshold=policy.LOCKOUT_THRESHOLD,
     )
     if pending["attempts"] >= policy.MFA_MAX_ATTEMPTS or policy.is_locked(
         user.locked_until, timezone.now()
@@ -904,6 +947,10 @@ def change_role(actor: User, user_id, role: str, *, context: RequestContext) -> 
             _ensure_not_last_super_admin(user)
         user.groups.set([group])
         _revoke_sessions(user, RevokedReason.ROLE_CHANGED)
+        # A reset link issued under the previous role must not survive the change (S-04).
+        PasswordReset.objects.select_for_update().filter(
+            user=user, used_at__isnull=True, revoked_at__isnull=True
+        ).update(revoked_at=timezone.now())
         record(
             "accounts.role_changed",
             actor=actor,

@@ -1,10 +1,11 @@
 """Grant `business.confirm_payments` to the Super Admin role (owner prompt "Implement Payment &
 Collection Workflow", 2026-12-17: financial actions for authorised Super Admin users).
 
-PREPARED, NOT APPLIED to the central CRM. Additive and idempotent: creates the permission row and
+Recorded as APPLIED to the central CRM on 2026-12-17 (django_migrations, checked read-only on
+2026-12-18; previously documented as prepared, not applied). Additive and idempotent: creates the permission row and
 adds it to the existing `super_admin` group only; no group, user, session or audit row is changed.
-Reverse is a no-op (nothing deleted). Until it is applied no user holds the permission, so the
-financial actions are hidden as well as unavailable.
+Reverse is a no-op (nothing deleted). Before it was applied no user held the permission, so the
+financial actions were hidden as well as unavailable.
 """
 
 from django.db import migrations

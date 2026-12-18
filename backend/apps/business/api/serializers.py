@@ -14,9 +14,28 @@ class ListQuery(serializers.Serializer):
     sort = serializers.CharField(required=False, allow_blank=True, max_length=30, default="")
     # Customer 360: one customer's records (payments, quotation requests, opportunities).
     customer = serializers.UUIDField(required=False, allow_null=True, default=None)
+    # Source scope (all, historical, channels = every website). The channel selector may also
+    # send the scopes as channel values `websites` and `historical` (owner decision 2026-12-18).
+    source = serializers.ChoiceField(
+        choices=(selectors.SOURCE_ALL, selectors.SOURCE_HISTORICAL, selectors.SOURCE_CHANNELS),
+        required=False,
+        default=selectors.SOURCE_ALL,
+    )
 
     def validate_channel(self, value):
         return selectors.validate_channel(value)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        channel = attrs.get("channel")
+        if channel == selectors.WEBSITES_SCOPE:
+            attrs["channel"] = None
+            attrs["source"] = selectors.SOURCE_CHANNELS
+        elif channel == selectors.HISTORICAL_SCOPE:
+            attrs["source"] = selectors.SOURCE_HISTORICAL
+        elif channel:
+            attrs["source"] = selectors.SOURCE_ALL  # a channel already excludes the history
+        return attrs
 
 
 class TimelineQuery(ListQuery):
@@ -26,11 +45,6 @@ class TimelineQuery(ListQuery):
 
 
 class SalesQuery(ListQuery):
-    source = serializers.ChoiceField(
-        choices=(selectors.SOURCE_ALL, selectors.SOURCE_HISTORICAL, selectors.SOURCE_CHANNELS),
-        required=False,
-        default=selectors.SOURCE_ALL,
-    )
     date_from = serializers.DateField(required=False, allow_null=True, default=None)
     date_to = serializers.DateField(required=False, allow_null=True, default=None)
     order_status = serializers.ChoiceField(
@@ -52,6 +66,7 @@ class SalesQuery(ListQuery):
         required=False, allow_blank=True, max_length=200, default=""
     )
     orders_only = serializers.BooleanField(required=False, default=False)
+    undated = serializers.BooleanField(required=False, default=False)
     receivable = serializers.ChoiceField(
         choices=("due", "due_or_unverified"), required=False, allow_blank=True
     )
@@ -85,6 +100,7 @@ class SalesQuery(ListQuery):
         return classes
 
     def validate(self, attrs):
+        attrs = super().validate(attrs)
         if (
             attrs.get("date_from")
             and attrs.get("date_to")
@@ -143,6 +159,14 @@ class ContactCreate(serializers.Serializer):
     make_primary = serializers.BooleanField(default=False)
 
 
+class WebsiteAccountRequest(serializers.Serializer):
+    """CRM → website customer request (D2): an account invitation or the approved contact
+    fields for a linked account."""
+
+    channel = serializers.CharField(max_length=30)
+    action = serializers.ChoiceField(choices=("invite", "update"))
+
+
 class ReviewLink(serializers.Serializer):
     customer_id = serializers.UUIDField()
 
@@ -187,3 +211,26 @@ class FinancialAction(serializers.Serializer):
     )
     reference = serializers.CharField(max_length=200, allow_blank=True, required=False, default="")
     note = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
+
+
+class HistoricalCorrection(serializers.Serializer):
+    """Completion or correction of a historical sale (owner decision 2026-12-18, section 7).
+    `changes` and `expected` map field names to values (null = unknown); the employee is the
+    authenticated user, never a field. Values are validated by the service."""
+
+    changes = serializers.DictField(child=serializers.JSONField(allow_null=True), allow_empty=False)
+    expected = serializers.DictField(child=serializers.JSONField(allow_null=True))
+    reason = serializers.CharField(max_length=500)
+    evidence_reference = serializers.CharField(
+        max_length=200, allow_blank=True, required=False, default=""
+    )
+
+    def validate_changes(self, value):
+        from apps.sales_history import vocabulary as hv
+
+        unknown = [k for k in value if k not in hv.CORRECTABLE_FIELDS]
+        if unknown:
+            raise serializers.ValidationError("field_not_correctable")
+        if any(isinstance(v, (dict, list)) for v in value.values()):
+            raise serializers.ValidationError("invalid_value")
+        return value

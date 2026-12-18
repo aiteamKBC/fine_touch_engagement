@@ -28,7 +28,22 @@ Approved rules (Engineering/BRDs/B040 §15, TDR T028 §16, API_CONTRACTS §6.1):
 - Completed-sales collections (`completed_collected_*`) count only money of confirmed sales;
   money of returned or cancelled orders stays in gross/net collections only.
 - Refunds: confirmed only with a successful refund record and an amount. Returns recorded in the
-  historical ledger and returned orders without a refund record are shown apart.
+  historical ledger and returned orders without a refund record are shown apart. A refund record
+  the website reports as failed is not a refund record (F-02, 2026-12-18).
+- Returns (C-02, owner prompt "Master Implementation, Remediation & Operational Readiness",
+  2026-12-18): `returns` / `returns_value` are returned WEBSITE orders (their order totals,
+  positive). Historical ledger return entries carry signed (negative) adjustment amounts with a
+  different meaning: they are reported apart as `historical_return_entries(_value)` and never
+  added to the website return value. Their signs are shown as recorded, never reinterpreted.
+- Purchase orders (owner decision C-02, owner prompt "Final Remediation and Deployment Readiness",
+  2026-12-18): a historical return entry is a ledger adjustment, not a purchase order. `orders`,
+  `order_value`, the historical-sales counts and every "orders" drill-down use `is_order` (not a
+  register row and not a historical return entry). The entries stay visible in every sales list
+  and keep their signed value; nothing is deleted or reinterpreted as a confirmed refund.
+- Outstanding (F-01): `receivables` counts confirmed sales with a verified amount due;
+  `receivables_unverified` those whose amount due cannot be verified (missing amount or payment
+  evidence). `receivable_records` = both, exactly the records of the outstanding drill-down.
+  Unknown amounts are never counted as zero.
 - Missing amounts, unknown payment states and missing currencies are counted and reported, never
   turned into zero or a default currency. Each figure carries `incomplete`: metric → reasons.
 - Records under an open "suspected test record" review stay in the totals (staff decide; nothing is
@@ -138,7 +153,8 @@ def facts_sql() -> str:
     verified_collected_amount (website sales: gateway-verified part; NULL for historical sales),
     receivable_amount (confirmed sales only; NULL = not verifiable), collection_basis (evidence
     basis of the collected amount, NULL when nothing is collected), has_refund_record,
-    is_suspected_test, is_qualifying_purchase.
+    is_suspected_test, is_qualifying_purchase, is_historical_return_entry, is_order (a purchase
+    order: not a register row and not a historical return entry; C-02).
     """
     return f"""(
   WITH collected AS (
@@ -151,8 +167,14 @@ def facts_sql() -> str:
            AND p.source_system <> '{HISTORICAL}' AND NOT ({DERIVED_PAYMENT}){_attempts_sql()}
       ) x GROUP BY x.sale_key
   ), refunds AS (
+    -- A refund record counts unless the website reports it failed (F-02, 2026-12-18): a failed
+    -- refund attempt leaves the money with the business, so the order stays in refund review.
     SELECT DISTINCT p.sale_key FROM unified.payment p
+      LEFT JOIN crm.channel_status_map m
+        ON m.source_system = p.source_system AND m.domain = 'payment'
+       AND m.source_value = lower(p.source_status)
      WHERE p.kind = 'refund' AND p.removed_at_source IS NULL
+       AND m.unified_value IS DISTINCT FROM 'failed'
   ), suspected AS ({_SUSPECTED}
   ), base AS (
     SELECT s.*,
@@ -193,6 +215,9 @@ def facts_sql() -> str:
   SELECT b.*,
          (b.financial_class = '{CONFIRMED}' AND b.customer_id IS NOT NULL
           AND NOT b.is_suspected_test) AS is_qualifying_purchase,
+         (b.financial_class = '{RETURNED}' AND b.source_system = '{HISTORICAL}') AS is_historical_return_entry,
+         (NOT b.is_register_record
+          AND NOT (b.financial_class = '{RETURNED}' AND b.source_system = '{HISTORICAL}')) AS is_order,
          CASE
            WHEN b.financial_class <> '{CONFIRMED}' THEN NULL
            WHEN b.source_system = '{HISTORICAL}' THEN 0
@@ -211,9 +236,9 @@ def facts_sql() -> str:
 
 
 _FIGURES = """
-  (count(*) FILTER (WHERE NOT {a}.is_register_record))::int AS orders,
-  coalesce(sum({a}.net_amount) FILTER (WHERE NOT {a}.is_register_record), 0) AS order_value,
-  (count(*) FILTER (WHERE NOT {a}.is_register_record AND {a}.net_amount IS NULL))::int AS orders_without_amount,
+  (count(*) FILTER (WHERE {a}.is_order))::int AS orders,
+  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.is_order), 0) AS order_value,
+  (count(*) FILTER (WHERE {a}.is_order AND {a}.net_amount IS NULL))::int AS orders_without_amount,
   (count(*) FILTER (WHERE {a}.is_register_record))::int AS register_records,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed'))::int AS confirmed_sales,
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'confirmed'), 0) AS confirmed_sales_value,
@@ -223,6 +248,8 @@ _FIGURES = """
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.receivable_amount > 0))::int AS receivables,
   coalesce(sum({a}.receivable_amount) FILTER (WHERE {a}.financial_class = 'confirmed'), 0) AS receivables_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.receivable_amount IS NULL))::int AS receivables_unverified,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed'
+                      AND ({a}.receivable_amount > 0 OR {a}.receivable_amount IS NULL)))::int AS receivable_records,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount > 0))::int AS completed_collected,
   coalesce(sum({a}.collected_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount > 0), 0) AS completed_collected_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'gateway_verified'))::int AS completed_collected_verified,
@@ -241,20 +268,24 @@ _FIGURES = """
   (count(*) FILTER (WHERE {a}.financial_class = 'payment_unknown' AND {a}.net_amount IS NULL))::int AS payment_unknown_without_amount,
   (count(*) FILTER (WHERE {a}.financial_class = 'not_paid'))::int AS not_paid,
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'not_paid'), 0) AS not_paid_value,
-  (count(*) FILTER (WHERE {a}.financial_class = 'returned'))::int AS returns,
-  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'returned'), 0) AS returns_value,
-  (count(*) FILTER (WHERE {a}.financial_class = 'returned' AND {a}.net_amount IS NULL))::int AS returns_without_amount,
+  (count(*) FILTER (WHERE {a}.financial_class = 'returned' AND {a}.source_system <> 'historical_import'))::int AS returns,
+  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'returned' AND {a}.source_system <> 'historical_import'), 0) AS returns_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'returned' AND {a}.source_system <> 'historical_import' AND {a}.net_amount IS NULL))::int AS returns_without_amount,
+  (count(*) FILTER (WHERE {a}.financial_class = 'returned' AND {a}.source_system = 'historical_import'))::int AS historical_return_entries,
+  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'returned' AND {a}.source_system = 'historical_import'), 0) AS historical_return_entries_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'returned' AND {a}.source_system = 'historical_import' AND {a}.net_amount IS NULL))::int AS historical_return_entries_without_amount,
   (count(*) FILTER (WHERE {a}.financial_class = 'cancelled'))::int AS cancelled,
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'cancelled'), 0) AS cancelled_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'open'))::int AS open_orders,
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'open'), 0) AS open_value,
-  (count(*) FILTER (WHERE NOT {a}.is_register_record AND {a}.currency IS NULL))::int AS without_currency,
+  (count(*) FILTER (WHERE {a}.is_order AND {a}.currency IS NULL))::int AS without_currency,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.currency IS NULL))::int AS confirmed_without_currency,
   (count(*) FILTER (WHERE {a}.receivable_amount > 0 AND {a}.currency IS NULL))::int AS receivables_without_currency,
-  CASE WHEN count(*) FILTER (WHERE NOT {a}.is_register_record AND {a}.currency IS NULL) = 0
-            AND count(DISTINCT {a}.currency) = 1 THEN min({a}.currency) END AS currency,
-  (count(*) FILTER (WHERE NOT {a}.is_register_record AND {a}.is_suspected_test))::int AS suspected_test_orders,
-  coalesce(sum({a}.net_amount) FILTER (WHERE NOT {a}.is_register_record AND {a}.is_suspected_test), 0) AS suspected_test_order_value,
+  CASE WHEN count(*) FILTER (WHERE {a}.is_order AND {a}.currency IS NULL) = 0
+            AND count(DISTINCT {a}.currency) FILTER (WHERE {a}.is_order) = 1
+       THEN min({a}.currency) FILTER (WHERE {a}.is_order) END AS currency,
+  (count(*) FILTER (WHERE {a}.is_order AND {a}.is_suspected_test))::int AS suspected_test_orders,
+  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.is_order AND {a}.is_suspected_test), 0) AS suspected_test_order_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.is_suspected_test))::int AS suspected_test_confirmed_sales,
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.is_suspected_test), 0) AS suspected_test_confirmed_value,
   coalesce(sum({a}.receivable_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.is_suspected_test), 0) AS suspected_test_receivables_value,
@@ -264,8 +295,9 @@ _FIGURES = """
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.customer_id IS NULL AND NOT {a}.is_suspected_test), 0) AS confirmed_unidentified_value,
   (count(*) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system <> 'historical_import'))::int AS website_orders,
   coalesce(sum({a}.net_amount) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system <> 'historical_import'), 0) AS website_order_value,
-  (count(*) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system = 'historical_import'))::int AS historical_sales,
-  coalesce(sum({a}.net_amount) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system = 'historical_import'), 0) AS historical_sales_value"""
+  (count(*) FILTER (WHERE {a}.is_order AND {a}.source_system = 'historical_import'))::int AS historical_sales,
+  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.is_order AND {a}.source_system = 'historical_import'), 0) AS historical_sales_value,
+  (count(*) FILTER (WHERE {a}.sale_date IS NULL))::int AS undated_records"""
 
 
 def figures_sql(alias: str = "s") -> str:
@@ -447,6 +479,11 @@ def annotate(figures: dict) -> dict:
     flag("confirmed_sales_value", "payment_status_unknown", _n(figures.get("payment_unknown")))
     flag("receivables_value", "payment_evidence_missing", _n(figures.get("receivables_unverified")))
     flag("returns_value", "amount_missing", _n(figures.get("returns_without_amount")))
+    flag(
+        "historical_return_entries_value",
+        "amount_missing",
+        _n(figures.get("historical_return_entries_without_amount")),
+    )
     flag(
         "payment_unknown_value", "amount_missing", _n(figures.get("payment_unknown_without_amount"))
     )

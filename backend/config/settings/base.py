@@ -222,7 +222,12 @@ REST_FRAMEWORK = {
     # trusted client IP (apps.core.request_context.client_ip), never by raw X-Forwarded-For.
     "DEFAULT_THROTTLE_CLASSES": ["apps.core.api.throttling.ClientIpScopedRateThrottle"],
     "DEFAULT_THROTTLE_RATES": {
-        "auth": "10/min",
+        # Shared office network (owner decision 2026-12-18): one public address is used by many
+        # employees, so the per-address ceiling of the sign-in endpoints allows normal concurrent
+        # use; guessing is bounded per account and address (`auth_account`) and by the B013
+        # lockout (per account and source, plus account-wide).
+        "auth": env_optional("FTEC_AUTH_IP_RATE") or "120/min",
+        "auth_account": env_optional("FTEC_AUTH_ACCOUNT_RATE") or "10/min",
         # Signed provider events (T025 §7.1): generous for a call centre, bounded against floods.
         "telephony_webhook": env_optional("FTEC_TELEPHONY_WEBHOOK_RATE") or "600/min",
     },

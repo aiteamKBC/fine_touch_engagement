@@ -32,6 +32,7 @@ import {
   summaryOf,
   transcriptOf,
 } from "./api";
+import { unrecognised } from "../../lib/labels";
 
 export const PLAY_RECORDINGS = "recordings.play_recording";
 const MANAGE_PROCESSING = "recordings.manage_processing";
@@ -227,12 +228,16 @@ export function RecordingItem({
           {recording.jobs.map((job) => (
             <li key={job.id}>
               {t(`recordings.jobs.${job.kind}`)} ({t(`recordings.languages.${job.language}`)}
-              ): {t(`recordings.jobStatus.${job.status}`, { defaultValue: job.status })}
+              ):{" "}
+              {t(`recordings.jobStatus.${job.status}`, {
+                defaultValue: unrecognised(t, job.status),
+              })}
             </li>
           ))}
         </ul>
       )}
-      {available && canProcess && (
+      {/* Switched-off processing is not offered (no disabled buttons advertising it). */}
+      {available && canProcess && (processing.transcription || processing.summary) && (
         <div className="mt-2 flex flex-wrap items-end gap-2">
           <label className="space-y-1">
             <span className="ui-label">{t("recordings.language")}</span>
@@ -248,21 +253,19 @@ export function RecordingItem({
               ))}
             </select>
           </label>
-          {(["transcription", "summary"] as const).map((kind) => (
-            <Button
-              key={kind}
-              variant="secondary"
-              disabled={
-                process.isPending ||
-                !processing[kind] ||
-                (kind === "summary" && transcript === undefined)
-              }
-              onClick={() => process.mutate(kind)}
-            >
-              {process.isPending && process.variables === kind && <ButtonSpinner />}
-              {t(`recordings.request.${kind}`)}
-            </Button>
-          ))}
+          {(["transcription", "summary"] as const)
+            .filter((kind) => processing[kind])
+            .map((kind) => (
+              <Button
+                key={kind}
+                variant="secondary"
+                disabled={process.isPending || (kind === "summary" && transcript === undefined)}
+                onClick={() => process.mutate(kind)}
+              >
+                {process.isPending && process.variables === kind && <ButtonSpinner />}
+                {t(`recordings.request.${kind}`)}
+              </Button>
+            ))}
         </div>
       )}
       <ErrorAlert error={process.error} />

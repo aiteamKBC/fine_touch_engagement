@@ -281,8 +281,8 @@ describe("global sales channel selector", () => {
     const user = userEvent.setup();
     const urls = mockApi(agent, customersApi);
     renderApp("/crm/customers");
-    const selector = await screen.findByRole("radiogroup", { name: "Sales channel" });
-    const all = within(selector).getByRole("radio", { name: "All channels" });
+    const selector = await screen.findByRole("radiogroup", { name: "Data source" });
+    const all = within(selector).getByRole("radio", { name: "All sources" });
     expect(all).toHaveAttribute("aria-checked", "true");
     await screen.findByText("Sample Customer");
     expect(requestsTo(urls, "/api/v1/crm/customers/")[0]?.searchParams.has("channel")).toBe(false);
@@ -309,13 +309,38 @@ describe("global sales channel selector", () => {
     );
   });
 
+  it("offers the five source scopes and sends a scope as the channel value", async () => {
+    const user = userEvent.setup();
+    const urls = mockApi(agent, customersApi);
+    renderApp("/crm/customers");
+    const selector = await screen.findByRole("radiogroup", { name: "Data source" });
+    await within(selector).findByRole("radio", { name: "Kent Fine Touch" });
+    expect(
+      within(selector)
+        .getAllByRole("radio")
+        .map((radio) => radio.textContent),
+    ).toEqual(["All sources", "All websites", "Kent WNL", "Kent Fine Touch", "Historical sales"]);
+    await user.click(within(selector).getByRole("radio", { name: "All websites" }));
+    await waitFor(() =>
+      expect(requestsTo(urls, "/api/v1/crm/customers/").at(-1)?.searchParams.get("channel")).toBe(
+        "websites",
+      ),
+    );
+    // Arrow keys move the selection (radio group).
+    await user.keyboard("{ArrowRight}");
+    expect(within(selector).getByRole("radio", { name: "Kent WNL" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
   it("remembers the choice across visits and applies it to the dashboard", async () => {
     window.localStorage.setItem("ftec.crm.channel", "kent_fine_touch");
     const urls = mockApi(admin, (url) =>
       url.pathname === "/api/v1/crm/dashboard/" ? { status: 200, body: dashboard() } : undefined,
     );
     renderApp("/crm");
-    const selector = await screen.findByRole("radiogroup", { name: "Sales channel" });
+    const selector = await screen.findByRole("radiogroup", { name: "Data source" });
     await waitFor(() =>
       expect(within(selector).getByRole("radio", { name: "Kent Fine Touch" })).toHaveAttribute(
         "aria-checked",
@@ -331,9 +356,9 @@ describe("global sales channel selector", () => {
     window.localStorage.setItem("ftec.crm.channel", "closed_shop");
     const urls = mockApi(agent, customersApi);
     renderApp("/crm/customers");
-    const selector = await screen.findByRole("radiogroup", { name: "Sales channel" });
+    const selector = await screen.findByRole("radiogroup", { name: "Data source" });
     await waitFor(() =>
-      expect(within(selector).getByRole("radio", { name: "All channels" })).toHaveAttribute(
+      expect(within(selector).getByRole("radio", { name: "All sources" })).toHaveAttribute(
         "aria-checked",
         "true",
       ),
@@ -361,7 +386,7 @@ describe("channel switching feedback", () => {
     await screen.findByTestId("figure-confirmed");
     expect(screen.queryByTestId("crm-updating")).not.toBeInTheDocument();
 
-    const selector = screen.getByRole("radiogroup", { name: "Sales channel" });
+    const selector = screen.getByRole("radiogroup", { name: "Data source" });
     await user.click(within(selector).getByRole("radio", { name: "Kent WNL" }));
     expect(await screen.findByTestId("crm-updating")).toHaveTextContent("Updating");
     expect(screen.getByTestId("figure-confirmed").closest("[aria-busy]")).toHaveAttribute(
@@ -449,5 +474,26 @@ describe("business data display", () => {
     await screen.findByRole("heading", { name: "Sample Customer" });
     expect(screen.getAllByText("Confirmed sales").length).toBeGreaterThan(0);
     expect(document.body).toHaveTextContent("777.25");
+  });
+});
+
+describe("list state in the address", () => {
+  it("restores search and page from the URL and resets the page on a new search", async () => {
+    const user = userEvent.setup();
+    const urls = mockApi(agent, customersApi);
+    renderApp("/crm/customers?q=Sample&page=2");
+    await waitFor(() => {
+      const last = requestsTo(urls, "/api/v1/crm/customers/").at(-1);
+      expect(last?.searchParams.get("q")).toBe("Sample");
+      expect(last?.searchParams.get("page")).toBe("2");
+    });
+    const search = await screen.findByRole("searchbox");
+    await user.clear(search);
+    await user.type(search, "Other{Enter}");
+    await waitFor(() => {
+      const last = requestsTo(urls, "/api/v1/crm/customers/").at(-1);
+      expect(last?.searchParams.get("q")).toBe("Other");
+      expect(last?.searchParams.get("page")).toBe("1");
+    });
   });
 });

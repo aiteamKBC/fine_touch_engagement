@@ -38,7 +38,8 @@
     "next": "Next",
     "cancel": "Cancel",
     "yes": "Yes",
-    "no": "No"
+    "no": "No",
+    "unrecognised": "Unrecognised ({{value}})"
   },
   "errors": {
     "generic": "The request could not be completed. Please try again.",
@@ -129,14 +130,30 @@
     "date_range_invalid": "The end date must be on or after the start date.",
     "website_integration_unavailable": "This action cannot be completed now because the website connection is not available. Nothing was recorded.",
     "action_not_eligible": "This action no longer applies to this order. Refresh the order and try again.",
-    "invalid_financial_action": "Check the highlighted fields and try again."
+    "invalid_financial_action": "Check the highlighted fields and try again.",
+    "reason_required": "Enter the reason for the correction.",
+    "record_changed": "This record was changed by someone else. Reload it and try again.",
+    "expected_required": "Reload the record and try again.",
+    "field_not_correctable": "One of the values cannot be corrected.",
+    "inconsistent_values": "The amounts do not agree with each other. Check the total, deduction and net amount.",
+    "corrections_unavailable": "Corrections to historical records are not available.",
+    "not_historical_record": "Only historical records can be corrected here. Website orders are corrected on their website.",
+    "channel_has_no_accounts": "This website has no customer accounts.",
+    "channel_account_exists": "This customer already has an account on this website.",
+    "channel_account_not_linked": "This customer has no linked account on this website.",
+    "channel_account_not_found": "The linked website account was not found in the latest copy of the website data.",
+    "nothing_to_send": "The website already has these contact details.",
+    "request_not_cancellable": "This request can no longer be cancelled."
   },
   "auth": {
     "signInTitle": "Sign in",
     "signIn": "Sign in",
     "signOut": "Sign out",
     "forgotPassword": "Forgot your password? Ask your Super Admin for a password-recovery link.",
-    "goToSignIn": "Go to sign in"
+    "goToSignIn": "Go to sign in",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "useDifferentAccount": "Use a different account"
   },
   "fields": {
     "email": "Email address",
@@ -310,7 +327,11 @@
       "all": "All",
       "auth": "Sign-in and sessions",
       "accounts": "Account management",
-      "calls": "Calls"
+      "calls": "Calls",
+      "business": "Customers and sales",
+      "channel_sync": "Data updates",
+      "recordings": "Call recordings",
+      "quality": "Quality evaluation"
     },
     "outcomes": {
       "success": "Success",
@@ -357,6 +378,23 @@
       },
       "calls": {
         "simulated_incoming_call": "Simulated incoming call"
+      },
+      "business": {
+        "financial_action": "Payment or refund confirmation sent to the website",
+        "historical_correction": "Historical sale corrected"
+      },
+      "channel_sync": {
+        "paused": "Data updates paused",
+        "resumed": "Data updates resumed",
+        "enabled": "Data updates enabled",
+        "disabled": "Data updates disabled"
+      },
+      "recordings": {
+        "playback": "Recording played",
+        "download": "Recording downloaded"
+      },
+      "quality": {
+        "evaluation_submitted": "Call evaluation submitted"
       }
     },
     "subtitle": "A read-only record of sign-in and account events.",
@@ -595,7 +633,8 @@
       "currentCall": "Current call",
       "callsToday": "Calls today",
       "lastCall": "Last call",
-      "devices": "Audio devices"
+      "devices": "Audio devices",
+      "endTestCall": "End test call"
     },
     "connectionLost": "Connection lost",
     "noAgents": "There are no active agents yet. Agents appear here once their accounts are activated.",
@@ -668,8 +707,8 @@
       "live": "Live updates",
       "polling": "Automatic refresh"
     },
-    "notConfigured": "The telephone service is not configured yet. Calls cannot be placed or received until it is connected.",
-    "notConfiguredOperations": "The telephone service is not configured yet. Agents cannot place or receive calls until it is connected.",
+    "notConfigured": "The telephone service is not connected. Calls cannot be placed or received.",
+    "notConfiguredOperations": "The telephone service is not connected. Agents cannot place or receive calls.",
     "dialUnavailable": "Calls cannot be placed until the telephone service is connected.",
     "mediaNotConnected": "Call audio is not connected to this browser yet. Use the call controls to record what happens on the call.",
     "unavailable": "The telephone service cannot be reached at the moment. Calls cannot be placed or answered until it is back; you can still end or decline calls.",
@@ -853,10 +892,13 @@
     "averageHandle": "Avg. handling",
     "leads": "Leads saved",
     "quality": "Quality",
-    "note": "Handling time is talk time plus after-call work. Quality is the average of submitted evaluations.",
+    "note": "Internal consultations between colleagues are not counted. Averages cover handled calls that have ended; handling time is talk time plus after-call work. Quality is the average of submitted evaluations.",
     "viewCalls": "View calls: {{name}}",
     "callsTitle": "Calls · {{name}}",
-    "callsHint": "Every call of this employee in the selected period, including transfers and consultations; the figures on the page may count some of them differently."
+    "callsHint": "Every call of this employee in the selected period, including transfers and consultations; the figures on the page may count some of them differently.",
+    "offersAbandoned": "Caller hung up while ringing",
+    "inProgress": "In progress: {{count}}",
+    "transfersAbandoned": "Transferred callers who hung up before the colleague answered: {{count}}."
   },
   "recordings": {
     "title": "Recordings",
@@ -1050,8 +1092,9 @@
       "review": "Data review"
     },
     "channel": {
-      "label": "Sales channel",
-      "all": "All channels"
+      "label": "Data source",
+      "all": "All sources",
+      "websites": "All websites"
     },
     "source": {
       "all": "All sales",
@@ -1060,7 +1103,8 @@
       "historical_import": "Historical sales records",
       "engagement_center": "Engagement Center",
       "kent_wnl": "Kent WNL",
-      "kent_fine_touch": "Kent Fine Touch"
+      "kent_fine_touch": "Kent Fine Touch",
+      "ecommerce": "E-commerce platform"
     },
     "dashboard": {
       "title": "Business dashboard",
@@ -1072,7 +1116,7 @@
       "unlinkedProduct": "Product not specified",
       "dataSources": "Data currency",
       "updatedAt": "Updated {{when}}",
-      "notCopied": "Not available yet",
+      "notCopied": "Not available",
       "liveOn": "automatic updates on",
       "liveOff": "automatic updates not yet enabled",
       "historicalNote": "Historical sales come from the company sales records and appear under All channels; filter by source on the Sales and Reports pages.",
@@ -1126,7 +1170,7 @@
       "unitsOrders": "Units: {{units}} · orders: {{orders}}",
       "pendingUnknown": "pending changes not measured",
       "pendingCount": "pending changes: {{count}}",
-      "lastUpdateFailed": "The last update did not complete.",
+      "lastUpdateFailed": "The latest changes may not be included yet.",
       "salesSection": "Sales and collections",
       "overviewSection": "Order overview",
       "actionSection": "Action required",
@@ -1146,7 +1190,11 @@
       "openQuotesDetail_other": "{{count}} requests in total",
       "suspectedItems": "Suspected test orders",
       "suspectedItemsDetail": "Pending a decision; included in the figures until then",
-      "actionNote": "Order items follow the selected period. Quotation and review items are current open items."
+      "actionNote": "Order items follow the selected period. Quotation and review items are current open items.",
+      "receivablesUnverified": "Amount due cannot be verified: {{count}}",
+      "undatedRecords": "Records without a sale date",
+      "undatedDetail": "The date was not recorded. It is never estimated.",
+      "undatedExcluded": "Not included in the selected period because the date was not recorded."
     },
     "figures": {
       "orders": "Orders",
@@ -1175,7 +1223,9 @@
     },
     "filters": {
       "from": "From",
-      "to": "To"
+      "to": "To",
+      "saleDate": "Sale date",
+      "undatedOnly": "Not recorded"
     },
     "columns": {
       "customer": "Customer",
@@ -1272,7 +1322,7 @@
       "lost": "Lost"
     },
     "orderStatus": {
-      "open": "Open",
+      "open": "In progress",
       "completed": "Completed",
       "cancelled": "Cancelled",
       "returned": "Returned",
@@ -1375,7 +1425,9 @@
       "byMethod": "By payment method",
       "period": "Period",
       "excludedTests": "{{count}} confirmed test records are excluded.",
-      "drillHint": "Select a figure to see the orders behind it."
+      "drillHint": "Select a figure to see the orders behind it.",
+      "undated": "Records without a sale date: {{count}}.",
+      "undatedExcluded": "Records without a sale date, not included in the selected period: {{count}}."
     },
     "products": {
       "subtitle": "Products of both sales channels with prices, availability and images.",
@@ -1413,7 +1465,9 @@
       "masterProduct": "Master catalogue",
       "noMaster": "This product is listed on one sales channel only and is not yet matched with the other channel.",
       "hasSuggestion": "A possible match with the other channel is waiting for review.",
-      "createMaster": "Add to the master catalogue"
+      "createMaster": "Add to the master catalogue",
+      "setUnknown": "Set",
+      "currencyNotRecorded": "currency not recorded"
     },
     "productStatus": {
       "active": "Published",
@@ -1613,7 +1667,8 @@
       "payment_unknown": "Payment status unknown",
       "not_paid": "Not paid (historical)",
       "unclassified": "Not classified",
-      "register_record": "Customer-register record"
+      "register_record": "Customer-register record",
+      "historical_return_entry": "Historical return entry"
     },
     "incomplete": {
       "label": "Incomplete",
@@ -1668,7 +1723,7 @@
       "reviewOnOrderHint": "The order's customer will be confirmed when the review is decided.",
       "customerSharesTestContacts": "This customer shares contact details with suspected test records (reviews: {{count}}). Check the identity reviews before relying on this customer's figures.",
       "lifecycleUnsupported": "Stage \"{{stage}}\" is updated from purchases only in the supported channels ({{supported}}).",
-      "lifecyclePending": "Qualifying purchases ({{count}}) indicate stage \"{{stage}}\"; the stage will be updated automatically once enabled.",
+      "lifecyclePending": "Qualifying purchases ({{count}}) indicate stage \"{{stage}}\". The customer record currently shows a different stage.",
       "noPurchaseStage": "No qualifying purchases recorded for this customer.",
       "suspectedOrders": "Suspected test orders",
       "viewRecords": "View records",
@@ -1679,8 +1734,9 @@
       "completed": "Completed",
       "inProgress": "In progress",
       "cancelled": "Cancelled",
-      "returned": "Returned",
-      "other": "Other (status not determined)"
+      "returned": "Returned (websites)",
+      "other": "Other (status not determined)",
+      "historicalReturned": "Historical return entries"
     },
     "collectionBasis": {
       "gateway_verified": "Verified by payment gateway",
@@ -1721,7 +1777,7 @@
       "confirm_collection": "Confirm collection",
       "confirm_manual_refund": "Confirm manual refund",
       "unavailable": {
-        "website_integration_unavailable": "Available once the website connection is in place",
+        "website_integration_unavailable": "Recorded on the website",
         "generic": "Not available at the moment"
       },
       "amountReceived": "Amount received",
@@ -1831,6 +1887,99 @@
       "scope": "Completed sales on this sales channel, from the product's own order lines (shipping excluded). Historical sales records are not linked to catalogue products, so they are not included.",
       "buyersHint": "Distinct customers with a completed purchase of this product, excluding orders flagged as possible tests. Buyers who are not linked to a customer are counted separately.",
       "linesHint": "Order lines of this product on completed sales. Quantities and values are those recorded on each order."
+    },
+    "correction": {
+      "title": "Historical record",
+      "asImported": "Values as imported",
+      "notCorrected": "This record has not been corrected since it was imported.",
+      "history": "Corrections",
+      "changedTo": "changed to",
+      "reason": "Reason",
+      "evidence": "Evidence",
+      "unknownEmployee": "Employee not recorded",
+      "unknown": "Unknown",
+      "open": "Correct or complete this record",
+      "formHint": "Change only the values you can support with evidence. Each change is recorded with your name, the time, the previous value and your reason. The values as imported are kept.",
+      "unknownHint": "Leave an amount or date blank when it is unknown. Enter 0 only when the amount is confirmed to be zero.",
+      "reasonRequired": "Reason for the correction (required)",
+      "evidenceOptional": "Evidence reference (optional), for example an invoice or receipt number",
+      "confirmTitle": "Please confirm these changes:",
+      "noChanges": "No value has been changed yet.",
+      "review": "Review changes",
+      "confirm": "Confirm correction",
+      "saved": "The correction was saved. Reports and figures now use the corrected values.",
+      "fields": {
+        "invoice_number": "Invoice number",
+        "sale_date": "Sale date",
+        "currency": "Currency",
+        "total_amount": "Total amount",
+        "deduction_amount": "Deduction",
+        "net_amount": "Net amount",
+        "payment_status": "Payment status",
+        "payment_method_code": "Payment method",
+        "collection_details": "Collection details",
+        "items_description": "Items sold"
+      },
+      "status": {
+        "paid": "Paid",
+        "not_paid": "Not paid",
+        "returned": "Returned",
+        "unknown": "Unknown"
+      },
+      "method": {
+        "none": "Not recorded",
+        "cash": "Cash",
+        "bank_qnb": "Bank transfer (QNB)",
+        "bank_banque_misr": "Bank transfer (Banque Misr)",
+        "wallet_orange": "Orange Cash wallet",
+        "other": "Other"
+      },
+      "errors": {
+        "required": "This value is required.",
+        "too_long": "This text is too long.",
+        "invalid_amount": "Enter an amount with at most two decimal places.",
+        "amount_too_large": "This amount is too large.",
+        "must_not_be_negative": "This amount cannot be negative.",
+        "deduction_exceeds_total": "The deduction cannot be greater than the total amount.",
+        "returned_net_must_not_be_positive": "A returned entry cannot have a positive net amount.",
+        "invalid_date": "Enter a valid date.",
+        "date_out_of_range": "The date must be between 2000 and today.",
+        "invalid_currency": "Enter a three-letter currency code, for example EGP.",
+        "invalid_choice": "Choose one of the listed values.",
+        "record_changed": "Someone else changed this value. Reload the record and try again.",
+        "expected_required": "Reload the record and try again.",
+        "field_not_correctable": "This value cannot be corrected."
+      }
+    },
+    "websiteAccounts": {
+      "title": "Website accounts",
+      "noAccounts": "This website has no customer accounts. The customer is recognised when they order or request a quotation.",
+      "linked": "Linked to a website account.",
+      "notLinked": "No website account is linked.",
+      "deliveryUnavailable": "Requests are kept and sent once the website's service is connected. Nothing has been sent yet.",
+      "invite": "Request an account invitation",
+      "sendUpdate": "Send contact details",
+      "cancel": "Cancel request",
+      "operation": {
+        "customer": {
+          "invite": "Account invitation",
+          "update": "Contact details update",
+          "create": "Account creation"
+        }
+      },
+      "status": {
+        "pending": "Waiting to be sent",
+        "sending": "Being sent",
+        "sent": "Sent, awaiting website confirmation",
+        "confirmed": "Confirmed by the website",
+        "failed": "Not delivered, will retry",
+        "cancelled": "Cancelled"
+      },
+      "fields": {
+        "full_name": "Name",
+        "phone": "Phone",
+        "email": "E-mail"
+      }
     }
   },
   "sync": {

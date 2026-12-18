@@ -7,7 +7,7 @@ Created 2026-12-15; rewritten after the Phase 2 investigation ([source-databases
 
 > **Production state (2026-12-16, owner prompt "Central CRM — Controlled Production Synchronization Implementation").** M12 applied; change capture and the `crm_sync_reader` role installed on both channel databases; starting positions set by a full reconciliation through the reader (Kent WNL 0 differences, Kent Fine Touch 1 recorded as `catch_up`); both channels `live`, capture `verified`, enabled. **No continuous worker** (cloud Redis and a Linux Celery host missing, T010): consumption runs only when an operator starts it. Inbound and two-way readiness: see the [production synchronisation checkpoint](./central-crm-production-sync-checkpoint.md).
 
-> **Hardening (2026-12-16, owner prompt "Synchronization and Data Quality Hardening").** Implemented in code after the read-only pre-activation audit; migration `channel_sync.0002_hardening` **prepared, not applied**; nothing activated. Changes to the algorithms below:
+> **Hardening (2026-12-16, owner prompt "Synchronization and Data Quality Hardening").** Implemented in code after the read-only pre-activation audit; migration `channel_sync.0002_hardening` prepared, then **applied 2026-12-16** (owner prompt "Central CRM — Controlled Production Synchronization Implementation"; [checkpoint](./central-crm-production-sync-checkpoint.md)). Changes to the algorithms below:
 > - **One writer per channel:** every operation takes a per-channel advisory lock in the CRM transaction *before* opening its channel snapshot, so a reconciliation can never apply a snapshot older than what was already applied; the cursor is only ever raised; a busy channel is skipped (not a failure); beat entries expire.
 > - **Bounded windows** of at most 1,000 channel transactions (the cursor advances per batch).
 > - **Integrity before every cycle:** both capture triggers enabled on every mirrored table and every allow-listed column present with a compatible type (`apps.channel_sync.integrity`, catalog reads only); otherwise the channel pauses at once.
@@ -122,7 +122,7 @@ A new channel needs: one `crm.source_system` row, its mirror spec (generates the
 1. Wake on `NOTIFY crm_sync` (direct connection) or after a short fallback interval (target 2–5 s).
 2. On the channel, `REPEATABLE READ READ ONLY`: `h := pg_snapshot_xmin(pg_current_snapshot())`; read events with `txid >= cursor AND txid < h` ordered by `event_id`. Every transaction below `h` has finished, so the window is final: no committed event can appear in it later (this avoids the sequence-gap problem of id-based cursors).
 3. Deduplicate keys per table; in the **same snapshot** re-read the current allow-listed columns for those keys. A missing row = deleted.
-4. On the CRM, **one transaction**: insert events into `sync.inbound_event` (`ON CONFLICT (source, source_event_id) DO NOTHING`); upsert mirror rows whose canonical hash changed (`sync_row_hash`, `sync_source_xid`), tombstone missing rows (`sync_deleted_at`); identity resolution (D3) and identity reviews; quote request → opportunity (`channel_reference` unique); product-link suggestions (non-blocking); confirm outbound commands whose `origin` matches; mark events applied; `sync.source.cursor_xid := h`; `sync.run` counts. Commit.
+4. On the CRM, **one transaction**: insert events into `sync.inbound_event` (`ON CONFLICT (source, source_event_id, source_xid) DO NOTHING` once `channel_sync.0003` is applied; prepared 2026-12-18); upsert mirror rows whose canonical hash changed (`sync_row_hash`, `sync_source_xid`), tombstone missing rows (`sync_deleted_at`); identity resolution (D3) and identity reviews; quote request → opportunity (`channel_reference` unique); product-link suggestions (non-blocking); confirm outbound commands whose `origin` matches; mark events applied; `sync.source.cursor_xid := h`; `sync.run` counts. Commit.
 5. Failure anywhere → rollback; the cursor did not move, so the same window is retried (idempotent). Repeated failure → `state='paused'` with a reason on System status.
 
 Long-running channel transactions hold `h` back: delay, never loss. Ordering between events is irrelevant because step 3 always applies the current state.
@@ -144,7 +144,7 @@ Long-running channel transactions hold `h` back: delay, never loss. Ordering bet
 | Crash between steps | Single CRM transaction per batch; `inbound_event` uniqueness; nothing half-applied. |
 
 ### 5.5 Conflicts, idempotency and loop prevention
-- **Idempotency:** `sync.inbound_event (source, source_event_id)` unique; mirror upserts keyed by source PK and skipped when the hash is unchanged; opportunities unique per channel record; outbound command UUID sent as the idempotency key.
+- **Idempotency:** `sync.inbound_event (source, source_event_id, source_xid)` unique (`channel_sync.0003`, prepared 2026-12-18; before: `(source, source_event_id)`, which would drop an event id reused after a channel log reset); mirror upserts keyed by source PK and skipped when the hash is unchanged; opportunities unique per channel record; outbound command UUID sent as the idempotency key.
 - **Conflicts:** §2 rules; `sync.conflict` holds field names and value hashes only; resolution by a Super Admin.
 - **Loop prevention:** (1) inbound processing never creates outbound commands, only staff actions do; (2) the channel API applying a CRM command tags its transaction `crm_sync.origin = 'crm:<command id>'`, so the resulting events confirm that command and are not treated as new channel edits; (3) the mirror records the result like any other change, so the CRM view stays exact.
 
@@ -161,7 +161,7 @@ Long-running channel transactions hold `h` back: delay, never loss. Ordering bet
 | Kent WNL | **Not possible today**: no customer entity. CRM customers are recognised when they order or request a quote. | Not possible | Accounts on Kent WNL (E6). |
 | Kent Fine Touch | Account creation as an **invitation** (the CRM never sets a password) | Approved contact fields (name, phone, email) | Team API (E3). |
 
-The staff action writes `sync.outbound_command` in the same CRM transaction (transactional outbox). The worker calls the channel API with the command UUID (idempotency key) and the base row hash (optimistic concurrency); a mismatch → `sync.conflict`. The CRM **never writes into channel tables**. CRM customer creation itself needs none of this.
+The staff action writes `sync.outbound_command` in the same CRM transaction (transactional outbox). **Implemented 2026-12-18** (owner prompt "Final Remediation and Deployment Readiness"): Customer 360 → Contacts → "Website accounts" (`apps/business/channel_accounts.py`, API_CONTRACTS §6.6): request a Kent Fine Touch account invitation, send the changed contact fields of a linked account, cancel an undelivered request; Kent WNL refuses (no accounts). Requests stay `pending` until E3 exists and synchronisation is enabled; nothing is pretended. The worker calls the channel API with the command UUID (idempotency key) and the base row hash (optimistic concurrency); a mismatch → `sync.conflict`. The CRM **never writes into channel tables**. CRM customer creation itself needs none of this.
 
 ## 7. Work split
 **Within the CRM**
@@ -202,7 +202,7 @@ The staff action writes `sync.outbound_command` in the same CRM transaction (tra
 | Change capture, roles or any change on a channel database | **Not authorised**; proposed SQL ready (E1, E7, E9) |
 | Synchronisation engine; one-time initial snapshot through the existing connections (read-only) | **Implemented / executed** 2026-12-15 (owner prompt "Integrated CRM Implementation") |
 | Recurring synchronisation with owner credentials | **Refused by the code** (`OwnerCredentialsRefused`); needs the reader roles (E1) |
-| Outbound delivery | Not authorised; needs E3 |
+| Outbound delivery | Not authorised; needs E3. Staff requests are queued (2026-12-18) and stay pending |
 | CRM roles and grants (M7) | Authorised "where safe"; **deferred** (no consumer yet) |
 
 ## 10. Implementation sequence (each step needs separate approval)
@@ -243,3 +243,9 @@ Settings: `FTEC_KENT_WNL_SYNC_URL`, `FTEC_KENT_FINE_TOUCH_SYNC_URL` (reader logi
 | 2026-12-16 | Controlled production synchronisation: M12 applied, capture installed on both channels, starting positions set, discrepancy repair time fixed | Capture not installed; M12 not applied |
 | 2026-12-16 | Hardening after the pre-activation audit (see the note at the top); migration `channel_sync.0002_hardening` prepared, not applied | Reconcile and consume not serialised; unbounded windows; capture "installed" = change-log table exists; failures only logged; silent repair; no value history; linked identities never re-checked; new channel contacts could be added automatically |
 | 2026-12-15 | Integrated CRM Implementation: engine, initial snapshot, APIs and screens implemented; §7, §9, §10 states updated; §10a added; M7 deferred | Implementation state: "worker, initial load and outbound delivery not implemented" |
+
+## Source state and activation readiness (read-only check 2026-12-18, owner prompt "Final Remediation and Deployment Readiness")
+Both sources: change capture verified 2026-12-16, `state = live`, `enabled = false`, last successful update 2026-12-16; 0 open conflicts; 0 outbound commands. Source rows were counted through the dedicated read-only reader (REPEATABLE READ, READ ONLY, rolled back) and compared with live mirror rows:
+- **Kent WNL:** every mirrored table equal (e.g. 335 products, 1 order, 2 quotation requests); 0 change events after the CRM cursor.
+- **Kent Fine Touch:** catalogue equal (222 products, 259 variants, 2,183 images), but the website **deleted** its 3 customers, 8 orders, 8 order lines, 8 payments, 49 order events, 1 address and 1 contact message between 2026-12-16 14:21 and 2026-12-17 09:16 (209 change events in 24 transactions after the cursor, none from the CRM; no row-level security involved). The CRM still shows those records until the events are consumed. The first live cycle will mark them removed at source (soft delete, nothing erased in the CRM): Kent Fine Touch will then report 0 orders, the dashboard's website figures fall to Kent WNL's, and the 2 CRM customers linked to deleted Kent Fine Touch accounts keep their CRM identity but their link points to a removed account. This must be expected and accepted before activation.
+

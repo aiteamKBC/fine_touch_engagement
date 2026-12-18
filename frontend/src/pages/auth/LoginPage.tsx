@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import { Navigate, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import { z } from "zod";
 
 import { Alert, Button, Card, ErrorAlert, Field, Spinner } from "../../components/ui";
@@ -20,11 +20,32 @@ const schema = z.object({
 });
 type Values = z.infer<typeof schema>;
 
-export function nextPathFor(state: SessionState): string {
+/**
+ * An internal page to return to after sign-in (U-02), or null. Only same-application paths are
+ * accepted: no scheme, no protocol-relative "//" and no sign-in or link pages, so the value can
+ * never redirect outside the application. Permission is still checked by the page guard and the
+ * backend after navigation.
+ */
+export function safeReturnPath(value: unknown): string | null {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return null;
+  // Control characters are stripped by browsers ("/\t/host" would become "//host").
+  // eslint-disable-next-line no-control-regex
+  if (value.includes("\\") || /[\u0000-\u001f\u007f]/.test(value)) return null;
+  if (/^\/(login|activate|reset-password)(\/|\?|#|$)/.test(value)) return null;
+  return value.length <= 2000 ? value : null;
+}
+
+export function nextPathFor(state: SessionState, returnTo?: string | null): string {
   if (state.state === "mfa_required") return "/login/mfa";
   if (state.state === "mfa_enrollment_required") return "/login/mfa/setup";
-  if (state.state === "authenticated" && state.user) return homePathFor(state.user);
+  if (state.state === "authenticated" && state.user) return returnTo ?? homePathFor(state.user);
   return "/login";
+}
+
+/** The return path carried in the router state through the sign-in steps. */
+export function useReturnPath(): string | null {
+  const location = useLocation();
+  return safeReturnPath((location.state as { from?: unknown } | null)?.from);
 }
 
 export function LoginPage() {
@@ -32,6 +53,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const session = useSession();
+  const returnTo = useReturnPath();
   const form = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: { email: "", password: "" },
@@ -41,14 +63,17 @@ export function LoginPage() {
     mutationFn: (values: Values) => login(values.email, values.password),
     onSuccess: async (result) => {
       queryClient.setQueryData(SESSION_QUERY_KEY, result);
-      await navigate(nextPathFor(result), { replace: true });
+      await navigate(nextPathFor(result, returnTo), {
+        replace: true,
+        state: returnTo ? { from: returnTo } : undefined,
+      });
     },
     onError: () => form.resetField("password"),
   });
 
   if (session.isPending) return <Spinner />;
   if (session.data?.state === "authenticated" && session.data.user) {
-    return <Navigate to={homePathFor(session.data.user)} replace />;
+    return <Navigate to={returnTo ?? homePathFor(session.data.user)} replace />;
   }
 
   return (

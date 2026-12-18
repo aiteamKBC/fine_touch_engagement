@@ -10,6 +10,7 @@ VIEW_QUOTES = "business.view_quotes"
 VIEW_REPORTS = "business.view_reports"
 REVIEW_DATA = "business.review_data"
 CONFIRM_PAYMENTS = "business.confirm_payments"
+CORRECT_HISTORY = "business.correct_history"
 
 CanViewCustomers = require(VIEW_CUSTOMERS)
 CanManageCustomers = require(MANAGE_CUSTOMERS)
@@ -19,3 +20,4 @@ CanViewQuotes = require(VIEW_QUOTES)
 CanViewReports = require(VIEW_REPORTS)
 CanReviewData = require(REVIEW_DATA)
 CanConfirmPayments = require(CONFIRM_PAYMENTS)
+CanCorrectHistory = require(CORRECT_HISTORY)

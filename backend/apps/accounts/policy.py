@@ -26,6 +26,16 @@ LAST_SEEN_UPDATE_INTERVAL = timedelta(seconds=60)
 
 LOCKOUT_THRESHOLD = 5  # consecutive failures
 LOCKOUT_DURATION = timedelta(minutes=15)
+# Shared office network (owner decision 2026-12-18, "Authentication and Shared Office Network"):
+# the B013 lockout of LOCKOUT_THRESHOLD failures applies per account AND source address, so a
+# person guessing from one address is stopped after 5 attempts exactly as before, but cannot lock
+# the employee out from everywhere. An account-wide lock (all addresses together) still applies at
+# ACCOUNT_LOCKOUT_THRESHOLD consecutive failures, against guessing spread over many addresses.
+ACCOUNT_LOCKOUT_THRESHOLD = 20
+# A request made while the employee has not interacted with the page for this long (background
+# refresh of an unattended screen) does not count as activity for the idle timeout (S-02).
+CLIENT_IDLE_HEADER = "X-FTEC-Activity"
+CLIENT_IDLE_VALUE = "idle"
 
 INVITATION_TTL = timedelta(hours=48)
 PASSWORD_RESET_TTL = timedelta(hours=24)

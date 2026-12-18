@@ -22,6 +22,7 @@ import {
   submitFinancialAction,
 } from "./api";
 import { Money, OrderStatusBadge, PaymentStatusBadge } from "./components";
+import { unrecognised } from "../../lib/labels";
 
 const BASIS_TONES: Record<string, "green" | "sky" | "amber"> = {
   gateway_verified: "green",
@@ -129,7 +130,7 @@ export function OrderFinancial({
                 }
               >
                 {t(`crm.refundStatus.${financial.refund_status}`, {
-                  defaultValue: financial.refund_status,
+                  defaultValue: unrecognised(t, financial.refund_status),
                 })}
               </span>
             </span>

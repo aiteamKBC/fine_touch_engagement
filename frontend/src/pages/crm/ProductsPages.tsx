@@ -46,6 +46,7 @@ import { plainText } from "../../lib/format";
 import { AccessError } from "../../features/crm/access";
 import { type DrillTarget, RecordLink, useDrill } from "../../features/crm/drill";
 import { BackLink } from "./CustomersPages";
+import { unrecognised } from "../../lib/labels";
 
 const PAGE_SIZE = 24;
 
@@ -64,17 +65,38 @@ function PriceRange({
       <span>
         <Money value={row.price_min} currency={row.price_currency} /> –{" "}
         <Money value={row.price_max} currency={row.price_currency} />
+        <CurrencyNotRecorded currency={row.price_currency} />
       </span>
     );
   }
-  return <Money value={row.price_min} currency={row.price_currency} />;
+  return (
+    <span>
+      <Money value={row.price_min} currency={row.price_currency} />
+      <CurrencyNotRecorded currency={row.price_currency} />
+    </span>
+  );
+}
+
+/** Shown when the source records a price without its currency (F-07): never assumed. */
+function CurrencyNotRecorded({ currency }: { currency: string | null | undefined }) {
+  const { t } = useTranslation();
+  if (currency) return null;
+  return (
+    <span className="ms-1 text-xs text-fg-muted" data-testid="currency-not-recorded">
+      ({t("crm.products.currencyNotRecorded")})
+    </span>
+  );
 }
 
 function AvailabilityBadge({ state }: { state: string | null | undefined }) {
   const { t } = useTranslation();
   if (!state) return null;
   const tone = state === "in_stock" ? "green" : state === "out_of_stock" ? "red" : "neutral";
-  return <Badge tone={tone}>{t(`crm.availability.${state}`, { defaultValue: state })}</Badge>;
+  return (
+    <Badge tone={tone}>
+      {t(`crm.availability.${state}`, { defaultValue: unrecognised(t, state) })}
+    </Badge>
+  );
 }
 
 export function ProductsPage() {
@@ -208,13 +230,17 @@ export function ProductsPage() {
                       <ChannelBadge code={row.channel_code} />
                       {row.is_set && (
                         <Badge tone="amber">
-                          {t("crm.products.set", { count: row.piece_count ?? 0 })}
+                          {row.piece_count
+                            ? t("crm.products.set", { count: row.piece_count })
+                            : t("crm.products.setUnknown")}
                         </Badge>
                       )}
                       <AvailabilityBadge state={row.availability_state} />
                       {row.status !== "active" && (
                         <Badge>
-                          {t(`crm.productStatus.${row.status}`, { defaultValue: row.status })}
+                          {t(`crm.productStatus.${row.status}`, {
+                            defaultValue: unrecognised(t, row.status),
+                          })}
                         </Badge>
                       )}
                     </div>
@@ -262,7 +288,9 @@ function MediaGallery({ media, title }: { media: Media[]; title: string }) {
         <ul className="space-y-1.5 text-sm">
           {others.map((item) => {
             const Icon = item.media_kind === "model_3d" ? Box : FileText;
-            const label = t(`crm.media.kind.${item.media_kind}`, { defaultValue: item.media_kind });
+            const label = t(`crm.media.kind.${item.media_kind}`, {
+              defaultValue: unrecognised(t, item.media_kind),
+            });
             return (
               <li key={item.media_key} className="flex items-center gap-2">
                 <Icon aria-hidden className="size-4 text-walnut" />
@@ -403,13 +431,15 @@ export function ProductDetailView({
                   <ChannelBadge code={data.product.channel_code} />
                   {data.product.is_set && (
                     <Badge tone="amber">
-                      {t("crm.products.set", { count: data.product.piece_count ?? 0 })}
+                      {data.product.piece_count
+                        ? t("crm.products.set", { count: data.product.piece_count })
+                        : t("crm.products.setUnknown")}
                     </Badge>
                   )}
                   <AvailabilityBadge state={data.product.availability_state} />
                   <Badge>
                     {t(`crm.productStatus.${data.product.status}`, {
-                      defaultValue: data.product.status,
+                      defaultValue: unrecognised(t, data.product.status),
                     })}
                   </Badge>
                 </span>
@@ -469,6 +499,9 @@ export function ProductDetailView({
                           <td>{variant.sku ? <Ltr>{variant.sku}</Ltr> : "—"}</td>
                           <td>
                             <Money value={variant.price} currency={data.product.price_currency} />
+                            {variant.price !== null && (
+                              <CurrencyNotRecorded currency={data.product.price_currency} />
+                            )}
                           </td>
                           <td>
                             <AvailabilityBadge state={variant.availability_state} />
@@ -554,7 +587,9 @@ function MasterCard({ data, canReview }: { data: ProductDetail; canReview: boole
           <p className="font-medium text-fg">
             {name(data.master.name_ar, data.master.name_en)}{" "}
             <Badge tone={data.master.status === "active" ? "green" : "amber"}>
-              {t(`crm.masterStatus.${data.master.status}`, { defaultValue: data.master.status })}
+              {t(`crm.masterStatus.${data.master.status}`, {
+                defaultValue: unrecognised(t, data.master.status),
+              })}
             </Badge>
           </p>
           <ul className="space-y-2">
@@ -643,7 +678,11 @@ export function CataloguePage() {
                           </RecordLink>
                         )}
                       </td>
-                      <td>{t(`crm.masterKind.${row.kind}`, { defaultValue: row.kind })}</td>
+                      <td>
+                        {t(`crm.masterKind.${row.kind}`, {
+                          defaultValue: unrecognised(t, row.kind),
+                        })}
+                      </td>
                       <td>
                         <span className="flex flex-wrap gap-1">
                           {(row.channel_codes ?? []).map((code) => (

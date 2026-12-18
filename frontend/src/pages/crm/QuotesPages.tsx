@@ -41,6 +41,7 @@ import { formatDateTime } from "../../lib/format";
 import { AccessError } from "../../features/crm/access";
 import { RecordLink } from "../../features/crm/drill";
 import { BackLink } from "./CustomersPages";
+import { unrecognised } from "../../lib/labels";
 
 const PAGE_SIZE = 25;
 
@@ -134,7 +135,7 @@ export function QuotesPage() {
                         ) : (
                           <Badge>
                             {t(`crm.activityStatus.${(row.source_status ?? "").toLowerCase()}`, {
-                              defaultValue: row.source_status ?? "—",
+                              defaultValue: unrecognised(t, row.source_status),
                             })}
                           </Badge>
                         )}
@@ -327,7 +328,7 @@ export function QuoteDetailView({
               <Alert tone="warning">
                 {t("crm.quotes.underReview", {
                   reason: t(`crm.reviewReason.${data.identity_review.reason}`, {
-                    defaultValue: data.identity_review.reason,
+                    defaultValue: unrecognised(t, data.identity_review.reason),
                   }),
                 })}{" "}
                 {can(PERM.review) && page && (
@@ -421,11 +422,17 @@ export function OpportunitiesPage() {
                           "—"
                         )}
                       </td>
-                      <td>{t(`crm.opportunityKind.${row.kind}`, { defaultValue: row.kind })}</td>
+                      <td>
+                        {t(`crm.opportunityKind.${row.kind}`, {
+                          defaultValue: unrecognised(t, row.kind),
+                        })}
+                      </td>
                       <td className="max-w-80 truncate">{row.interest_summary || "—"}</td>
                       <td>
                         <Badge>
-                          {t(`crm.opportunityStatus.${row.status}`, { defaultValue: row.status })}
+                          {t(`crm.opportunityStatus.${row.status}`, {
+                            defaultValue: unrecognised(t, row.status),
+                          })}
                         </Badge>
                       </td>
                       <td>
@@ -468,7 +475,7 @@ export function OpportunityDetailView({ opportunityId }: { opportunityId: string
       {data && (
         <>
           <h3 className="text-base font-semibold text-fg">
-            {t(`crm.opportunityKind.${data.kind}`, { defaultValue: data.kind })}
+            {t(`crm.opportunityKind.${data.kind}`, { defaultValue: unrecognised(t, data.kind) })}
           </h3>
           <Card
             title={
@@ -479,7 +486,9 @@ export function OpportunityDetailView({ opportunityId }: { opportunityId: string
                     data.status === "open" ? "amber" : data.status === "won" ? "green" : "neutral"
                   }
                 >
-                  {t(`crm.opportunityStatus.${data.status}`, { defaultValue: data.status })}
+                  {t(`crm.opportunityStatus.${data.status}`, {
+                    defaultValue: unrecognised(t, data.status),
+                  })}
                 </Badge>
                 {data.is_test && <TestBadge />}
               </span>
@@ -559,7 +568,7 @@ export function OpportunityDetailView({ opportunityId }: { opportunityId: string
                 <Item label={t("outcome.choose")}>
                   {data.origin_call.outcome
                     ? t(`outcome.options.${data.origin_call.outcome}`, {
-                        defaultValue: data.origin_call.outcome,
+                        defaultValue: unrecognised(t, data.origin_call.outcome),
                       })
                     : "—"}
                 </Item>
@@ -620,7 +629,9 @@ function OpportunityHistory({ data }: { data: OpportunityDetail }) {
     entries.push({
       at: data.closed_at,
       label: t("crm.opportunities.events.closed", {
-        status: t(`crm.opportunityStatus.${data.status}`, { defaultValue: data.status }),
+        status: t(`crm.opportunityStatus.${data.status}`, {
+          defaultValue: unrecognised(t, data.status),
+        }),
       }),
     });
   entries.sort((a, b) => a.at.localeCompare(b.at));

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.calls import callbacks
+from apps.calls import callbacks, scope
 from apps.calls.models import Call, Callback
 from apps.leads.selectors import follow_ups_of
 
@@ -61,7 +61,9 @@ def next_preview(
     now = now or timezone.now()
 
     held = (
-        Callback.objects.filter(status=Callback.RESERVED, reserved_by=agent)
+        Callback.objects.filter(
+            status=Callback.RESERVED, reserved_by=agent, **scope.callback_filter()
+        )
         .exclude(pk__in=skip_callbacks)
         .first()
     )
@@ -71,7 +73,7 @@ def next_preview(
 
     if not Callback.objects.filter(status=Callback.RESERVED, reserved_by=agent).exists():
         candidates = (
-            Callback.objects.filter(status=Callback.OPEN)
+            Callback.objects.filter(status=Callback.OPEN, **scope.callback_filter())
             .exclude(pk__in=skip_callbacks)
             .order_by("created_at", "id")
             .values_list("pk", flat=True)[:MAX_CANDIDATES]

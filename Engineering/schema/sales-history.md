@@ -292,3 +292,25 @@ Monthly ledger controls (the workbooks' own SUM cells) match as in the 2026-12-1
 5. Privacy: retention period and legal basis for historical personal data (B025, B016); access stays restricted to the Engagement Center (no endpoint, no grants); reports aggregate-only; source files only in git-ignored `.local/`.
 6. Database-backed tests (`apps/sales_history/tests/test_import_db.py` and the other `cloud`-tagged files) are **BLOCKED**: no isolated test database. The import was verified instead by rolled-back rehearsals and read-only checks (§8a).
 7. Unified sales model and synchronisation: direction recorded (B039 §4a); design and decisions in Phase 2.
+
+## 14. Corrections of historical sales (prepared 2026-12-18, NOT applied)
+Owner prompt "Master Implementation, Remediation & Operational Readiness", 2026-12-18, section 7. Migrations `sales_history.0003_sale_correction` and `business.0004_correct_history_permission` are **prepared, not applied**; until they are, every correction is refused and no form is shown. API: [API_CONTRACTS §6.6](../API_CONTRACTS.md).
+
+| Column of `sales_history.sale_correction` | Meaning |
+|---|---|
+| `id` (UUIDv7), `created_at` | identity and time |
+| `correction_group` | the fields changed by one request share it |
+| `sale_id` → `sales_history.sale` (PROTECT) | the corrected sale |
+| `field` | one of the correctable fields (CHECK) |
+| `previous_value`, `new_value` | text as stored; NULL = unknown, distinct from "" and from 0 |
+| `reason` (required, CHECK non-empty), `evidence_reference` | why, and the supporting document |
+| `actor_id` → `accounts_user` (PROTECT), `actor_reference` (CHECK non-empty), `request_id` | who and which request |
+
+Rules:
+- Correctable fields: `invoice_number`, `sale_date`, `currency`, `total_amount`, `deduction_amount`, `net_amount`, `payment_status`, `payment_method_code`, `collection_details`, `items_description`. Identity, provenance, original cells and the 179 held rows are never edited; customer details are corrected on the CRM customer.
+- Append-only: trigger `sales_history.tg_correction_append_only` refuses UPDATE, DELETE and TRUNCATE. The value as imported is the first `previous_value` of each field.
+- Validation: at most two decimals, finite, at most 999,999,999,999.99; total and deduction not negative; deduction not above total; a returned entry's net not positive, any other net not negative; currency three letters; date between 2000-01-01 and today; status and method from the vocabulary.
+- A date change sets `date_interpretation = manual_correction`, which keeps the existing date-correction constraint satisfied and explained.
+- Optimistic concurrency: the request carries the value seen for each changed field; a different stored value is a conflict and nothing is written.
+- One transaction: the sale row, the correction rows and the audit event `business.historical_correction`; the customer's lifecycle is then re-evaluated by the existing rule.
+- Nothing is corrected automatically, and nothing is re-imported.

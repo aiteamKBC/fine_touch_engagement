@@ -3,9 +3,9 @@
 -- Status: PROPOSED, NOT APPLIED. Requires explicit project-owner approval (B035, B036, T022 §8,
 -- T023). Revised 2026-12-13 for guest checkout (B036): the website receives customer resolution
 -- by phone number only; the previous profile/contact/address/link grants were withdrawn.
--- Contract: crm.contract_version() = 2.3.0 (migrations crm.0002, crm.0004; crm.0005 adds
+-- Contract: crm.contract_version() = 2.4.0 (migrations crm.0002, crm.0004; crm.0005 adds
 -- Engagement Center-only historical-import operations and crm.0006 the multi-channel registry,
--- identity review and product catalogue tables (B040/T028), crm.0007 channel provenance; none of them granted here).
+-- identity review and product catalogue tables (B040/T028), crm.0007 channel provenance, crm.0008 the channel-purchase lifecycle; none of them granted here).
 -- ON HOLD since 2026-12-14 (B038): the e-commerce platform becomes the customer system of record;
 -- this role is not to be created unless the owner revives the shared-CRM integration.
 --
@@ -98,7 +98,7 @@ COMMIT;
 -- SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'crm'::regnamespace
 --    AND has_function_privilege('ftec_ecommerce_app', p.oid, 'EXECUTE');                -- 3
 -- Then, connected AS ftec_ecommerce_app (live login test, only after approval):
--- SELECT crm.contract_version();                                       -- 2.3.0
+-- SELECT crm.contract_version();                                       -- 2.4.0
 -- SELECT crm.get_customer('00000000-0000-0000-0000-000000000000');      -- ERROR: permission denied
 -- SELECT * FROM crm.customer LIMIT 1;                                  -- ERROR: permission denied
 -- SELECT * FROM public.accounts_user LIMIT 1;                          -- ERROR: permission denied

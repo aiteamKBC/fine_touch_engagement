@@ -749,14 +749,27 @@ class SourceEvent:
     captured_at: datetime
 
 
-def read_events(session: source_db.SourceSession, from_xid: int, to_xid: int) -> list[SourceEvent]:
+def read_events(
+    session: source_db.SourceSession, from_xid: int, to_xid: int | None
+) -> list[SourceEvent]:
+    """Captured changes from `from_xid` (inclusive) to `to_xid` (exclusive). `to_xid` None: every
+    change visible in this snapshot, i.e. committed before it was taken (Y-01, used to explain
+    full comparisons; the cursor never moves past the horizon)."""
     with session.conn.cursor() as cur:
-        cur.execute(
-            "SELECT event_id, txid::text::bigint, table_name, operation, coalesce(row_pk, ''), "
-            "origin, captured_at FROM crm_sync.change_event "
-            "WHERE txid >= %s::text::xid8 AND txid < %s::text::xid8 ORDER BY txid, event_id",
-            [str(from_xid), str(to_xid)],
-        )
+        if to_xid is None:
+            cur.execute(
+                "SELECT event_id, txid::text::bigint, table_name, operation, coalesce(row_pk, ''), "
+                "origin, captured_at FROM crm_sync.change_event "
+                "WHERE txid >= %s::text::xid8 ORDER BY txid, event_id",
+                [str(from_xid)],
+            )
+        else:
+            cur.execute(
+                "SELECT event_id, txid::text::bigint, table_name, operation, coalesce(row_pk, ''), "
+                "origin, captured_at FROM crm_sync.change_event "
+                "WHERE txid >= %s::text::xid8 AND txid < %s::text::xid8 ORDER BY txid, event_id",
+                [str(from_xid), str(to_xid)],
+            )
         return [SourceEvent(*row) for row in cur.fetchall()]
 
 
@@ -851,11 +864,14 @@ def _store_events(source: Source, run: Run, events: list[SourceEvent], skipped, 
         batch_size=BATCH,
     )
     ids = [e.event_id for e in events]
-    InboundEvent.objects.filter(source=source, source_event_id__in=skipped).update(
-        status="skipped", applied_at=now, run=run
-    )
+    # Event ids restart when the channel change log is reinstalled; transaction ids never do, so
+    # an event is identified by both (Y-04, 2026-12-18) and updates stay within this window.
+    xids = {e.xid for e in events}
     InboundEvent.objects.filter(
-        source=source, source_event_id__in=ids, status=v.EVENT_PENDING
+        source=source, source_event_id__in=skipped, source_xid__in=xids
+    ).update(status="skipped", applied_at=now, run=run)
+    InboundEvent.objects.filter(
+        source=source, source_event_id__in=ids, source_xid__in=xids, status=v.EVENT_PENDING
     ).update(status="applied", applied_at=now, run=run)
 
 
@@ -904,11 +920,14 @@ def _snapshot_in_session(
         )
         history = HistoryContext(code, run) if kind != KIND_SNAPSHOT or live else None
 
-        # Changes captured since the cursor are pending, not discrepancies: record them.
+        # Changes captured since the cursor are pending, not discrepancies: record them. Every
+        # change visible in this snapshot is read, including transactions at or above the
+        # horizon (the snapshot xmin) that committed before the snapshot: their rows are in the
+        # comparison, so they must explain it too (Y-01, 2026-12-18).
         explained: dict[str, set[str]] = defaultdict(set)
         origins: set[str] = set()
         if live and session.capture_installed and not gap:
-            events = read_events(session, source.cursor_xid, session.horizon_xid)
+            events = read_events(session, source.cursor_xid, None)
             keys, truncated, skipped, origins = plan_window(events, channel)
             for table_name, wanted in keys.items():
                 explained[table_name].update(wanted)

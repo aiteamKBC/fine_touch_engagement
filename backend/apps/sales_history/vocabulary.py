@@ -116,3 +116,25 @@ BATCH_STATUSES = (BATCH_PLANNED, BATCH_RUNNING, BATCH_COMPLETED, BATCH_FAILED)
 
 # Source system recorded on CRM customers created by the import (crm vocabulary).
 CRM_SOURCE = "historical_import"
+
+# Fields an authorised employee may complete or correct on a historical sale (owner prompt
+# "Master Implementation, Remediation & Operational Readiness", 2026-12-18, section 7). Identity
+# (customer, phone, source row, batch, dedup key), provenance, the as-recorded date and the
+# original texts are never edited: they are the evidence. Customer details are corrected on the
+# CRM customer (Customer 360), not on the sale snapshot.
+CORRECTABLE_FIELDS = (
+    "invoice_number",
+    "sale_date",
+    "currency",
+    "total_amount",
+    "deduction_amount",
+    "net_amount",
+    "payment_status",
+    "payment_method_code",
+    "collection_details",
+    "items_description",
+)
+MONEY_CORRECTION_FIELDS = ("total_amount", "deduction_amount", "net_amount")
+# Recorded as date_interpretation when staff set a date that differs from the date as recorded
+# (keeps the constraint hist_sale_date_correction_explained satisfied and explained).
+DATE_MANUAL_CORRECTION = "manual_correction"

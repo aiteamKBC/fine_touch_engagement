@@ -19,6 +19,7 @@ import { Badge } from "../../components/ui";
 import { Stat } from "../calls/components";
 import type { AllFigures, Figures, PaymentFigures } from "./api";
 import { Money, Num } from "./components";
+import { unrecognised } from "../../lib/labels";
 
 export const FINANCIAL_CLASSES = [
   "confirmed",
@@ -42,12 +43,25 @@ const CLASS_TONES: Record<string, "neutral" | "green" | "amber" | "red" | "sky">
   register_record: "sky",
 };
 
-export function FinancialClassBadge({ value }: { value: string | null | undefined }) {
+/** Financial class of a sale. A historical ledger return entry (`returned` from the historical
+ * import) is labelled as such: it is an adjustment, not a returned purchase order (C-02). An
+ * unmapped class is shown as "Unrecognised (code)": never given a business meaning (U-04). */
+export function FinancialClassBadge({
+  value,
+  source,
+}: {
+  value: string | null | undefined;
+  source?: string | null;
+}) {
   const { t } = useTranslation();
   if (!value) return null;
+  const key =
+    value === "returned" && source === "historical_import" ? "historical_return_entry" : value;
   return (
     <Badge tone={CLASS_TONES[value] ?? "neutral"}>
-      {t(`crm.financialClass.${value}`, { defaultValue: value })}
+      {t(`crm.financialClass.${key}`, {
+        defaultValue: unrecognised(t, value),
+      })}
     </Badge>
   );
 }
@@ -57,7 +71,7 @@ export function Incomplete({ reasons }: { reasons: string[] | undefined }) {
   const { t } = useTranslation();
   if (!reasons?.length) return null;
   const text = reasons
-    .map((reason) => t(`crm.incomplete.${reason}`, { defaultValue: reason }))
+    .map((reason) => t(`crm.incomplete.${reason}`, { defaultValue: unrecognised(t, reason) }))
     .join(" · ");
   return (
     <span

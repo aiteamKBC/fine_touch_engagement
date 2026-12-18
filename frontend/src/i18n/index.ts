@@ -35,6 +35,8 @@ function applyLanguage(language: string): void {
   const lang = isAppLanguage(language) ? language : DEFAULT_LANGUAGE;
   document.documentElement.lang = lang;
   document.documentElement.dir = directionFor(lang);
+  // The browser tab title follows the interface language (it is fixed in index.html otherwise).
+  document.title = i18n.getFixedT(lang)("appName");
   try {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
   } catch {

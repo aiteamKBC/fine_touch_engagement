@@ -235,7 +235,10 @@ class InboundEvent(models.Model):
             models.CheckConstraint(
                 condition=Q(attempts__gte=0), name="sync_event_attempts_positive"
             ),
-            models.UniqueConstraint(fields=["source", "source_event_id"], name="sync_event_unique"),
+            # Event ids restart after a change-log reinstall; transaction ids do not (Y-04).
+            models.UniqueConstraint(
+                fields=["source", "source_event_id", "source_xid"], name="sync_event_unique_xid"
+            ),
         ]
         indexes = [
             # Work queue: pending and failed events (recovery after downtime).

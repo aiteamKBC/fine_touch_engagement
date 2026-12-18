@@ -4,7 +4,8 @@
 type. Role grants (business.0002, D13):
 - Agent: view_customers, manage_customers, view_catalogue (restricted, work-related access).
 - Super Admin: every permission below (comprehensive access); `confirm_payments` is granted by
-  business.0003 (prepared 2026-12-17, not applied).
+  business.0003 (applied to the central CRM 2026-12-17) and `correct_history` by business.0004
+  (prepared 2026-12-18, not applied).
 """
 
 from django.db import models
@@ -18,6 +19,7 @@ PERMISSIONS = (
     ("view_reports", "View the business dashboard and reports"),
     ("review_data", "Review identities, product links, test records and held historical rows"),
     ("confirm_payments", "Confirm collections and manual refunds through the website"),
+    ("correct_history", "Complete and correct historical sales records"),
 )
 
 
