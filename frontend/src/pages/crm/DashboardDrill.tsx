@@ -7,12 +7,12 @@
  * Records open on top of the list inside the drawer; nothing navigates away from the dashboard.
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { CheckCheck, Inbox } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CheckCheck, ExternalLink, Inbox } from "lucide-react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
-import { SideDrawer } from "../../components/SideDrawer";
+import { type DrawerControl, SideDrawer } from "../../components/SideDrawer";
 import { EmptyState, Spinner } from "../../components/ui";
 import { AccessError } from "../../features/crm/access";
 import {
@@ -42,6 +42,8 @@ import {
   type DrillTarget,
   InDrawerContext,
   RecordLink,
+  type RecordTarget,
+  recordPath,
   type SalesDrillAmount,
 } from "../../features/crm/drill";
 import { AuditEventView } from "../admin/AuditPage";
@@ -59,8 +61,51 @@ import { unrecognised } from "../../lib/labels";
 const PAGE_SIZE = 25;
 const NO_LAYERS: DrillTarget[] = [];
 
+interface DrillState {
+  path: string;
+  /** Every opened layer, including those Back has hidden (kept for Forward). */
+  entries: DrillTarget[];
+  /** How many layers are shown. */
+  depth: number;
+}
+
+function asObject(state: unknown): Record<string, unknown> {
+  return state && typeof state === "object" ? (state as Record<string, unknown>) : {};
+}
+
+/** The drawer depth recorded in a history entry's state (0: no drawer). */
+function drillDepth(state: unknown): number {
+  const value = asObject(state).drill;
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : 0;
+}
+
+const RECORD_KINDS = new Set([
+  "sale",
+  "customer",
+  "product",
+  "quote",
+  "payment",
+  "opportunity",
+  "call",
+  "user",
+  "audit",
+]);
+
+function isRecordTarget(target: DrillTarget): target is RecordTarget {
+  return RECORD_KINDS.has(target.kind);
+}
+
 /**
  * Hosts the drawer for a screen: `open` starts a drill-down, records stack on top of it.
+ *
+ * Browser history (2026-12-18): every layer is a history entry on the same page (`state.drill`
+ * = the layer's depth), so the browser's Back and Forward buttons — and the drawer's own back
+ * button — move between layers, and Back from the first layer closes the drawer instead of
+ * leaving the page. Layers popped by Back stay available for Forward until a new record is
+ * opened. When the content holds unsaved changes, Back asks first (the history position is
+ * restored while the question is open). Closing the drawer unwinds its history entries. The
+ * top record can be opened in a new tab (its own page), and record links inside the drawer are
+ * real links (Ctrl/middle click opens a new tab).
  *
  * `keepLayers` (the application-wide drawer and the Customers page): records underneath stay
  * mounted while a record is open on top, so "back" returns to them exactly as left (open tab,
@@ -74,40 +119,68 @@ export function DrillProvider({
   keepLayers?: boolean;
 }) {
   const { t } = useTranslation();
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { pathname } = location;
+  const historyDepth = drillDepth(location.state);
   // The stack belongs to the page it was opened on: a link that leaves the page (for example
   // "open the review queue") closes the drawer.
-  const [state, setState] = useState<{ path: string; stack: DrillTarget[] }>({
-    path: pathname,
-    stack: [],
+  const [state, setState] = useState<DrillState>({ path: pathname, entries: [], depth: 0 });
+  // The latest state for event handlers and the history effect (updated before effects run).
+  const current = useRef(state);
+  useLayoutEffect(() => {
+    current.current = state;
   });
-  // Forget it once the page changed, so returning to the page does not reopen old records.
-  if (state.path !== pathname && state.stack.length > 0) setState({ path: pathname, stack: [] });
-  const stack = state.path === pathname ? state.stack : NO_LAYERS;
-  const setStack = (update: (current: DrillTarget[]) => DrillTarget[]) =>
-    setState((current) => ({
-      path: pathname,
-      stack: update(current.path === pathname ? current.stack : NO_LAYERS),
-    }));
+  const drawer = useRef<DrawerControl | null>(null);
+  const skipGuard = useRef(false);
+  // Follow the browser's Back and Forward (and our own history moves).
+  useEffect(() => {
+    const now = current.current;
+    if (now.path !== pathname) {
+      setState({ path: pathname, entries: [], depth: 0 });
+      return;
+    }
+    const target = Math.min(historyDepth, now.entries.length);
+    if (target === now.depth) return;
+    if (target < now.depth && !skipGuard.current && drawer.current?.dirty()) {
+      // Unsaved changes: return to the current layer and ask before going back.
+      const steps = now.depth - target;
+      navigate(steps);
+      drawer.current.guard(() => {
+        skipGuard.current = true;
+        navigate(-steps);
+      });
+      return;
+    }
+    skipGuard.current = false;
+    setState({ ...now, depth: target });
+  }, [location.key, pathname, historyDepth, navigate]);
+  const stack = state.path === pathname ? state.entries.slice(0, state.depth) : NO_LAYERS;
   const scrolls = useRef<number[]>([]);
   const depth = useRef(0);
   const api = useMemo(() => {
     const body = () =>
       document.querySelector<HTMLElement>('[data-testid="drill-drawer-body"]') ?? null;
+    const enter = (entries: DrillTarget[]) => {
+      setState({ path: pathname, entries, depth: entries.length });
+      navigate(
+        { pathname, search: location.search, hash: location.hash },
+        { state: { ...asObject(location.state), drill: entries.length } },
+      );
+    };
     return {
       open: (target: DrillTarget) => {
         scrolls.current = [];
-        setState({ path: pathname, stack: [target] });
+        enter([target]);
       },
       push: (target: DrillTarget) => {
         if (depth.current > 0) scrolls.current[depth.current - 1] = body()?.scrollTop ?? 0;
-        setState((current) => ({
-          path: pathname,
-          stack: [...(current.path === pathname ? current.stack : NO_LAYERS), target],
-        }));
+        const now = current.current;
+        const kept = now.path === pathname ? now.entries.slice(0, now.depth) : NO_LAYERS;
+        enter([...kept, target]);
       },
     };
-  }, [pathname]);
+  }, [pathname, location.search, location.hash, location.state, navigate]);
   useLayoutEffect(() => {
     const previous = depth.current;
     depth.current = stack.length;
@@ -117,6 +190,17 @@ export function DrillProvider({
     // A new record starts at the top; going back restores where the record below was left.
     element.scrollTop = stack.length > previous ? 0 : (scrolls.current[stack.length - 1] ?? 0);
   }, [stack.length, keepLayers]);
+  const close = () => {
+    const now = current.current;
+    skipGuard.current = true;
+    if (historyDepth > 0 && historyDepth >= now.depth) navigate(-historyDepth);
+    else setState({ ...now, depth: 0 });
+  };
+  const back = () => {
+    skipGuard.current = true;
+    if (historyDepth > 0) navigate(-1);
+    else setState((now) => ({ ...now, depth: Math.max(0, now.depth - 1) }));
+  };
   const top = stack[stack.length - 1];
   const titles: Record<string, string> = {
     sale: t("crm.drill.orderDetails"),
@@ -130,13 +214,30 @@ export function DrillProvider({
     audit: t("audit.details"),
   };
   const title = top ? ("title" in top ? top.title : titles[top.kind]) : "";
+  const topPath = top && isRecordTarget(top) ? recordPath(top) : null;
   return (
     <DrillContext.Provider value={api}>
       {children}
       <SideDrawer
         open={stack.length > 0}
-        onClose={() => setStack(() => NO_LAYERS)}
-        onBack={stack.length > 1 ? () => setStack((current) => current.slice(0, -1)) : undefined}
+        onClose={close}
+        onBack={stack.length > 1 ? back : undefined}
+        controlRef={drawer}
+        headerActions={
+          topPath ? (
+            <a
+              href={topPath}
+              target="_blank"
+              rel="noopener"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-control text-fg-muted hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-gold"
+              aria-label={t("drawer.openInNewTab")}
+              title={t("drawer.openInNewTab")}
+              data-testid="drill-drawer-new-tab"
+            >
+              <ExternalLink aria-hidden className="size-5" />
+            </a>
+          ) : undefined
+        }
         title={title}
         testId="drill-drawer"
         focusKey={`${stack.length}:${JSON.stringify(stack.at(-1) ?? null)}`}

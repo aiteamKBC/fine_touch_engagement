@@ -5,6 +5,8 @@ customer's commercial lifecycle (crm.customer.lifecycle_stage): an existing cust
 new opportunity without being treated as a lead again.
 """
 
+from datetime import timedelta
+
 # What the customer asked about.
 KIND_PRODUCT_INTEREST = "product_interest"  # interested in products; may buy later
 KIND_ORDER_REQUEST = "order_request"  # wants to place an order
@@ -21,9 +23,12 @@ LOST = "lost"
 STATUSES = (OPEN, WON, LOST)
 CLOSED_STATUSES = (WON, LOST)
 
-# Where the opportunity came from (lead source). Only the call channels are used today.
+# Where the opportunity came from (lead source). Used today: the call channels, "website" (channel
+# quotation requests) and "other" (a follow-up scheduled from the customer profile).
 CHANNEL_INBOUND_CALL = "inbound_call"
 CHANNEL_OUTBOUND_CALL = "outbound_call"
+# A follow-up an agent schedules from the customer profile, without a call (2026-12-18).
+CHANNEL_OTHER = "other"
 CHANNELS = (
     CHANNEL_INBOUND_CALL,
     CHANNEL_OUTBOUND_CALL,
@@ -31,8 +36,17 @@ CHANNELS = (
     "whatsapp",
     "walk_in",
     "historical_import",
-    "other",
+    CHANNEL_OTHER,
 )
+
+# What an agent may record when scheduling a follow-up from the customer profile (quotation
+# requests come only from a sales channel).
+PROFILE_FOLLOW_UP_KINDS = (KIND_ENQUIRY, KIND_PRODUCT_INTEREST, KIND_ORDER_REQUEST)
+
+# Follow-up due time (2026-12-18): never in the past (a short grace covers the time between
+# submitting the form and the server receiving it) and at most a year ahead (a mistyped year).
+FOLLOW_UP_PAST_GRACE = timedelta(minutes=2)
+FOLLOW_UP_MAX_AHEAD = timedelta(days=366)
 
 INTEREST_MAX_LENGTH = 500
 CONTACT_NAME_MAX_LENGTH = 200
@@ -43,3 +57,9 @@ REGISTERED = "registered"
 PENDING = "pending"
 NOT_REGISTERED_TEST = "not_registered_test"
 REGISTRATION_STATES = (REGISTERED, PENDING, NOT_REGISTERED_TEST)
+
+# Supervision of follow-ups by Super Admins (2026-12-18): reason for a reassignment (optional)
+# or a cancellation (required).
+SUPERVISION_REASON_MAX_LENGTH = 500
+# Follow-up list states (operations): due before now / due today (Cairo) / later.
+FOLLOW_UP_STATES = ("overdue", "today", "upcoming", "all")

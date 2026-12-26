@@ -16,6 +16,7 @@ import { LoginPage } from "../pages/auth/LoginPage";
 import { MfaSetupPage, MfaVerifyPage } from "../pages/auth/MfaPages";
 import { HomePage } from "../pages/HomePage";
 import { NotFoundPage } from "../pages/NotFoundPage";
+import { FollowUpsSupervisionPage } from "../pages/operations/FollowUpsSupervisionPage";
 import { OverviewPage } from "../pages/operations/OverviewPage";
 import { PerformancePage } from "../pages/operations/PerformancePage";
 import { QualityPage } from "../pages/operations/QualityPage";
@@ -95,6 +96,7 @@ export const routes: RouteObject[] = [
       guarded("agent/calls", HANDLE_CALLS, <OwnCallHistoryPage />),
       guarded("agent/calls/:callId", HANDLE_CALLS, <OwnCallDetailPage />),
       guarded("operations", VIEW_OPERATIONS, <OverviewPage />),
+      guarded("operations/follow-ups", VIEW_OPERATIONS, <FollowUpsSupervisionPage />),
       guarded("operations/performance", VIEW_OPERATIONS, <PerformancePage />),
       guarded("operations/quality", VIEW_OPERATIONS, <QualityPage />),
       guarded("operations/recordings", VIEW_OPERATIONS, <RecordingsPage />),

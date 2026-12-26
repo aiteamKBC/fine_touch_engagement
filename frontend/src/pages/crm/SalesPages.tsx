@@ -1,7 +1,8 @@
 /** Unified sales history (channels and historical records), sale details, payments and reports. */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Receipt, Wallet } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode } from "react";
+import { dateOrEmpty, useUrlState } from "../../lib/urlState";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 
@@ -65,6 +66,7 @@ import {
 import { formatDateTime, formatMoney } from "../../lib/format";
 import { BackLink } from "./CustomersPages";
 import { unrecognised } from "../../lib/labels";
+import { ExportButtons } from "../../features/crm/ExportButtons";
 
 const PAGE_SIZE = 25;
 const ORDER_STATUSES = ["open", "completed", "cancelled", "returned", "unknown"] as const;
@@ -119,7 +121,17 @@ export function SalesPage() {
   });
   return (
     <div className="space-y-6">
-      <PageHeader title={t("crm.nav.sales")} description={t("crm.sales.subtitle")} />
+      <PageHeader
+        title={t("crm.nav.sales")}
+        description={t("crm.sales.subtitle")}
+        actions={
+          <ExportButtons
+            path="/api/v1/crm/sales/export/"
+            params={{ channel, ...filters }}
+            testId="sales-export"
+          />
+        }
+      />
       {query.data && <FigureStrip figures={query.data.summary} />}
       <Card>
         <Filters>
@@ -644,7 +656,17 @@ export function PaymentsPage() {
   const summary = query.data?.summary;
   return (
     <div className="space-y-6">
-      <PageHeader title={t("crm.nav.payments")} description={t("crm.payments.subtitle")} />
+      <PageHeader
+        title={t("crm.nav.payments")}
+        description={t("crm.payments.subtitle")}
+        actions={
+          <ExportButtons
+            path="/api/v1/crm/payments/export/"
+            params={{ channel, ...filters }}
+            testId="payments-export"
+          />
+        }
+      />
       {summary && (
         <div className="space-y-4">
           <CollectionFigures figures={summary} />
@@ -997,20 +1019,24 @@ function ReportFigure({
   );
 }
 
+const REPORT_GROUPS = ["day", "week", "month", "year"];
+
 export function ReportsPage() {
   const { t } = useTranslation();
   const lang = useLang();
   const sources = useSourceOptions();
   const method = useMethodLabel();
   const { channel, channelName } = useChannel();
-  const [filters, setFilters] = useState({
-    source: "all",
-    group: "month",
-    date_from: "",
-    date_to: "",
-  });
-  const update = (patch: Partial<typeof filters>) =>
-    setFilters((current) => ({ ...current, ...patch }));
+  // Kept in the address: a reload, a shared link or "back" shows the same report.
+  const { values: filters, update } = useUrlState(
+    { source: "all", group: "month", date_from: "", date_to: "" },
+    (v) => ({
+      ...v,
+      group: REPORT_GROUPS.includes(v.group) ? v.group : "month",
+      date_from: dateOrEmpty(v.date_from),
+      date_to: dateOrEmpty(v.date_to),
+    }),
+  );
   const query = useQuery({
     queryKey: ["crm", "report", channel, filters],
     queryFn: () => fetchSalesReport({ channel, ...filters }),
@@ -1044,7 +1070,19 @@ export function ReportsPage() {
   };
   return (
     <div className="space-y-6">
-      <PageHeader title={t("crm.nav.reports")} description={t("crm.reports.subtitle")} />
+      <PageHeader
+        title={t("crm.nav.reports")}
+        description={t("crm.reports.subtitle")}
+        actions={
+          can(PERM.sales) && (
+            <ExportButtons
+              path="/api/v1/crm/reports/sales/export/"
+              params={{ channel, ...filters }}
+              testId="report-export"
+            />
+          )
+        }
+      />
       {can(PERM.sales) && <p className="ui-hint">{t("crm.reports.drillHint")}</p>}
       <Card>
         <Filters>

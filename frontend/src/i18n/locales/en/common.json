@@ -131,7 +131,7 @@
     "website_integration_unavailable": "This action cannot be completed now because the website connection is not available. Nothing was recorded.",
     "action_not_eligible": "This action no longer applies to this order. Refresh the order and try again.",
     "invalid_financial_action": "Check the highlighted fields and try again.",
-    "reason_required": "Enter the reason for the correction.",
+    "reason_required": "Enter a reason.",
     "record_changed": "This record was changed by someone else. Reload it and try again.",
     "expected_required": "Reload the record and try again.",
     "field_not_correctable": "One of the values cannot be corrected.",
@@ -143,7 +143,20 @@
     "channel_account_not_linked": "This customer has no linked account on this website.",
     "channel_account_not_found": "The linked website account was not found in the latest copy of the website data.",
     "nothing_to_send": "The website already has these contact details.",
-    "request_not_cancellable": "This request can no longer be cancelled."
+    "request_not_cancellable": "This request can no longer be cancelled.",
+    "required": "This field is required.",
+    "follow_up_in_past": "Choose a date and time in the future.",
+    "follow_up_too_far": "Choose a date within the next 12 months.",
+    "follow_up_exists": "You already have an open follow-up for this customer.",
+    "follow_up_not_open": "This follow-up is no longer open.",
+    "follow_up_changed": "This follow-up was changed by someone else. The list has been refreshed; try again.",
+    "owner_not_eligible": "Follow-ups can be assigned only to active employees who handle calls.",
+    "export_too_large": "Too many records for one file. Narrow the filters (for example the dates) and try again.",
+    "last_contact": "A customer must keep at least one phone number or e-mail address.",
+    "notes_unavailable": "Customer notes are not available yet.",
+    "note_not_own": "You can withdraw only your own notes.",
+    "contact_point_removed": "This contact has already been removed.",
+    "contact_point_not_found": "This contact does not exist."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -249,7 +262,10 @@
     "callHistory": "Call history",
     "performance": "Performance",
     "quality": "Quality",
-    "recordings": "Recordings"
+    "recordings": "Recordings",
+    "followUps": "Follow-ups and callbacks",
+    "menu": "Menu",
+    "closeMenu": "Close menu"
   },
   "account": {
     "details": "Account information",
@@ -374,20 +390,38 @@
         "mfa_reset": "2FA reset",
         "sessions_revoked": "Sessions signed out",
         "user_unlocked": "Account unlocked",
-        "super_admin_recovered": "Super Admin recovered (emergency procedure)"
+        "super_admin_recovered": "Super Admin recovered (emergency procedure)",
+        "privileged_recovery_denied": "Super Admin recovery refused in the application"
       },
       "calls": {
-        "simulated_incoming_call": "Simulated incoming call"
+        "simulated_incoming_call": "Simulated incoming call",
+        "follow_up_scheduled": "Follow-up scheduled",
+        "follow_up_rescheduled": "Follow-up rescheduled",
+        "follow_up_completed": "Follow-up completed",
+        "follow_up_reassigned": "Follow-up reassigned",
+        "follow_up_cancelled": "Follow-up cancelled",
+        "callback_released": "Callback returned to the list",
+        "callback_cancelled": "Callback cancelled"
       },
       "business": {
         "financial_action": "Payment or refund confirmation sent to the website",
-        "historical_correction": "Historical sale corrected"
+        "historical_correction": "Historical sale corrected",
+        "channel_invitation_requested": "Website account invitation requested",
+        "channel_update_requested": "Website contact-details update requested",
+        "channel_request_cancelled": "Website request cancelled",
+        "identity_review_dismissed": "Identity review dismissed",
+        "export": "Report or list exported",
+        "customer_archived": "Customer archived",
+        "customer_restored": "Customer restored",
+        "customer_note_added": "Customer note added",
+        "customer_note_withdrawn": "Customer note withdrawn"
       },
       "channel_sync": {
         "paused": "Data updates paused",
         "resumed": "Data updates resumed",
         "enabled": "Data updates enabled",
-        "disabled": "Data updates disabled"
+        "disabled": "Data updates disabled",
+        "mass_deletion_approved": "Large removal from a website approved"
       },
       "recordings": {
         "playback": "Recording played",
@@ -449,7 +483,44 @@
       "via": "Via",
       "amount": "Amount",
       "action": "Action",
-      "call": "Call"
+      "call": "Call",
+      "agent_id": "Employee",
+      "call_id": "Call",
+      "changes": "Changes",
+      "channel": "Sales channel",
+      "correction_group": "Correction reference",
+      "customer_id": "Customer",
+      "due_at": "Due",
+      "events": "Changes received",
+      "evidence_reference": "Supporting reference",
+      "has_phone": "Has a phone number",
+      "idempotency_key": "Request reference",
+      "invitation_id": "Invitation",
+      "kind": "Type",
+      "method": "Payment method",
+      "occurred_on": "Date",
+      "origin": "Origin",
+      "previous_due_at": "Previous due time",
+      "previous_reason": "Previous reason",
+      "request_id": "Request",
+      "result": "Result",
+      "scope": "Scope",
+      "tables": "Record types",
+      "tombstoned": "Records marked as removed",
+      "website_reference": "Website reference",
+      "previous_owner_id": "Previous employee",
+      "owner_id": "Assigned employee",
+      "previous_holder_id": "Previously reserved by",
+      "previous_status": "Previous status",
+      "mark_test": "Confirmed as test record",
+      "reference_type": "Record type",
+      "export": "Export",
+      "format": "File format",
+      "language": "Language",
+      "rows": "Rows",
+      "filters": "Filters",
+      "note_id": "Note",
+      "length": "Length"
     }
   },
   "brand": {
@@ -1312,7 +1383,33 @@
       "channels": "Sales channels",
       "noChannels": "No activity on the sales channels yet.",
       "channelSummary": "{{orders}} orders · {{quotes}} quotation requests",
-      "lastActivity": "Last activity:"
+      "lastActivity": "Last activity:",
+      "edit": "Edit details",
+      "saveChanges": "Save changes",
+      "updated": "The customer details were updated.",
+      "editConflict": "Someone else changed this customer while you were editing. The latest details are shown; make your change again if it is still needed.",
+      "recordStatus": "Record status",
+      "statusActive": "Active customers",
+      "statusArchived": "Archived customers",
+      "archive": "Archive customer",
+      "restore": "Restore customer",
+      "archiveHint": "The customer leaves the customer list and cannot be changed until restored. Orders, payments, notes, calls and history are kept.",
+      "restoreHint": "The customer returns to the customer list and can be changed again.",
+      "statusReason": "Reason (required)",
+      "archivedNotice": "This customer is archived: the record is kept but cannot be changed until it is restored.",
+      "removeContactTitle": "Remove this {{kind}}?",
+      "removeContactHint": "It stays in the customer's history. A number the website still holds may be added again by a later change on the website.",
+      "removeContact": "Remove",
+      "removeContactFor": "Remove {{value}}",
+      "makePrimary": "Make primary",
+      "makePrimaryFor": "Make {{value}} the primary contact",
+      "validation": {
+        "nameRequired": "Enter the customer's name.",
+        "organizationRequired": "Enter the organisation's name.",
+        "contactRequired": "Enter a phone number or an e-mail address.",
+        "phoneInvalid": "Enter an Egyptian mobile number (for example 01001234567) or an international number starting with +.",
+        "emailInvalid": "Enter a valid e-mail address."
+      }
     },
     "activity": {
       "sale": "Order",
@@ -1604,7 +1701,10 @@
       "invoice": "Invoice",
       "row": "row {{n}}",
       "relatedCustomersHint": "Existing customers share contact details with this record. Check them before deciding; no customer is changed until a decision is made.",
-      "sharedContact": "Shared: {{kinds}}"
+      "sharedContact": "Shared: {{kinds}}",
+      "dismissReason": "Why is this identity being dismissed?",
+      "markTestReason": "Why is this a test record?",
+      "confirmDismiss": "Confirm"
     },
     "reviewReason": {
       "name_conflict_for_phone": "Phone registered under a different name",
@@ -1832,7 +1932,8 @@
         "contacts": "Contact details",
         "quotes": "Quotations and opportunities",
         "calls": "Calls and follow-ups",
-        "activity": "Activity"
+        "activity": "Activity",
+        "notes": "Notes"
       },
       "scope": "Figures and lists for: {{scope}}",
       "allChannels": "all sales channels and historical sales",
@@ -2002,7 +2103,113 @@
       "none": "No website account",
       "unknown": "Unknown"
     },
-    "removedFromWebsite": "Removed from website"
+    "removedFromWebsite": "Removed from website",
+    "followUp": {
+      "title": "Your follow-up",
+      "intro": "Schedule a reminder to contact this customer. It appears in your follow-up list in the agent workspace.",
+      "due": "Date and time (Cairo time)",
+      "kind": "Reason",
+      "note": "Notes for the follow-up (optional)",
+      "submit": "Schedule follow-up",
+      "existing": "You have an open follow-up for this customer. Change its time or mark it done from your follow-up list.",
+      "openList": "Open my follow-ups",
+      "noPhone": "This customer has no phone number, so the follow-up will have no number to call.",
+      "inactive": "Follow-ups cannot be scheduled for an archived customer."
+    },
+    "notes": {
+      "unavailable": "Customer notes are not available yet. They will be enabled by the system administrator.",
+      "new": "New note",
+      "internal": "Internal: never shown to the customer or sent to a website",
+      "add": "Add note",
+      "none": "There are no notes for this customer.",
+      "withdraw": "Withdraw",
+      "withdrawHint": "The note leaves the list. It is kept in the records with the reason.",
+      "withdrawReason": "Reason (optional)"
+    },
+    "history": {
+      "title": "Record history",
+      "hint": "Who changed this customer's record and when. Changed fields are named; their values are not shown.",
+      "none": "No changes recorded.",
+      "system": "the system",
+      "by": "By {{who}}",
+      "stageChanged": "Stage: {{from}} → {{to}}",
+      "stageSet": "Stage set: {{to}}",
+      "withReason": "Reason: {{reason}}",
+      "updated": "Record updated",
+      "fields": "Changed: {{fields}}",
+      "separator": ", ",
+      "operation": {
+        "register_customer": "Customer created",
+        "update_customer": "Customer details changed",
+        "add_contact_point": "Phone or e-mail added",
+        "remove_contact_point": "Phone or e-mail removed",
+        "set_primary_contact_point": "Primary contact changed",
+        "verify_contact_point": "Contact verified",
+        "archive_customer": "Customer archived",
+        "restore_customer": "Customer restored",
+        "link_external_reference": "Website account linked",
+        "unlink_external_reference": "Website account unlinked",
+        "resolve_historical_customer": "Created from historical sales",
+        "record_historical_purchase": "Historical purchase recorded",
+        "record_channel_purchase": "Website purchase recorded",
+        "resolve_customer_by_phone": "Identified by phone number",
+        "advance_lifecycle_stage": "Stage advanced",
+        "add_address": "Address added",
+        "update_address": "Address changed",
+        "remove_address": "Address removed",
+        "set_default_address": "Default address changed"
+      },
+      "entity": {
+        "customer": {
+          "created": "Customer created",
+          "updated": "Customer record updated"
+        },
+        "contact_point": {
+          "created": "Contact added",
+          "updated": "Contact updated"
+        },
+        "address": {
+          "created": "Address added",
+          "updated": "Address updated"
+        },
+        "external_reference": {
+          "created": "Website link added",
+          "updated": "Website link updated"
+        }
+      },
+      "field": {
+        "full_name": "Name",
+        "organization_name": "Organisation",
+        "customer_type": "Type",
+        "preferred_language": "Language",
+        "status": "Status",
+        "archived_at": "Archive date",
+        "lifecycle_stage": "Stage",
+        "lifecycle_changed_at": "Stage date",
+        "is_primary": "Primary",
+        "removed_at": "Removal date",
+        "verified_at": "Verification date",
+        "verification_method": "Verification method",
+        "value": "Value",
+        "label": "Label",
+        "merged_into_id": "Merged into",
+        "is_default": "Default"
+      },
+      "reason": {
+        "created": "Customer registered",
+        "historical_purchase": "Historical purchase",
+        "channel_purchase": "Website purchase",
+        "call_wants_to_order": "Call: wants to order"
+      },
+      "staff": {
+        "business": {
+          "customer_archived": "Customer archived",
+          "customer_restored": "Customer restored",
+          "customer_note_added": "Note added",
+          "customer_note_withdrawn": "Note withdrawn"
+        }
+      }
+    }
   },
   "sync": {
     "title": "Channel synchronisation and data quality",
@@ -2147,6 +2354,57 @@
     "back": "Back",
     "unsavedChanges": "You have unsaved changes or an action in progress. Close anyway?",
     "keepEditing": "Keep editing",
-    "discard": "Close without saving"
+    "discard": "Close without saving",
+    "openInNewTab": "Open in a new tab"
+  },
+  "supervision": {
+    "title": "Follow-ups and callbacks",
+    "subtitle": "Every employee's open follow-ups and the callbacks waiting. Move, reschedule or cancel them; every change is recorded.",
+    "followUps": "Open follow-ups",
+    "stateLabel": "Follow-ups by due time",
+    "state": {
+      "all": "All open",
+      "overdue": "Overdue",
+      "today": "Due later today",
+      "upcoming": "Upcoming"
+    },
+    "employee": "Employee",
+    "allEmployees": "All employees",
+    "noFollowUps": "No open follow-ups match this view.",
+    "columns": {
+      "customer": "Customer",
+      "employee": "Employee",
+      "due": "Due",
+      "reason": "Reason",
+      "actions": "Actions",
+      "number": "Number",
+      "status": "Status",
+      "since": "Waiting since"
+    },
+    "reassign": "Reassign",
+    "cancelFollowUp": "Cancel follow-up",
+    "newEmployee": "Assign to",
+    "chooseEmployee": "Choose an employee",
+    "reasonRequired": "Reason (required)",
+    "reasonOptional": "Reason (optional)",
+    "confirmCancel": "Confirm cancellation",
+    "callbacks": "Callbacks waiting",
+    "callbackState": "Show",
+    "callbackStates": {
+      "active": "Open and reserved",
+      "open": "Open",
+      "reserved": "Reserved by an employee"
+    },
+    "callbackCounts": "Missed {{missed}} time(s) · {{attempts}} attempt(s)",
+    "reservedBy": "Reserved by {{name}}",
+    "reservedUntil": "until {{time}}",
+    "release": "Return to list",
+    "cancelCallback": "Cancel callback"
+  },
+  "exports": {
+    "label": "Export",
+    "preparing": "Preparing the file…",
+    "xlsx": "Excel",
+    "csv": "CSV"
   }
 }

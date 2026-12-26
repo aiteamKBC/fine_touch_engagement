@@ -22,9 +22,12 @@ import {
   type LucideIcon,
   ScrollText,
   Activity,
+  Menu,
+  X,
+  CalendarClock,
   Users,
 } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
@@ -62,6 +65,7 @@ const SECTIONS: [prefix: string, labelKey: string][] = [
   ["/crm/review", "crm.nav.review"],
   ["/crm", "crm.nav.dashboard"],
   ["/operations/calls", "nav.callHistory"],
+  ["/operations/follow-ups", "nav.followUps"],
   ["/operations/performance", "nav.performance"],
   ["/operations/quality", "nav.quality"],
   ["/operations/recordings", "nav.recordings"],
@@ -130,6 +134,10 @@ function Shell() {
   const { pathname } = useLocation();
   const session = useSession();
   const user = session.data?.user;
+  // Small screens: the menu is open for the page it was opened on (navigating closes it).
+  const [menuPath, setMenuPath] = useState<string | null>(null);
+  const menuOpen = menuPath === pathname;
+  const menuButton = useRef<HTMLButtonElement>(null);
 
   // Apply the account's saved language once after sign-in (B009).
   useEffect(() => {
@@ -181,14 +189,39 @@ function Shell() {
         <div className="flex items-center gap-3 px-5 py-4 lg:block lg:px-6 lg:pt-7 lg:pb-6">
           <BrandLogo background="dark" height={64} className="max-lg:h-11 max-lg:w-auto" />
           <p className="text-xs leading-snug font-medium text-gold-soft lg:mt-4">{t("appName")}</p>
+          {/* Small screens: the menu opens as a list instead of one long scrolling row. */}
+          <button
+            ref={menuButton}
+            type="button"
+            className="ms-auto inline-flex items-center gap-2 rounded-control px-3 py-2 text-sm font-medium text-sidebar-fg hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-gold lg:hidden"
+            aria-expanded={menuOpen}
+            aria-controls="app-navigation"
+            onClick={() => setMenuPath(menuOpen ? null : pathname)}
+            data-testid="mobile-menu-toggle"
+          >
+            {menuOpen ? (
+              <X aria-hidden className="size-5" />
+            ) : (
+              <Menu aria-hidden className="size-5" />
+            )}
+            {menuOpen ? t("nav.closeMenu") : t("nav.menu")}
+          </button>
         </div>
         <div className="mx-6 hidden h-px bg-sidebar-line lg:block" aria-hidden />
         <p className="hidden px-6 pt-5 pb-2 text-[0.6875rem] font-semibold tracking-wider text-sidebar-muted/80 uppercase lg:block">
           {t("nav.section")}
         </p>
         <nav
+          id="app-navigation"
           aria-label={t("nav.label")}
-          className="flex gap-1 overflow-x-auto border-t border-sidebar-line px-3 py-2 lg:min-h-0 lg:flex-1 lg:flex-col lg:overflow-y-auto lg:border-t-0 lg:px-3 lg:py-0"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && menuOpen) {
+              setMenuPath(null);
+              menuButton.current?.focus();
+            }
+          }}
+          className={`${menuOpen ? "flex" : "hidden"} max-h-[70dvh] flex-col gap-1 overflow-y-auto border-t border-sidebar-line px-3 py-2 lg:flex lg:max-h-none lg:min-h-0 lg:flex-1 lg:border-t-0 lg:px-3 lg:py-0`}
+          data-testid="app-navigation"
         >
           {can("calls.view_operations") && (
             <>
@@ -197,6 +230,9 @@ function Shell() {
               </NavItem>
               <NavItem to="/operations/calls" icon={History}>
                 {t("nav.callHistory")}
+              </NavItem>
+              <NavItem to="/operations/follow-ups" icon={CalendarClock}>
+                {t("nav.followUps")}
               </NavItem>
               <NavItem to="/operations/performance" icon={BarChart3}>
                 {t("nav.performance")}
@@ -236,7 +272,7 @@ function Shell() {
             </NavItem>
           )}
           {can("business.view_customers") && (
-            <p className="hidden px-3 pt-4 pb-1 text-[0.6875rem] font-semibold tracking-wider text-sidebar-muted/80 uppercase lg:block">
+            <p className="px-3 pt-4 pb-1 text-[0.6875rem] font-semibold tracking-wider text-sidebar-muted/80 uppercase">
               {t("crm.nav.section")}
             </p>
           )}

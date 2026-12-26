@@ -3,6 +3,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ScrollText, Search, UserPlus, Users } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { useUrlState } from "../../lib/urlState";
+import { useConfirm } from "../../components/ConfirmDialog";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
@@ -88,17 +90,21 @@ function Select({
 export function UsersPage() {
   const { t } = useTranslation();
   const lang = useLang();
-  const [filters, setFilters] = useState<UserFilters>({ search: "", role: "", status: "" });
-  const [cursor, setCursor] = useState<string | null>(null);
+  // Kept in the address (filters and the page cursor): reload, share and "back" keep the list.
+  const { values, update: write } = useUrlState({ search: "", role: "", status: "", cursor: "" });
+  const filters = {
+    search: values.search,
+    role: values.role,
+    status: values.status,
+  } as UserFilters;
+  const cursor = values.cursor || null;
+  const setCursor = (next: string | null) => write({ cursor: next ?? "" });
   const users = useQuery({
     queryKey: ["users", filters, cursor],
     queryFn: () => listUsers(filters, cursor),
     placeholderData: keepPreviousData,
   });
-  const update = (patch: Partial<UserFilters>) => {
-    setCursor(null);
-    setFilters((current) => ({ ...current, ...patch }));
-  };
+  const update = (patch: Partial<UserFilters>) => write({ ...patch, cursor: "" });
 
   return (
     <div className="space-y-6">
@@ -349,6 +355,8 @@ export function UserDetailView({
   const drill = useDrill();
   const queryClient = useQueryClient();
   const me = useSession().data?.user;
+  // Translated, right-to-left aware confirmations (replace the browser's window.confirm).
+  const [confirm, confirmDialog] = useConfirm();
   const [link, setLink] = useState<{
     link: IssuedLink;
     kind: "invitation" | "password_reset";
@@ -454,7 +462,17 @@ export function UserDetailView({
   const run = (def: ActionDef) => {
     setNotice(null);
     setLink(null);
-    if (def.confirm && !window.confirm(def.confirm)) return;
+    if (def.confirm) {
+      void confirm({
+        title: def.label,
+        message: def.confirm,
+        confirmLabel: def.label,
+        tone: def.variant === "danger" ? "danger" : "primary",
+      }).then((answer) => {
+        if (answer.confirmed) action.mutate(def.action);
+      });
+      return;
+    }
     action.mutate(def.action);
   };
 
@@ -540,7 +558,14 @@ export function UserDetailView({
               variant="secondary"
               disabled={busy}
               onClick={() => {
-                if (window.confirm(t("users.confirm.revokeInvitation"))) revoke.mutate();
+                void confirm({
+                  title: t("users.actions.revokeInvitation"),
+                  message: t("users.confirm.revokeInvitation"),
+                  confirmLabel: t("users.actions.revokeInvitation"),
+                  tone: "danger",
+                }).then((answer) => {
+                  if (answer.confirmed) revoke.mutate();
+                });
               }}
             >
               {t("users.actions.revokeInvitation")}
@@ -564,8 +589,14 @@ export function UserDetailView({
               variant="secondary"
               disabled={busy || !nextRole || nextRole === u.role}
               onClick={() => {
-                if (nextRole && nextRole !== u.role && window.confirm(t("users.confirm.role")))
-                  role.mutate(nextRole);
+                if (!nextRole || nextRole === u.role) return;
+                void confirm({
+                  title: t("users.applyRole"),
+                  message: t("users.confirm.role"),
+                  confirmLabel: t("users.applyRole"),
+                }).then((answer) => {
+                  if (answer.confirmed) role.mutate(nextRole);
+                });
               }}
             >
               {t("users.applyRole")}
@@ -605,6 +636,7 @@ export function UserDetailView({
           <AuditTable events={audit.data.results} />
         </Card>
       )}
+      {confirmDialog}
     </div>
   );
 }

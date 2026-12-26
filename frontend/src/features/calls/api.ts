@@ -381,8 +381,18 @@ export const callbackSchema = z.object({
 export type Callback = z.infer<typeof callbackSchema>;
 export const CALLBACKS_QUERY_KEY = ["calls", "callbacks"] as const;
 
-export function listCallbacks() {
-  return requestJson(`${AGENT}/callbacks/`, z.object({ callbacks: z.array(callbackSchema) }));
+export const WORK_PAGE_SIZE = 10;
+const workPage = {
+  count: z.number().optional().default(0),
+  page: z.number().optional().default(1),
+  page_size: z.number().optional().default(WORK_PAGE_SIZE),
+};
+
+export function listCallbacks(page = 1) {
+  return requestJson(
+    `${AGENT}/callbacks/?page=${page}&page_size=${WORK_PAGE_SIZE}`,
+    z.object({ callbacks: z.array(callbackSchema), ...workPage }),
+  );
 }
 
 export function callbackAction(
@@ -397,6 +407,7 @@ export function callbackAction(
 
 export const followUpSchema = z.object({
   id: z.string(),
+  customer_id: z.string().nullable().optional(),
   kind: z.string(),
   status: z.string(),
   contact_name: z.string(),
@@ -413,8 +424,33 @@ export const followUpSchema = z.object({
 export type FollowUp = z.infer<typeof followUpSchema>;
 export const FOLLOW_UPS_QUERY_KEY = ["calls", "follow-ups"] as const;
 
-export function listFollowUps() {
-  return requestJson(`${AGENT}/follow-ups/`, z.object({ follow_ups: z.array(followUpSchema) }));
+export function listFollowUps(customerId?: string, page = 1) {
+  const params = new URLSearchParams({ page: String(page), page_size: String(WORK_PAGE_SIZE) });
+  if (customerId) params.set("customer", customerId);
+  return requestJson(
+    `${AGENT}/follow-ups/?${params.toString()}`,
+    z.object({ follow_ups: z.array(followUpSchema), ...workPage }),
+  );
+}
+
+/** The agent's own open follow-ups of one customer (customer profile). */
+export const customerFollowUpsKey = (customerId: string) =>
+  [...FOLLOW_UPS_QUERY_KEY, "customer", customerId] as const;
+
+export const PROFILE_FOLLOW_UP_KINDS = ["enquiry", "product_interest", "order_request"] as const;
+export type ProfileFollowUpKind = (typeof PROFILE_FOLLOW_UP_KINDS)[number];
+
+/**
+ * Schedule a follow-up from the customer profile, without a call. The number to call is taken
+ * from the customer record by the server; `dueAt` is an instant (UTC ISO string).
+ */
+export function createFollowUp(input: {
+  customer_id: string;
+  due_at: string;
+  kind: ProfileFollowUpKind;
+  interest_summary: string;
+}) {
+  return requestJson(`${AGENT}/follow-ups/`, followUpSchema, { method: "POST", json: input });
 }
 
 export function scheduleFollowUp(id: string, dueAt: string) {

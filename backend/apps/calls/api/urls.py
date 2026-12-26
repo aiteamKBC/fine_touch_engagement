@@ -47,6 +47,27 @@ urlpatterns = [
     # Operations (Super Admin)
     path("operations/overview/", views.OverviewView.as_view(), name="overview"),
     path("operations/analytics/", views.AnalyticsView.as_view(), name="analytics"),
+    path("operations/agents/", views.OperationsAgentsView.as_view(), name="operations-agents"),
+    path(
+        "operations/follow-ups/",
+        views.OperationsFollowUpListView.as_view(),
+        name="operations-follow-ups",
+    ),
+    path(
+        "operations/follow-ups/<uuid:opportunity_id>/<str:action>/",
+        views.OperationsFollowUpActionView.as_view(),
+        name="operations-follow-up-action",
+    ),
+    path(
+        "operations/callbacks/",
+        views.OperationsCallbackListView.as_view(),
+        name="operations-callbacks",
+    ),
+    path(
+        "operations/callbacks/<uuid:callback_id>/<str:action>/",
+        views.OperationsCallbackActionView.as_view(),
+        name="operations-callback-action",
+    ),
     path("operations/diagnostics/", views.TelephonyDiagnosticsView.as_view(), name="diagnostics"),
     path("operations/calls/", views.OperationsCallListView.as_view(), name="operations-calls"),
     path(

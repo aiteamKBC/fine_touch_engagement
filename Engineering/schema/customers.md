@@ -212,12 +212,12 @@ Written only by trigger; UPDATE and DELETE refused (`lifecycle_transition_append
 | `customer_id` | uuid | FK → `crm.customer` (PROTECT) |
 | `kind` | varchar(30) | `product_interest`, `order_request`, `enquiry` |
 | `status` | varchar(20) | `open` (set today); `won` / `lost` reserved — `won` only from a confirmed order (future) |
-| `source_channel` | varchar(30) | lead source: `inbound_call`, `outbound_call` (used today); `website`, `whatsapp`, `walk_in`, `historical_import`, `other` reserved |
+| `source_channel` | varchar(30) | lead source: `inbound_call`, `outbound_call`; `website` (channel quotation requests); `other` (follow-up scheduled from the customer profile without a call, 2026-12-18, T025 §7.7); `whatsapp`, `walk_in`, `historical_import` reserved |
 | `interest_summary` | varchar(500) | product interest as free text (no product IDs until a catalogue contract exists) |
 | `owner_id` | uuid | FK → `accounts_user`: responsible employee |
 | `created_by_id` | uuid | FK → `accounts_user` |
 | `origin_call_id` | uuid null | FK → `calls_call`; partial UNIQUE `leads_opp_one_per_call` (retry safety) |
-| `follow_up_due_at` | timestamptz null | requested follow-up time (tasks are future, B029) |
+| `follow_up_due_at` | timestamptz null | requested follow-up time (tasks are future, B029). Since 2026-12-18 a new or moved time must not be in the past and at most 366 days ahead (service rule, T025 §7.7; no constraint, existing rows unaffected) |
 | `closed_at`, `created_at`, `updated_at` | timestamptz | CHECK `leads_opp_closed_consistent`, `leads_opp_close_after_create` |
 
 **Revision 2026-12-14 ([T025](../../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md); migration `leads.0002_directory_reference_and_follow_ups`, applied; existing rows back-filled — there were none):**

@@ -15,6 +15,8 @@ from rest_framework.views import APIView
 
 from apps.accounts.permissions import require
 from apps.calls.permissions import CanHandleCalls, CanViewOperations
+from apps.core import paging
+from apps.core.paging import PageQuery
 from apps.core.request_context import RequestContext
 from apps.quality import scorecard, services
 from apps.quality.models import STATUSES
@@ -108,11 +110,11 @@ def _call_summary(call) -> dict:
     }
 
 
-class QueueFilter(serializers.Serializer):
+class QueueFilter(PageQuery):
     include_test = serializers.BooleanField(required=False, default=False)
 
 
-class EvaluationListFilter(serializers.Serializer):
+class EvaluationListFilter(PageQuery):
     agent = serializers.UUIDField(required=False)
     status = serializers.ChoiceField(choices=STATUSES, required=False, default="")
     include_test = serializers.BooleanField(required=False, default=False)
@@ -126,14 +128,20 @@ class EvaluationQueueView(APIView):
     def get(self, request: Request) -> Response:
         serializer = QueueFilter(data=request.query_params)
         serializer.is_valid(raise_exception=True)
-        rows = services.evaluation_queue(request.user, **serializer.validated_data)
+        data = serializer.validated_data
+        offset, limit = paging.window(data["page"], data["page_size"])
+        rows = services.evaluation_queue(
+            request.user, include_test=data["include_test"], limit=limit, offset=offset
+        )
+        count = services.queue_count(request.user, include_test=data["include_test"])
         return _no_store(
             Response(
                 {
                     "calls": [
                         {**_call_summary(call), "my_draft": draft is not None}
                         for call, draft in rows
-                    ]
+                    ],
+                    **paging.info(count, data["page"], data["page_size"]),
                 }
             )
         )
@@ -148,18 +156,21 @@ class EvaluationListView(APIView):
         serializer = EvaluationListFilter(data=request.query_params)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        rows = services.evaluations_list(
-            request.user,
-            agent_id=data.get("agent"),
-            status=data["status"],
-            include_test=data["include_test"],
-        )
+        filters = {
+            "agent_id": data.get("agent"),
+            "status": data["status"],
+            "include_test": data["include_test"],
+        }
+        offset, limit = paging.window(data["page"], data["page_size"])
+        rows = services.evaluations_list(request.user, **filters, limit=limit, offset=offset)
+        count = services.evaluations_count(request.user, **filters)
         return _no_store(
             Response(
                 {
                     "evaluations": [
                         {**evaluation_payload(e), "call": _call_summary(e.call)} for e in rows
-                    ]
+                    ],
+                    **paging.info(count, data["page"], data["page_size"]),
                 }
             )
         )

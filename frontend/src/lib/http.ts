@@ -171,3 +171,14 @@ export async function requestJson<S extends z.ZodType>(
 export async function requestVoid(path: string, options: RequestOptions = {}): Promise<void> {
   await send(path, options);
 }
+
+/**
+ * A file download (business exports, 2026-12-18): the body and the server's file name. Errors
+ * are raised exactly as for `requestJson` (translated messages, never a downloaded error page).
+ */
+export async function requestFile(path: string): Promise<{ blob: Blob; filename: string }> {
+  const response = await send(path, {});
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return { blob: await response.blob(), filename: match?.[1] ?? "export" };
+}

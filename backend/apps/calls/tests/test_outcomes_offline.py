@@ -266,6 +266,26 @@ class RecordOutcomeServiceTests(SimpleTestCase):
         self.m.CallOutcome.objects.create.assert_not_called()
         self.m.end_wrap_up.assert_not_called()
 
+    def test_follow_up_time_is_validated_for_a_new_outcome(self):
+        due = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
+        self.m.directory.register_lead.return_value = registered(True)
+        self.record(d.FOLLOW_UP_REQUIRED, follow_up_due_at=due)
+        validate = self.m.leads_services.validate_follow_up_due
+        validate.assert_called_once()
+        self.assertEqual(validate.call_args.args[0], due)
+        # The validated value is the one stored on the opportunity.
+        stored = self.m.leads_services.open_opportunity.call_args.kwargs["follow_up_due_at"]
+        self.assertIs(stored, validate.return_value)
+
+    def test_a_retry_is_never_refused_for_a_follow_up_time_now_in_the_past(self):
+        existing = SimpleNamespace(outcome=d.FOLLOW_UP_REQUIRED)
+        self.m.CallOutcome.objects.filter.return_value.first.return_value = existing
+        past = datetime(2020, 1, 1, tzinfo=UTC)
+        self.assertEqual(
+            self.record(d.FOLLOW_UP_REQUIRED, follow_up_due_at=past), (existing, False)
+        )
+        self.m.leads_services.validate_follow_up_due.assert_not_called()
+
     def test_a_different_outcome_is_refused(self):
         existing = SimpleNamespace(outcome=d.INTERESTED)
         self.m.CallOutcome.objects.filter.return_value.first.return_value = existing
@@ -443,7 +463,11 @@ class OpportunityServiceTests(SimpleTestCase):
 
     def test_one_opportunity_per_call(self):
         existing = SimpleNamespace(pk=uuid.uuid4())
-        with mock.patch.object(leads_services, "Opportunity") as model:
+        with (
+            mock.patch.object(leads_services, "Opportunity") as model,
+            # open_opportunity runs in its own (nested) transaction since 2026-12-18.
+            mock.patch.object(leads_services.transaction, "atomic"),
+        ):
             model.objects.filter.return_value.first.return_value = existing
             result = leads_services.open_opportunity(
                 customer_id=CUSTOMER_ID,

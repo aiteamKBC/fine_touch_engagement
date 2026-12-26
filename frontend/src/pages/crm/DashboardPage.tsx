@@ -19,7 +19,8 @@ import {
   Users,
   UsersRound,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode } from "react";
+import { dateOrEmpty, useUrlState } from "../../lib/urlState";
 import { useTranslation } from "react-i18next";
 
 import { Alert, Button, Card, PageHeader, Spinner } from "../../components/ui";
@@ -77,7 +78,11 @@ function monthBounds(month: string, range: Range): Range {
 function DashboardContent() {
   const { t } = useTranslation();
   const { channel } = useChannel();
-  const [range, setRange] = useState<Range>({ date_from: "", date_to: "" });
+  // Kept in the address: a reload, a shared link or "back" shows the same period.
+  const { values: range, update: setRange } = useUrlState<Range>(
+    { date_from: "", date_to: "" },
+    (v) => ({ date_from: dateOrEmpty(v.date_from), date_to: dateOrEmpty(v.date_to) }),
+  );
   const query = useQuery({
     queryKey: ["crm", "dashboard", channel, range],
     queryFn: () => fetchDashboard({ channel, ...range }),
@@ -91,12 +96,12 @@ function DashboardContent() {
         <DateFilter
           label={t("crm.filters.from")}
           value={range.date_from}
-          onChange={(date_from) => setRange((r) => ({ ...r, date_from }))}
+          onChange={(date_from) => setRange({ date_from })}
         />
         <DateFilter
           label={t("crm.filters.to")}
           value={range.date_to}
-          onChange={(date_to) => setRange((r) => ({ ...r, date_to }))}
+          onChange={(date_to) => setRange({ date_to })}
         />
       </Filters>
       <AccessError error={query.error} />

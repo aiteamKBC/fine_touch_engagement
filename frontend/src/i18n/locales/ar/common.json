@@ -131,7 +131,7 @@
     "website_integration_unavailable": "تعذّر إتمام هذا الإجراء الآن لعدم توفر الربط مع الموقع. لم يُسجَّل أي شيء.",
     "action_not_eligible": "لم يعد هذا الإجراء متاحًا لهذا الطلب. حدّث بيانات الطلب ثم أعد المحاولة.",
     "invalid_financial_action": "راجع الحقول المحددة ثم أعد المحاولة.",
-    "reason_required": "أدخل سبب التصحيح.",
+    "reason_required": "أدخل السبب.",
     "record_changed": "قام شخص آخر بتغيير هذا السجل. أعد تحميله وحاول مرة أخرى.",
     "expected_required": "أعد تحميل السجل وحاول مرة أخرى.",
     "field_not_correctable": "إحدى القيم لا يمكن تصحيحها.",
@@ -143,7 +143,20 @@
     "channel_account_not_linked": "لا يوجد حساب مرتبط لهذا العميل على هذا الموقع.",
     "channel_account_not_found": "لم يُعثر على الحساب المرتبط في آخر نسخة من بيانات الموقع.",
     "nothing_to_send": "بيانات الاتصال هذه موجودة بالفعل على الموقع.",
-    "request_not_cancellable": "لم يعد بالإمكان إلغاء هذا الطلب."
+    "request_not_cancellable": "لم يعد بالإمكان إلغاء هذا الطلب.",
+    "required": "هذا الحقل مطلوب.",
+    "follow_up_in_past": "اختر تاريخًا ووقتًا في المستقبل.",
+    "follow_up_too_far": "اختر تاريخًا خلال الاثني عشر شهرًا القادمة.",
+    "follow_up_exists": "لديك بالفعل متابعة مفتوحة لهذا العميل.",
+    "follow_up_not_open": "لم تعد هذه المتابعة مفتوحة.",
+    "follow_up_changed": "عدّل مستخدم آخر هذه المتابعة. تم تحديث القائمة؛ حاول مرة أخرى.",
+    "owner_not_eligible": "لا يمكن إسناد المتابعات إلا إلى موظفين نشطين يتعاملون مع المكالمات.",
+    "export_too_large": "عدد السجلات أكبر من أن يُصدَّر في ملف واحد. ضيّق عوامل التصفية (مثل التواريخ) وحاول مرة أخرى.",
+    "last_contact": "يجب أن يبقى للعميل رقم هاتف أو بريد إلكتروني واحد على الأقل.",
+    "notes_unavailable": "ملاحظات العملاء غير متاحة بعد.",
+    "note_not_own": "يمكنك سحب ملاحظاتك فقط.",
+    "contact_point_removed": "تمت إزالة جهة الاتصال هذه بالفعل.",
+    "contact_point_not_found": "جهة الاتصال هذه غير موجودة."
   },
   "auth": {
     "signInTitle": "تسجيل الدخول",
@@ -249,7 +262,10 @@
     "callHistory": "سجل المكالمات",
     "performance": "الأداء",
     "quality": "الجودة",
-    "recordings": "التسجيلات"
+    "recordings": "التسجيلات",
+    "followUps": "المتابعات ومعاودة الاتصال",
+    "menu": "القائمة",
+    "closeMenu": "إغلاق القائمة"
   },
   "account": {
     "details": "بيانات الحساب",
@@ -374,20 +390,38 @@
         "mfa_reset": "إعادة ضبط التحقق بخطوتين",
         "sessions_revoked": "تسجيل خروج الجلسات",
         "user_unlocked": "إلغاء قفل الحساب",
-        "super_admin_recovered": "استعادة مشرف عام (إجراء الطوارئ)"
+        "super_admin_recovered": "استعادة مشرف عام (إجراء الطوارئ)",
+        "privileged_recovery_denied": "رفض استعادة حساب مشرف عام من داخل التطبيق"
       },
       "calls": {
-        "simulated_incoming_call": "محاكاة مكالمة واردة"
+        "simulated_incoming_call": "محاكاة مكالمة واردة",
+        "follow_up_scheduled": "جدولة متابعة",
+        "follow_up_rescheduled": "تغيير موعد متابعة",
+        "follow_up_completed": "إنهاء متابعة",
+        "follow_up_reassigned": "نقل متابعة إلى موظف آخر",
+        "follow_up_cancelled": "إلغاء متابعة",
+        "callback_released": "إعادة طلب معاودة الاتصال إلى القائمة",
+        "callback_cancelled": "إلغاء طلب معاودة الاتصال"
       },
       "business": {
         "financial_action": "إرسال تأكيد دفع أو استرداد إلى الموقع",
-        "historical_correction": "تصحيح عملية بيع سابقة"
+        "historical_correction": "تصحيح عملية بيع سابقة",
+        "channel_invitation_requested": "طلب دعوة لحساب على الموقع",
+        "channel_update_requested": "طلب تحديث بيانات الاتصال على الموقع",
+        "channel_request_cancelled": "إلغاء طلب موجّه إلى الموقع",
+        "identity_review_dismissed": "تجاهل مراجعة هوية",
+        "export": "تصدير تقرير أو قائمة",
+        "customer_archived": "أرشفة عميل",
+        "customer_restored": "استعادة عميل",
+        "customer_note_added": "إضافة ملاحظة على عميل",
+        "customer_note_withdrawn": "سحب ملاحظة على عميل"
       },
       "channel_sync": {
         "paused": "إيقاف تحديثات البيانات مؤقتًا",
         "resumed": "استئناف تحديثات البيانات",
         "enabled": "تفعيل تحديثات البيانات",
-        "disabled": "إيقاف تحديثات البيانات"
+        "disabled": "إيقاف تحديثات البيانات",
+        "mass_deletion_approved": "الموافقة على إزالة عدد كبير من سجلات الموقع"
       },
       "recordings": {
         "playback": "تشغيل تسجيل",
@@ -449,7 +483,44 @@
       "via": "عبر",
       "amount": "المبلغ",
       "action": "الإجراء",
-      "call": "المكالمة"
+      "call": "المكالمة",
+      "agent_id": "الموظف",
+      "call_id": "المكالمة",
+      "changes": "التغييرات",
+      "channel": "قناة البيع",
+      "correction_group": "مرجع التصحيح",
+      "customer_id": "العميل",
+      "due_at": "الموعد",
+      "events": "التغييرات المستلمة",
+      "evidence_reference": "المرجع الداعم",
+      "has_phone": "لديه رقم هاتف",
+      "idempotency_key": "مرجع الطلب",
+      "invitation_id": "الدعوة",
+      "kind": "النوع",
+      "method": "طريقة الدفع",
+      "occurred_on": "التاريخ",
+      "origin": "المصدر",
+      "previous_due_at": "الموعد السابق",
+      "previous_reason": "السبب السابق",
+      "request_id": "الطلب",
+      "result": "النتيجة",
+      "scope": "النطاق",
+      "tables": "أنواع السجلات",
+      "tombstoned": "سجلات مُعلَّمة كمحذوفة",
+      "website_reference": "مرجع الموقع",
+      "previous_owner_id": "الموظف السابق",
+      "owner_id": "الموظف المسؤول",
+      "previous_holder_id": "كان محجوزًا لدى",
+      "previous_status": "الحالة السابقة",
+      "mark_test": "تأكيد كسجل اختبار",
+      "reference_type": "نوع السجل",
+      "export": "التصدير",
+      "format": "صيغة الملف",
+      "language": "اللغة",
+      "rows": "الصفوف",
+      "filters": "عوامل التصفية",
+      "note_id": "الملاحظة",
+      "length": "الطول"
     }
   },
   "brand": {
@@ -1326,7 +1397,33 @@
       "channels": "قنوات البيع",
       "noChannels": "لا يوجد نشاط على قنوات البيع بعد.",
       "channelSummary": "الطلبات: {{orders}} · طلبات عروض الأسعار: {{quotes}}",
-      "lastActivity": "آخر نشاط:"
+      "lastActivity": "آخر نشاط:",
+      "edit": "تعديل البيانات",
+      "saveChanges": "حفظ التغييرات",
+      "updated": "تم تحديث بيانات العميل.",
+      "editConflict": "عدّل مستخدم آخر بيانات هذا العميل أثناء تحريرك. تظهر الآن أحدث البيانات؛ أعد إجراء التعديل إن كان لا يزال مطلوبًا.",
+      "recordStatus": "حالة السجل",
+      "statusActive": "العملاء النشطون",
+      "statusArchived": "العملاء المؤرشفون",
+      "archive": "أرشفة العميل",
+      "restore": "استعادة العميل",
+      "archiveHint": "يخرج العميل من قائمة العملاء ولا يمكن تعديله حتى تتم استعادته. تبقى الطلبات والمدفوعات والملاحظات والمكالمات والسجل محفوظة.",
+      "restoreHint": "يعود العميل إلى قائمة العملاء ويمكن تعديله مرة أخرى.",
+      "statusReason": "السبب (مطلوب)",
+      "archivedNotice": "هذا العميل مؤرشف: السجل محفوظ لكن لا يمكن تعديله حتى تتم استعادته.",
+      "removeContactTitle": "إزالة {{kind}}؟",
+      "removeContactHint": "تبقى في سجل العميل. قد يُضاف الرقم مرة أخرى إذا كان لا يزال لدى الموقع وتغيّر على الموقع لاحقًا.",
+      "removeContact": "إزالة",
+      "removeContactFor": "إزالة {{value}}",
+      "makePrimary": "جعلها أساسية",
+      "makePrimaryFor": "جعل {{value}} جهة الاتصال الأساسية",
+      "validation": {
+        "nameRequired": "أدخل اسم العميل.",
+        "organizationRequired": "أدخل اسم المؤسسة.",
+        "contactRequired": "أدخل رقم هاتف أو بريدًا إلكترونيًا.",
+        "phoneInvalid": "أدخل رقم هاتف محمول مصريًا (مثل 01001234567) أو رقمًا دوليًا يبدأ بـ +.",
+        "emailInvalid": "أدخل بريدًا إلكترونيًا صحيحًا."
+      }
     },
     "activity": {
       "sale": "طلب",
@@ -1618,7 +1715,10 @@
       "invoice": "الفاتورة",
       "row": "الصف {{n}}",
       "relatedCustomersHint": "يشارك عملاء حاليون بيانات اتصال مع هذا السجل. راجعهم قبل اتخاذ القرار، ولن يتغير أي عميل قبل اتخاذه.",
-      "sharedContact": "مشترك: {{kinds}}"
+      "sharedContact": "مشترك: {{kinds}}",
+      "dismissReason": "ما سبب تجاهل هذه الهوية؟",
+      "markTestReason": "لماذا يُعد هذا سجل اختبار؟",
+      "confirmDismiss": "تأكيد"
     },
     "reviewReason": {
       "name_conflict_for_phone": "الهاتف مسجل باسم مختلف",
@@ -1849,7 +1949,8 @@
         "contacts": "بيانات الاتصال",
         "quotes": "طلبات عروض الأسعار والفرص",
         "calls": "المكالمات والمتابعات",
-        "activity": "سجل النشاط"
+        "activity": "سجل النشاط",
+        "notes": "الملاحظات"
       },
       "scope": "الأرقام والقوائم الخاصة بـ: {{scope}}",
       "allChannels": "جميع قنوات البيع والمبيعات التاريخية",
@@ -2027,7 +2128,113 @@
       "none": "لا يوجد حساب على الموقع",
       "unknown": "غير معروف"
     },
-    "removedFromWebsite": "محذوف من الموقع"
+    "removedFromWebsite": "محذوف من الموقع",
+    "followUp": {
+      "title": "متابعتك",
+      "intro": "حدّد موعدًا للتواصل مع هذا العميل. يظهر الموعد في قائمة متابعاتك في مساحة عمل الموظف.",
+      "due": "التاريخ والوقت (بتوقيت القاهرة)",
+      "kind": "السبب",
+      "note": "ملاحظات المتابعة (اختياري)",
+      "submit": "جدولة المتابعة",
+      "existing": "لديك متابعة مفتوحة لهذا العميل. يمكنك تغيير موعدها أو تسجيلها كمنتهية من قائمة متابعاتك.",
+      "openList": "فتح متابعاتي",
+      "noPhone": "لا يوجد رقم هاتف لهذا العميل، لذلك لن يكون للمتابعة رقم للاتصال.",
+      "inactive": "لا يمكن جدولة متابعة لعميل مؤرشف."
+    },
+    "notes": {
+      "unavailable": "ملاحظات العملاء غير متاحة بعد. سيفعّلها مسؤول النظام.",
+      "new": "ملاحظة جديدة",
+      "internal": "داخلية: لا تظهر للعميل ولا تُرسل إلى أي موقع",
+      "add": "إضافة الملاحظة",
+      "none": "لا توجد ملاحظات لهذا العميل.",
+      "withdraw": "سحب",
+      "withdrawHint": "تختفي الملاحظة من القائمة، وتبقى محفوظة في السجلات مع السبب.",
+      "withdrawReason": "السبب (اختياري)"
+    },
+    "history": {
+      "title": "سجل التغييرات",
+      "hint": "من غيّر سجل هذا العميل ومتى. تُذكر الحقول التي تغيّرت دون عرض قيمها.",
+      "none": "لا توجد تغييرات مسجلة.",
+      "system": "النظام",
+      "by": "بواسطة {{who}}",
+      "stageChanged": "المرحلة: {{from}} ← {{to}}",
+      "stageSet": "تحديد المرحلة: {{to}}",
+      "withReason": "السبب: {{reason}}",
+      "updated": "تحديث السجل",
+      "fields": "تغيّر: {{fields}}",
+      "separator": "، ",
+      "operation": {
+        "register_customer": "إنشاء العميل",
+        "update_customer": "تعديل بيانات العميل",
+        "add_contact_point": "إضافة هاتف أو بريد إلكتروني",
+        "remove_contact_point": "إزالة هاتف أو بريد إلكتروني",
+        "set_primary_contact_point": "تغيير جهة الاتصال الأساسية",
+        "verify_contact_point": "التحقق من جهة الاتصال",
+        "archive_customer": "أرشفة العميل",
+        "restore_customer": "استعادة العميل",
+        "link_external_reference": "ربط حساب على الموقع",
+        "unlink_external_reference": "إلغاء ربط حساب على الموقع",
+        "resolve_historical_customer": "إنشاء من المبيعات السابقة",
+        "record_historical_purchase": "تسجيل شراء سابق",
+        "record_channel_purchase": "تسجيل شراء من الموقع",
+        "resolve_customer_by_phone": "التعرف عليه برقم الهاتف",
+        "advance_lifecycle_stage": "تقدم المرحلة",
+        "add_address": "إضافة عنوان",
+        "update_address": "تعديل عنوان",
+        "remove_address": "إزالة عنوان",
+        "set_default_address": "تغيير العنوان الافتراضي"
+      },
+      "entity": {
+        "customer": {
+          "created": "إنشاء العميل",
+          "updated": "تحديث سجل العميل"
+        },
+        "contact_point": {
+          "created": "إضافة جهة اتصال",
+          "updated": "تحديث جهة اتصال"
+        },
+        "address": {
+          "created": "إضافة عنوان",
+          "updated": "تحديث عنوان"
+        },
+        "external_reference": {
+          "created": "إضافة ربط بالموقع",
+          "updated": "تحديث ربط بالموقع"
+        }
+      },
+      "field": {
+        "full_name": "الاسم",
+        "organization_name": "المؤسسة",
+        "customer_type": "النوع",
+        "preferred_language": "اللغة",
+        "status": "الحالة",
+        "archived_at": "تاريخ الأرشفة",
+        "lifecycle_stage": "المرحلة",
+        "lifecycle_changed_at": "تاريخ المرحلة",
+        "is_primary": "أساسي",
+        "removed_at": "تاريخ الإزالة",
+        "verified_at": "تاريخ التحقق",
+        "verification_method": "طريقة التحقق",
+        "value": "القيمة",
+        "label": "الوصف",
+        "merged_into_id": "دُمج في",
+        "is_default": "افتراضي"
+      },
+      "reason": {
+        "created": "تسجيل العميل",
+        "historical_purchase": "شراء سابق",
+        "channel_purchase": "شراء من الموقع",
+        "call_wants_to_order": "مكالمة: يرغب في الطلب"
+      },
+      "staff": {
+        "business": {
+          "customer_archived": "أرشفة العميل",
+          "customer_restored": "استعادة العميل",
+          "customer_note_added": "إضافة ملاحظة",
+          "customer_note_withdrawn": "سحب ملاحظة"
+        }
+      }
+    }
   },
   "sync": {
     "title": "مزامنة القنوات وجودة البيانات",
@@ -2172,6 +2379,57 @@
     "back": "رجوع",
     "unsavedChanges": "لديك تغييرات غير محفوظة أو إجراء قيد التنفيذ. هل تريد الإغلاق على أي حال؟",
     "keepEditing": "متابعة التعديل",
-    "discard": "إغلاق دون حفظ"
+    "discard": "إغلاق دون حفظ",
+    "openInNewTab": "فتح في علامة تبويب جديدة"
+  },
+  "supervision": {
+    "title": "المتابعات ومعاودة الاتصال",
+    "subtitle": "متابعات جميع الموظفين المفتوحة وطلبات معاودة الاتصال المنتظرة. يمكنك نقلها أو تغيير موعدها أو إلغاؤها، ويُسجَّل كل تغيير.",
+    "followUps": "المتابعات المفتوحة",
+    "stateLabel": "المتابعات حسب الموعد",
+    "state": {
+      "all": "كل المفتوحة",
+      "overdue": "متأخرة",
+      "today": "مستحقة لاحقًا اليوم",
+      "upcoming": "قادمة"
+    },
+    "employee": "الموظف",
+    "allEmployees": "جميع الموظفين",
+    "noFollowUps": "لا توجد متابعات مفتوحة مطابقة لهذا العرض.",
+    "columns": {
+      "customer": "العميل",
+      "employee": "الموظف",
+      "due": "الموعد",
+      "reason": "السبب",
+      "actions": "الإجراءات",
+      "number": "الرقم",
+      "status": "الحالة",
+      "since": "في الانتظار منذ"
+    },
+    "reassign": "نقل",
+    "cancelFollowUp": "إلغاء المتابعة",
+    "newEmployee": "نقل إلى",
+    "chooseEmployee": "اختر موظفًا",
+    "reasonRequired": "السبب (مطلوب)",
+    "reasonOptional": "السبب (اختياري)",
+    "confirmCancel": "تأكيد الإلغاء",
+    "callbacks": "طلبات معاودة الاتصال المنتظرة",
+    "callbackState": "عرض",
+    "callbackStates": {
+      "active": "المفتوحة والمحجوزة",
+      "open": "مفتوحة",
+      "reserved": "محجوزة لدى موظف"
+    },
+    "callbackCounts": "فائتة {{missed}} مرة · {{attempts}} محاولة",
+    "reservedBy": "محجوزة لدى {{name}}",
+    "reservedUntil": "حتى {{time}}",
+    "release": "إعادة إلى القائمة",
+    "cancelCallback": "إلغاء معاودة الاتصال"
+  },
+  "exports": {
+    "label": "تصدير",
+    "preparing": "جارٍ إعداد الملف…",
+    "xlsx": "Excel",
+    "csv": "CSV"
   }
 }

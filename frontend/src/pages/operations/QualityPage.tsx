@@ -4,7 +4,6 @@
  * owner's approval, evaluations can be drafted but not submitted, and the page says so.
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RecordLink } from "../../features/crm/drill";
 
@@ -24,7 +23,10 @@ import {
   fetchEvaluationList,
   fetchEvaluationQueue,
   fetchScorecard,
+  LIST_PAGE_SIZE,
 } from "../../features/operations/api";
+import { Pagination } from "../../features/crm/components";
+import { pageFrom, useUrlState } from "../../lib/urlState";
 import { formatDateTime } from "../../lib/format";
 
 function talkSeconds(call: QaCall): number | null {
@@ -38,17 +40,27 @@ function talkSeconds(call: QaCall): number | null {
 export function QualityPage() {
   const { t } = useTranslation();
   const lang = useLang();
-  const [includeTest, setIncludeTest] = useState(false);
-  const [status, setStatus] = useState<"" | "draft" | "submitted">("");
+  // Kept in the address: a reload, a shared link or "back" shows the same lists and pages.
+  const { values, update } = useUrlState(
+    { include_test: "", status: "", queue_page: "1", page: "1" },
+    (v) => ({ ...v, status: ["draft", "submitted"].includes(v.status) ? v.status : "" }),
+  );
+  const includeTest = values.include_test === "1";
+  const status = values.status as "" | "draft" | "submitted";
+  const queuePage = pageFrom(values.queue_page);
+  const page = pageFrom(values.page);
+  const setIncludeTest = (value: boolean) =>
+    update({ include_test: value ? "1" : "", queue_page: "1", page: "1" });
+  const setStatus = (value: typeof status) => update({ status: value, page: "1" });
   const scorecard = useQuery({ queryKey: ["quality", "scorecard"], queryFn: fetchScorecard });
   const queue = useQuery({
-    queryKey: ["quality", "queue", includeTest],
-    queryFn: () => fetchEvaluationQueue(includeTest),
+    queryKey: ["quality", "queue", includeTest, queuePage],
+    queryFn: () => fetchEvaluationQueue(includeTest, queuePage),
     placeholderData: keepPreviousData,
   });
   const evaluations = useQuery({
-    queryKey: ["quality", "evaluations", status, includeTest],
-    queryFn: () => fetchEvaluationList({ status, include_test: includeTest }),
+    queryKey: ["quality", "evaluations", status, includeTest, page],
+    queryFn: () => fetchEvaluationList({ status, include_test: includeTest, page }),
     placeholderData: keepPreviousData,
   });
 
@@ -117,6 +129,14 @@ export function QualityPage() {
             })}
           </ul>
         )}
+        {queue.data && (
+          <Pagination
+            page={queuePage}
+            pageSize={LIST_PAGE_SIZE}
+            count={queue.data.count}
+            onPage={(next) => update({ queue_page: String(next) })}
+          />
+        )}
       </Card>
 
       <Card title={t("quality.evaluationsTitle")}>
@@ -177,6 +197,14 @@ export function QualityPage() {
               </tbody>
             </table>
           </div>
+        )}
+        {evaluations.data && (
+          <Pagination
+            page={page}
+            pageSize={LIST_PAGE_SIZE}
+            count={evaluations.data.count}
+            onPage={(next) => update({ page: String(next) })}
+          />
         )}
       </Card>
     </div>

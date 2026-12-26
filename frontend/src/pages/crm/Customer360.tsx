@@ -37,13 +37,14 @@ import {
 import { RecordLink } from "../../features/crm/drill";
 import { FinancialClassBadge, Incomplete } from "../../features/crm/finance";
 import { CollectionBasisBadge } from "../../features/crm/OrderFinancial";
+import { CustomerFollowUp } from "./CustomerFollowUp";
 import { useMethodLabel } from "./SalesPages";
 import { unrecognised } from "../../lib/labels";
 
 const PAGE_SIZE = 10;
 
 export type CustomerTab =
-  "overview" | "orders" | "payments" | "contacts" | "quotes" | "calls" | "activity";
+  "overview" | "orders" | "payments" | "contacts" | "notes" | "quotes" | "calls" | "activity";
 
 /** Accessible tab strip (arrow keys follow the reading direction); scrolls on small screens. */
 export function ProfileTabs({
@@ -574,9 +575,12 @@ function OpportunityTable({ rows, testId }: { rows: OpportunityRow[]; testId: st
 export function CustomerCalls({
   customerId,
   showFollowUps,
+  scheduling = null,
 }: {
   customerId: string;
   showFollowUps: boolean;
+  /** For employees who handle calls: schedule their own follow-up without a call. */
+  scheduling?: { active: boolean; hasPhone: boolean } | null;
 }) {
   const { t } = useTranslation();
   const [page, setPage] = useState(1);
@@ -597,6 +601,13 @@ export function CustomerCalls({
   const due = (followUps.data?.results ?? []).filter((row) => row.follow_up_due_at);
   return (
     <div className="space-y-8" data-testid="customer-calls">
+      {scheduling && (
+        <CustomerFollowUp
+          customerId={customerId}
+          active={scheduling.active}
+          hasPhone={scheduling.hasPhone}
+        />
+      )}
       <section>
         <SectionTitle>{t("crm.customer360.callsTitle")}</SectionTitle>
         <p className="ui-hint mb-3">{t("crm.customer360.callsScope")}</p>

@@ -113,9 +113,28 @@ def evaluations_of_call(call_id, viewer) -> list[QualityEvaluation]:
     )
 
 
-def evaluation_queue(evaluator, *, include_test: bool = False, days: int = 30, limit: int = 50):
+def evaluation_queue(
+    evaluator, *, include_test: bool = False, days: int = 30, limit: int = 50, offset: int = 0
+):
     """Answered, ended calls of other agents that have no submitted evaluation yet, newest
     first, with the evaluator's own draft (if any). Returns [(call, draft_or_None)]."""
+    calls = _queue(evaluator, include_test=include_test, days=days)
+    offset = max(0, offset)
+    rows = list(calls[offset : offset + max(1, min(limit, 100))])
+    drafts = {
+        e.call_id: e
+        for e in QualityEvaluation.objects.filter(
+            evaluator=evaluator, call_id__in=[c.pk for c in rows], status=DRAFT
+        )
+    }
+    return [(call, drafts.get(call.pk)) for call in rows]
+
+
+def queue_count(evaluator, *, include_test: bool = False, days: int = 30) -> int:
+    return _queue(evaluator, include_test=include_test, days=days).count()
+
+
+def _queue(evaluator, *, include_test: bool, days: int):
     since = timezone.now() - timedelta(days=days)
     calls = (
         Call.objects.filter(
@@ -131,29 +150,38 @@ def evaluation_queue(evaluator, *, include_test: bool = False, days: int = 30, l
     )
     if not include_test:
         calls = calls.exclude(provider="simulated")
-    rows = list(calls[: max(1, min(limit, 100))])
-    drafts = {
-        e.call_id: e
-        for e in QualityEvaluation.objects.filter(
-            evaluator=evaluator, call_id__in=[c.pk for c in rows], status=DRAFT
-        )
-    }
-    return [(call, drafts.get(call.pk)) for call in rows]
+    return calls
 
 
 def evaluations_list(
-    viewer, *, agent_id=None, status: str = "", include_test: bool = False, limit: int = 100
+    viewer,
+    *,
+    agent_id=None,
+    status: str = "",
+    include_test: bool = False,
+    limit: int = 100,
+    offset: int = 0,
 ) -> list[QualityEvaluation]:
-    qs = QualityEvaluation.objects.filter(visible_to(viewer)).select_related(
-        "evaluator", "agent", "call", "call__agent"
-    )
+    qs = _evaluations(
+        viewer, agent_id=agent_id, status=status, include_test=include_test
+    ).select_related("evaluator", "agent", "call", "call__agent")
+    offset = max(0, offset)
+    return list(qs.order_by("-created_at", "-id")[offset : offset + max(1, min(limit, 200))])
+
+
+def evaluations_count(viewer, **filters) -> int:
+    return _evaluations(viewer, **filters).count()
+
+
+def _evaluations(viewer, *, agent_id=None, status: str = "", include_test: bool = False):
+    qs = QualityEvaluation.objects.filter(visible_to(viewer))
     if agent_id is not None:
         qs = qs.filter(agent_id=agent_id)
     if status:
         qs = qs.filter(status=status)
     if not include_test:
         qs = qs.filter(is_test=False)
-    return list(qs.order_by("-created_at", "-id")[: max(1, min(limit, 200))])
+    return qs
 
 
 def own_submitted(agent_id, *, limit: int = 50) -> list[QualityEvaluation]:

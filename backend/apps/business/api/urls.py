@@ -10,7 +10,9 @@ urlpatterns = [
     path("crm/dashboard/buyers/", v.BuyersView.as_view()),
     path("crm/dashboard/product-sales/", v.ProductSalesView.as_view()),
     path("crm/reports/sales/", v.SalesReportView.as_view()),
+    path("crm/reports/sales/export/", v.SalesReportExportView.as_view()),
     path("crm/sales/", v.SalesView.as_view()),
+    path("crm/sales/export/", v.SalesExportView.as_view()),
     re_path(rf"^crm/sales/{KEY.format(name='sale_key')}/$", v.SaleDetailView.as_view()),
     re_path(
         rf"^crm/sales/{KEY.format(name='sale_key')}/financial-actions/"
@@ -21,10 +23,26 @@ urlpatterns = [
         rf"^crm/sales/{KEY.format(name='sale_key')}/corrections/$", v.SaleCorrectionView.as_view()
     ),
     path("crm/payments/", v.PaymentsView.as_view()),
+    path("crm/payments/export/", v.PaymentsExportView.as_view()),
     re_path(rf"^crm/payments/{KEY.format(name='payment_key')}/$", v.PaymentDetailView.as_view()),
     path("crm/customers/", v.CustomersView.as_view()),
+    path("crm/customers/export/", v.CustomersExportView.as_view()),
     path("crm/customers/<uuid:customer_id>/", v.CustomerDetailView.as_view()),
     path("crm/customers/<uuid:customer_id>/contacts/", v.CustomerContactsView.as_view()),
+    re_path(
+        r"^crm/customers/(?P<customer_id>[0-9a-f-]{36})/contacts/(?P<contact_id>[0-9a-f-]{36})/(?P<action>primary|remove)/$",
+        v.CustomerContactActionView.as_view(),
+    ),
+    re_path(
+        r"^crm/customers/(?P<customer_id>[0-9a-f-]{36})/(?P<action>archive|restore)/$",
+        v.CustomerLifecycleView.as_view(),
+    ),
+    path("crm/customers/<uuid:customer_id>/notes/", v.CustomerNotesView.as_view()),
+    path(
+        "crm/customers/<uuid:customer_id>/notes/<uuid:note_id>/withdraw/",
+        v.CustomerNoteWithdrawView.as_view(),
+    ),
+    path("crm/customers/<uuid:customer_id>/history/", v.CustomerHistoryView.as_view()),
     path("crm/customers/<uuid:customer_id>/timeline/", v.CustomerTimelineView.as_view()),
     path(
         "crm/customers/<uuid:customer_id>/website-accounts/",

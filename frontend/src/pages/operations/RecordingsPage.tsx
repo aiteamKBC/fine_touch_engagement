@@ -4,20 +4,51 @@
  * who may play recordings. While recording is switched off the page says so and lists nothing.
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RecordLink } from "../../features/crm/drill";
 
 import { Alert, Card, EmptyState, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
 import { useLang } from "../../features/calls/components";
 import { RecordingItem } from "../../features/operations/CallReviewPanels";
-import { listRecordings, type RecordingFilters } from "../../features/operations/api";
+import {
+  LIST_PAGE_SIZE,
+  listRecordings,
+  type RecordingFilters,
+} from "../../features/operations/api";
+import { Pagination } from "../../features/crm/components";
+import { dateOrEmpty, pageFrom, useUrlState } from "../../lib/urlState";
 import { formatDateTime } from "../../lib/format";
 
 export function RecordingsPage() {
   const { t } = useTranslation();
   const lang = useLang();
-  const [filters, setFilters] = useState<RecordingFilters>({ status: "", include_test: false });
+  // Kept in the address: a reload, a shared link or "back" shows the same list and page.
+  const { values, update } = useUrlState(
+    { status: "", include_test: "", date_from: "", date_to: "", page: "1" },
+    (v) => ({
+      ...v,
+      status: ["available", "pending", "failed"].includes(v.status) ? v.status : "",
+      date_from: dateOrEmpty(v.date_from),
+      date_to: dateOrEmpty(v.date_to),
+    }),
+  );
+  const page = pageFrom(values.page);
+  const filters: RecordingFilters = {
+    status: values.status as RecordingFilters["status"],
+    include_test: values.include_test === "1",
+    date_from: values.date_from,
+    date_to: values.date_to,
+    page,
+    page_size: LIST_PAGE_SIZE,
+  };
+  const setFilters = (next: RecordingFilters) =>
+    update({
+      status: next.status ?? "",
+      include_test: next.include_test ? "1" : "",
+      date_from: next.date_from ?? "",
+      date_to: next.date_to ?? "",
+      page: "1",
+    });
   const queryKey = ["recordings", "list", filters] as const;
   const recordings = useQuery({
     queryKey,
@@ -121,6 +152,12 @@ export function RecordingsPage() {
               ))}
             </ul>
           )}
+          <Pagination
+            page={page}
+            pageSize={LIST_PAGE_SIZE}
+            count={data.count}
+            onPage={(next) => update({ page: String(next) })}
+          />
         </div>
       ) : null}
     </div>

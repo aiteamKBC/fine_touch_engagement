@@ -1305,10 +1305,11 @@ export function createFromReview(id: string) {
     json: {},
   });
 }
-export function dismissReview(id: string, markTest: boolean) {
+/** Dismiss an identity review; a reason is required and kept in the audit trail. */
+export function dismissReview(id: string, markTest: boolean, reason: string) {
   return requestJson(`${API}/review/identities/${id}/dismiss/`, reviewResult, {
     method: "POST",
-    json: { mark_test: markTest },
+    json: { mark_test: markTest, reason },
   });
 }
 
@@ -1412,5 +1413,95 @@ export function fetchHeldRows(params: Query) {
   return requestJson(
     `${API}/review/historical/${qs(params)}`,
     page(heldRowSchema).extend({ reasons: z.array(z.object({ reason: z.string(), n: int })) }),
+  );
+}
+
+// --- customer management (2026-12-18) -----------------------------------------------------------
+export function removeContact(customerId: string, contactId: string) {
+  return requestJson(
+    `${API}/customers/${customerId}/contacts/${contactId}/remove/`,
+    z.object({ removed: z.boolean(), primary_contact_id: z.string().nullable() }),
+    { method: "POST", json: {} },
+  );
+}
+
+export function setPrimaryContact(customerId: string, contactId: string) {
+  return requestJson(
+    `${API}/customers/${customerId}/contacts/${contactId}/primary/`,
+    z.object({ primary_contact_id: z.string() }),
+    { method: "POST", json: {} },
+  );
+}
+
+/** Archive or restore with the version the screen showed and a required reason. */
+export function changeCustomerStatus(
+  customerId: string,
+  action: "archive" | "restore",
+  input: { expected_version: number; reason: string },
+) {
+  return requestJson(`${API}/customers/${customerId}/${action}/`, z.object({ version: int }), {
+    method: "POST",
+    json: input,
+  });
+}
+
+export const customerNoteSchema = z.object({
+  id: z.string(),
+  body: z.string(),
+  author: z.object({ id: z.string(), full_name: z.string() }),
+  created_at: z.string(),
+  can_withdraw: z.boolean(),
+});
+export type CustomerNote = z.infer<typeof customerNoteSchema>;
+
+export function fetchCustomerNotes(customerId: string, page: number) {
+  return requestJson(
+    `${API}/customers/${customerId}/notes/?page=${page}&page_size=10`,
+    z.object({
+      available: z.boolean(),
+      count: int,
+      page: int,
+      page_size: int,
+      results: z.array(customerNoteSchema),
+    }),
+  );
+}
+
+export function addCustomerNote(customerId: string, body: string, requestKey: string) {
+  return requestJson(`${API}/customers/${customerId}/notes/`, customerNoteSchema, {
+    method: "POST",
+    json: { body, request_key: requestKey },
+  });
+}
+
+export function withdrawCustomerNote(customerId: string, noteId: string, reason: string) {
+  return requestJson(
+    `${API}/customers/${customerId}/notes/${noteId}/withdraw/`,
+    z.object({ id: z.string(), withdrawn: z.boolean() }),
+    { method: "POST", json: { reason } },
+  );
+}
+
+export const historyEntrySchema = z.object({
+  kind: z.enum(["change", "lifecycle", "staff"]),
+  entry_id: z.string(),
+  occurred_at: z.string(),
+  entity: z.string(),
+  action: z.string(),
+  operation: z.string(),
+  changed_fields: z.array(z.string()).catch([]),
+  source_system: z.string().nullable(),
+  actor_reference: z.string().nullable(),
+  actor_name: z.string().nullable(),
+  from_stage: z.string().nullable(),
+  to_stage: z.string().nullable(),
+  reason: z.string().nullable(),
+});
+export type HistoryEntry = z.infer<typeof historyEntrySchema>;
+
+export function fetchCustomerHistory(customerId: string, pageNumber: number) {
+  return requestJson(
+    `${API}/customers/${customerId}/history/?page=${pageNumber}&page_size=15`,
+    page(historyEntrySchema),
   );
 }

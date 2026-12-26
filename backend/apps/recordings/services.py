@@ -136,9 +136,30 @@ def recordings_list(
     agent_id=None,
     include_test: bool = False,
     limit: int = 100,
+    offset: int = 0,
 ) -> list[Recording]:
     """Recordings with their call, newest first (management screen). Dates are datetimes."""
-    qs = Recording.objects.select_related("call", "call__agent").prefetch_related("jobs")
+    qs = (
+        _recordings(
+            date_from=date_from,
+            date_to=date_to,
+            status=status,
+            agent_id=agent_id,
+            include_test=include_test,
+        )
+        .select_related("call", "call__agent")
+        .prefetch_related("jobs")
+    )
+    offset = max(0, offset)
+    return list(qs.order_by("-announced_at", "-id")[offset : offset + max(1, min(limit, 200))])
+
+
+def recordings_count(**filters) -> int:
+    return _recordings(**filters).count()
+
+
+def _recordings(*, date_from=None, date_to=None, status="", agent_id=None, include_test=False):
+    qs = Recording.objects.all()
     if date_from is not None:
         qs = qs.filter(announced_at__gte=date_from)
     if date_to is not None:
@@ -149,7 +170,7 @@ def recordings_list(
         qs = qs.filter(call__agent_id=agent_id)
     if not include_test:
         qs = qs.filter(is_test=False)
-    return list(qs.order_by("-announced_at", "-id")[: max(1, min(limit, 200))])
+    return qs
 
 
 @dataclass(frozen=True)

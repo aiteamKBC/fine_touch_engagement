@@ -17,6 +17,7 @@ import { Dialog } from "radix-ui";
 import {
   createContext,
   type ReactNode,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -59,6 +60,17 @@ export interface SideDrawerProps {
   testId?: string;
   /** Changes when different content is shown in the open drawer (moves focus to the title). */
   focusKey?: string | number;
+  /** Extra header controls (before the close button), e.g. "open in a new tab". */
+  headerActions?: ReactNode;
+  /** Lets the owner ask the drawer's unsaved-changes guard (browser back, see DrillProvider). */
+  controlRef?: RefObject<DrawerControl | null>;
+}
+
+export interface DrawerControl {
+  /** True while content holds unsaved changes. */
+  dirty: () => boolean;
+  /** Runs `action` now, or after the user confirms discarding unsaved changes. */
+  guard: (action: () => void) => void;
 }
 
 export function SideDrawer({
@@ -71,6 +83,8 @@ export function SideDrawer({
   footer,
   testId = "side-drawer",
   focusKey,
+  headerActions,
+  controlRef,
 }: SideDrawerProps) {
   const { t, i18n } = useTranslation();
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -107,6 +121,10 @@ export function SideDrawer({
     else action();
   };
   const requestClose = () => guard(onClose);
+  useEffect(() => {
+    if (!controlRef) return;
+    controlRef.current = { dirty: () => dirty, guard };
+  });
   const rtl = i18n.dir() === "rtl";
   return (
     <Dialog.Root
@@ -159,6 +177,7 @@ export function SideDrawer({
                 <Dialog.Description className="sr-only">{title}</Dialog.Description>
               )}
             </div>
+            {headerActions}
             <Dialog.Close asChild>
               <button
                 type="button"

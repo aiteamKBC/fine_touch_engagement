@@ -9,6 +9,7 @@ from rest_framework import serializers
 
 from apps.calls import dispositions
 from apps.calls import lifecycle as lc
+from apps.core.paging import PageQuery
 from apps.crm import vocabulary as crm_v
 from apps.customer_directory import ports as directory_ports
 from apps.leads import vocabulary as leads_v
@@ -89,6 +90,69 @@ class CallbackCloseSerializer(serializers.Serializer):
 
 class FollowUpScheduleSerializer(serializers.Serializer):
     due_at = serializers.DateTimeField()
+
+
+class FollowUpListQuerySerializer(PageQuery):
+    customer = serializers.UUIDField(required=False, allow_null=True, default=None)
+
+
+class FollowUpCreateSerializer(serializers.Serializer):
+    """A follow-up scheduled from the customer profile (no call). The number to call is taken
+    from the customer record by the server, never from the request."""
+
+    customer_id = serializers.UUIDField()
+    due_at = serializers.DateTimeField()
+    kind = serializers.ChoiceField(
+        choices=leads_v.PROFILE_FOLLOW_UP_KINDS, required=False, default=leads_v.KIND_ENQUIRY
+    )
+    interest_summary = serializers.CharField(
+        max_length=leads_v.INTEREST_MAX_LENGTH,
+        required=False,
+        default="",
+        allow_blank=True,
+        trim_whitespace=True,
+    )
+
+
+class _PageSerializer(serializers.Serializer):
+    page = serializers.IntegerField(required=False, min_value=1, default=1)
+    page_size = serializers.IntegerField(required=False, min_value=1, max_value=100, default=25)
+
+
+class TeamFollowUpQuerySerializer(_PageSerializer):
+    owner = serializers.UUIDField(required=False, allow_null=True, default=None)
+    state = serializers.ChoiceField(choices=leads_v.FOLLOW_UP_STATES, required=False, default="all")
+
+
+class FollowUpReassignSerializer(serializers.Serializer):
+    owner_id = serializers.UUIDField()
+    # The owner the screen showed: a follow-up moved by someone else meanwhile is refused.
+    expected_owner_id = serializers.UUIDField()
+    reason = serializers.CharField(
+        max_length=leads_v.SUPERVISION_REASON_MAX_LENGTH,
+        required=False,
+        default="",
+        allow_blank=True,
+        trim_whitespace=True,
+    )
+
+
+class ReasonSerializer(serializers.Serializer):
+    """A cancellation reason; an empty one is refused by the service (`reason_required`)."""
+
+    reason = serializers.CharField(
+        max_length=leads_v.SUPERVISION_REASON_MAX_LENGTH,
+        required=False,
+        default="",
+        allow_blank=True,
+        trim_whitespace=True,
+    )
+
+
+class TeamCallbackQuerySerializer(_PageSerializer):
+    state = serializers.ChoiceField(
+        choices=("active", "open", "reserved"), required=False, default="active"
+    )
 
 
 class SimulateIncomingSerializer(serializers.Serializer):
@@ -289,10 +353,25 @@ def callback_payload(callback, now: datetime, *, agent_id=None) -> dict:
     }
 
 
+def _person(user) -> dict | None:
+    return None if user is None else {"id": str(user.pk), "full_name": user.full_name}
+
+
+def team_callback_payload(callback, now: datetime) -> dict:
+    """A callback for supervision: who holds the reservation."""
+    return {**callback_payload(callback, now), "reserved_by": _person(callback.reserved_by)}
+
+
+def team_follow_up_payload(opportunity, now: datetime) -> dict:
+    """A follow-up for supervision: its owner."""
+    return {**follow_up_payload(opportunity, now), "owner": _person(opportunity.owner)}
+
+
 def follow_up_payload(opportunity, now: datetime) -> dict:
     due = opportunity.follow_up_due_at
     return {
         "id": str(opportunity.pk),
+        "customer_id": None if opportunity.customer_id is None else str(opportunity.customer_id),
         "kind": opportunity.kind,
         "status": opportunity.status,
         "contact_name": opportunity.contact_name,

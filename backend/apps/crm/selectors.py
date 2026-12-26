@@ -103,6 +103,39 @@ def customer_status(customer_id: UUID) -> str | None:
     return Customer.objects.filter(pk=customer_id).values_list("status", flat=True).first()
 
 
+@dataclass(frozen=True)
+class FollowUpTarget:
+    """What a follow-up scheduled from the customer profile needs: who to call, and on which
+    number (the primary active phone, else the oldest active one; empty when there is none)."""
+
+    customer_id: UUID
+    status: str
+    display_name: str
+    phone_e164: str
+
+
+def follow_up_target(customer_id: UUID) -> FollowUpTarget | None:
+    customer = (
+        Customer.objects.filter(pk=customer_id)
+        .only("id", "status", "customer_type", "full_name", "organization_name")
+        .first()
+    )
+    if customer is None:
+        return None
+    phone = (
+        ContactPoint.objects.filter(customer_id=customer.pk, kind=v.PHONE, status=v.ACTIVE)
+        .order_by("-is_primary", "created_at", "id")
+        .values_list("value", flat=True)
+        .first()
+    )
+    return FollowUpTarget(
+        customer_id=customer.pk,
+        status=customer.status,
+        display_name=customer.display_name or customer.full_name or customer.organization_name,
+        phone_e164=phone or "",
+    )
+
+
 def get_customer(customer_id: UUID) -> dict:
     """The customer profile with active contacts, addresses and external references."""
     value = call_operation("get_customer", {"p_customer_id": customer_id})[0]
