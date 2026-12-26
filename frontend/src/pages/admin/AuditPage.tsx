@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useUrlState } from "../../lib/urlState";
 import { useTranslation } from "react-i18next";
 
 import { Badge, Button, Card, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
@@ -25,9 +25,11 @@ const ACTION_GROUPS = [
 /** Read-only audit log (B015; audit.view_auditevent). */
 export function AuditPage() {
   const { t } = useTranslation();
-  const [action, setAction] = useState("");
-  const [outcome, setOutcome] = useState("");
-  const [cursor, setCursor] = useState<string | null>(null);
+  // Kept in the address (filters and the page cursor): reload, share and "back" keep the list.
+  const { values, update } = useUrlState({ action: "", outcome: "", cursor: "" });
+  const { action, outcome } = values;
+  const cursor = values.cursor || null;
+  const setCursor = (next: string | null) => update({ cursor: next ?? "" });
   const events = useQuery({
     queryKey: ["audit", action, outcome, cursor],
     queryFn: () => listAuditEvents({ action, outcome }, cursor),
@@ -44,8 +46,7 @@ export function AuditPage() {
             <select
               value={action}
               onChange={(event) => {
-                setCursor(null);
-                setAction(event.target.value);
+                update({ action: event.target.value, cursor: "" });
               }}
               className="ui-select"
             >
@@ -61,8 +62,7 @@ export function AuditPage() {
             <select
               value={outcome}
               onChange={(event) => {
-                setCursor(null);
-                setOutcome(event.target.value);
+                update({ outcome: event.target.value, cursor: "" });
               }}
               className="ui-select"
             >

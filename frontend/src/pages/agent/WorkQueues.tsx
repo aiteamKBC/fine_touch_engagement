@@ -3,7 +3,7 @@
  * their own lead follow-ups. Calls are placed in preview mode only: the agent reviews the record
  * and starts the call; the server takes the number from the record, never from the browser.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Phone, PhoneMissed } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,14 +20,21 @@ import {
   newRequestKey,
   placeCall,
   scheduleFollowUp,
+  WORK_PAGE_SIZE,
 } from "../../features/calls/api";
+import { Pagination } from "../../features/crm/components";
 import {
   ButtonSpinner,
   PhoneNumber,
   SimulatedBadge,
   useLang,
 } from "../../features/calls/components";
-import { formatDateTime } from "../../lib/format";
+import {
+  businessNowInput,
+  formatDateTime,
+  fromBusinessInput,
+  toBusinessInput,
+} from "../../lib/format";
 
 const QUEUE_POLL_MS = 15_000;
 
@@ -61,10 +68,12 @@ export function CallbacksPanel({
   const { t } = useTranslation();
   const lang = useLang();
   const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
   const callbacks = useQuery({
-    queryKey: CALLBACKS_QUERY_KEY,
-    queryFn: listCallbacks,
+    queryKey: [...CALLBACKS_QUERY_KEY, page],
+    queryFn: () => listCallbacks(page),
     refetchInterval: QUEUE_POLL_MS,
+    placeholderData: keepPreviousData,
   });
   const act = useMutation({
     mutationFn: ({
@@ -80,6 +89,9 @@ export function CallbacksPanel({
   });
   const dial = usePreviewDial(onPlaced);
   const rows = callbacks.data?.callbacks ?? [];
+  // A page emptied by others (callbacks taken or closed) falls back to the previous page.
+  const lastPage = Math.max(1, Math.ceil((callbacks.data?.count ?? 0) / WORK_PAGE_SIZE));
+  if (callbacks.data && page > lastPage) setPage(lastPage);
   const busy = act.isPending || dial.isPending;
 
   return (
@@ -157,6 +169,14 @@ export function CallbacksPanel({
           ))}
         </ul>
       )}
+      {callbacks.data && (
+        <Pagination
+          page={page}
+          pageSize={WORK_PAGE_SIZE}
+          count={callbacks.data.count}
+          onPage={setPage}
+        />
+      )}
       <div className="mt-3 space-y-2">
         <ErrorAlert error={callbacks.error} />
         <ErrorAlert error={act.error} />
@@ -176,22 +196,27 @@ export function FollowUpsPanel({
   const { t } = useTranslation();
   const lang = useLang();
   const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
   const followUps = useQuery({
-    queryKey: FOLLOW_UPS_QUERY_KEY,
-    queryFn: listFollowUps,
+    queryKey: [...FOLLOW_UPS_QUERY_KEY, "own", page],
+    queryFn: () => listFollowUps(undefined, page),
+    placeholderData: keepPreviousData,
     refetchInterval: QUEUE_POLL_MS,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: FOLLOW_UPS_QUERY_KEY });
   const done = useMutation({ mutationFn: completeFollowUp, onSettled: refresh });
   const reschedule = useMutation({
+    // The input is Cairo time whatever the computer's time zone (business time, B010).
     mutationFn: ({ id, due }: { id: string; due: string }) =>
-      scheduleFollowUp(id, new Date(due).toISOString()),
+      scheduleFollowUp(id, fromBusinessInput(due) ?? ""),
     onSuccess: () => setEditing(null),
     onSettled: refresh,
   });
   const [editing, setEditing] = useState<{ id: string; due: string } | null>(null);
   const dial = usePreviewDial(onPlaced);
   const rows = followUps.data?.follow_ups ?? [];
+  const lastPage = Math.max(1, Math.ceil((followUps.data?.count ?? 0) / WORK_PAGE_SIZE));
+  if (followUps.data && page > lastPage) setPage(lastPage);
   const busy = done.isPending || reschedule.isPending || dial.isPending;
 
   return (
@@ -223,7 +248,7 @@ export function FollowUpsPanel({
                   className="mt-2 flex flex-wrap items-end gap-2"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    if (editing.due) reschedule.mutate(editing);
+                    if (fromBusinessInput(editing.due)) reschedule.mutate(editing);
                   }}
                 >
                   <label className="space-y-1">
@@ -231,11 +256,12 @@ export function FollowUpsPanel({
                     <input
                       type="datetime-local"
                       className="ui-input"
+                      min={businessNowInput()}
                       value={editing.due}
                       onChange={(event) => setEditing({ id: row.id, due: event.target.value })}
                     />
                   </label>
-                  <Button type="submit" disabled={busy || !editing.due}>
+                  <Button type="submit" disabled={busy || !fromBusinessInput(editing.due)}>
                     {t("followUps.save")}
                   </Button>
                   <Button variant="secondary" onClick={() => setEditing(null)}>
@@ -257,7 +283,12 @@ export function FollowUpsPanel({
                   <Button
                     variant="secondary"
                     disabled={busy}
-                    onClick={() => setEditing({ id: row.id, due: "" })}
+                    onClick={() =>
+                      setEditing({
+                        id: row.id,
+                        due: row.follow_up_due_at ? toBusinessInput(row.follow_up_due_at) : "",
+                      })
+                    }
                   >
                     {t("followUps.reschedule")}
                   </Button>
@@ -266,6 +297,14 @@ export function FollowUpsPanel({
             </li>
           ))}
         </ul>
+      )}
+      {followUps.data && (
+        <Pagination
+          page={page}
+          pageSize={WORK_PAGE_SIZE}
+          count={followUps.data.count}
+          onPage={setPage}
+        />
       )}
       <div className="mt-3 space-y-2">
         <ErrorAlert error={followUps.error} />

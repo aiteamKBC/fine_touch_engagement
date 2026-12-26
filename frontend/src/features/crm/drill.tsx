@@ -2,10 +2,11 @@
  * Record drawer navigation, used across the application (Engineering/integration/record-drawer.md).
  *
  * A figure or list opens a drawer listing exactly its records (`DrillTarget`); a record inside
- * the drawer opens on top of it (stack), and "back" returns to the record below. On a page, a
- * `RecordLink` is a real link to the record's own page (new tab, copy link and deep links keep
- * working) whose plain click opens the record in the drawer instead of leaving the page. Records
- * without a page of their own (payments, opportunities, audit events) open in the drawer only.
+ * the drawer opens on top of it (stack), and "back" returns to the record below. A `RecordLink`
+ * — on a page or inside the drawer — is a real link to the record's own page (new tab, copy
+ * link and deep links keep working) whose plain click opens the record in the drawer instead of
+ * leaving the page. Records without a page of their own (payments, opportunities, audit events)
+ * open in the drawer only.
  */
 import { createContext, type MouseEvent, type ReactNode, useContext } from "react";
 import { Link } from "react-router";
@@ -125,7 +126,8 @@ export function RecordLink({
   const drill = useDrill();
   const inDrawer = useContext(InDrawerContext);
   const path = recordPath(to);
-  if (drill && (inDrawer || !path)) {
+  // Records without a page of their own open in the drawer only (a button).
+  if (drill && !path) {
     return (
       <button
         type="button"
@@ -146,9 +148,12 @@ export function RecordLink({
       data-testid={testId}
       aria-label={label}
       onClick={(event) => {
+        // A plain click stays in the application (drawer); Ctrl/⌘, Shift or middle click keep
+        // the browser's behaviour (new tab or window) because this is a real link.
         if (!drill || !plainClick(event)) return;
         event.preventDefault();
-        drill.open(to);
+        if (inDrawer) drill.push(to);
+        else drill.open(to);
       }}
     >
       {children}

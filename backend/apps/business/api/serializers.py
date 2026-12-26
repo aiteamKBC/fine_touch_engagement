@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from apps.business import channel_accounts, finance, financial_actions, selectors
+from apps.business import channel_accounts, exports, finance, financial_actions, selectors
 from apps.crm import vocabulary as cv
 
 
@@ -112,6 +112,20 @@ class SalesQuery(ListQuery):
         return attrs
 
 
+class ExportOptions(serializers.Serializer):
+    """File format and language of an export (2026-12-18). `format` is avoided: DRF reserves it
+    for content negotiation."""
+
+    export_format = serializers.ChoiceField(choices=exports.FORMATS, required=False, default="xlsx")
+    lang = serializers.ChoiceField(
+        choices=exports.LANGUAGES, required=False, allow_blank=True, default=""
+    )
+
+
+class SalesExportQuery(SalesQuery, ExportOptions):
+    pass
+
+
 class BuyersQuery(SalesQuery):
     min_purchases = serializers.IntegerField(required=False, min_value=1, max_value=2, default=1)
 
@@ -124,6 +138,10 @@ class CustomerQuery(ListQuery):
     status = serializers.ChoiceField(
         choices=(cv.ACTIVE, cv.ARCHIVED), required=False, default=cv.ACTIVE
     )
+
+
+class CustomerExportQuery(CustomerQuery, ExportOptions):
+    pass
 
 
 class ProductQuery(ListQuery):
@@ -164,6 +182,29 @@ class ContactCreate(serializers.Serializer):
     make_primary = serializers.BooleanField(default=False)
 
 
+class LifecycleChange(serializers.Serializer):
+    """Archive or restore (2026-12-18): the version the screen showed and a required reason
+    (an empty reason is refused by the service with `reason_required`)."""
+
+    expected_version = serializers.IntegerField(min_value=1)
+    reason = serializers.CharField(
+        max_length=500, required=False, default="", allow_blank=True, trim_whitespace=True
+    )
+
+
+class NoteCreate(serializers.Serializer):
+    body = serializers.CharField(
+        max_length=2000, required=False, default="", allow_blank=True, trim_whitespace=True
+    )
+    request_key = serializers.UUIDField(required=False, allow_null=True, default=None)
+
+
+class NoteWithdraw(serializers.Serializer):
+    reason = serializers.CharField(
+        max_length=500, required=False, default="", allow_blank=True, trim_whitespace=True
+    )
+
+
 class WebsiteAccountRequest(serializers.Serializer):
     """CRM → website customer request (D2): an account invitation or the approved contact
     fields for a linked account."""
@@ -178,6 +219,10 @@ class ReviewLink(serializers.Serializer):
 
 class ReviewDismiss(serializers.Serializer):
     mark_test = serializers.BooleanField(default=False)
+    # Why the identity is not linked (required, 2026-12-18); kept in the audit trail.
+    reason = serializers.CharField(
+        max_length=500, required=False, default="", allow_blank=True, trim_whitespace=True
+    )
 
 
 class Decision(serializers.Serializer):

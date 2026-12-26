@@ -18,16 +18,17 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.permissions import BasePermission
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.business import finance, financial_actions, selectors, services
+from apps.business import exports, finance, financial_actions, notes, selectors, services
 from apps.business import permissions as p
 from apps.business.api import serializers as s
-from apps.core.errors import DomainError
+from apps.core.errors import DomainError, NotFound
 from apps.core.request_context import RequestContext
 
 
@@ -102,37 +103,154 @@ class SalesReportView(APIView):
 
 
 # --- sales and payments -------------------------------------------------------------------------
+def _sales_filters(q: dict) -> dict:
+    """The sales list filters as `selectors.sales` takes them (screen and export alike)."""
+    return {
+        "channel": q["channel"],
+        "source": q["source"],
+        "date_from": q["date_from"],
+        "date_to": q["date_to"],
+        "order_status": q.get("order_status") or None,
+        "payment_status": q.get("payment_status") or None,
+        "financial_class": q.get("financial_class") or None,
+        "financial_classes": q["financial_classes"] or None,
+        "orders_only": q["orders_only"],
+        "undated": q["undated"],
+        "receivable": q.get("receivable") or None,
+        "collection": q.get("collection") or None,
+        "suspected_test": q["suspected_test"],
+        "qualifying_only": q["qualifying_only"],
+        "product_ref": q["product_ref"] or None,
+        "product_key": q["product"] or None,
+        "identified": q["identified"],
+        "payment_method": q["payment_method"] or None,
+        "source_review": q.get("source_review", False),
+        "q": q["q"],
+        "include_test": q["include_test"],
+        "sort": q["sort"],
+    }
+
+
 class SalesView(APIView):
     permission_classes = [p.CanViewSales]
 
     def get(self, request):
         q = _query(s.SalesQuery, request)
-        return _ok(
-            selectors.sales(
-                channel=q["channel"],
-                source=q["source"],
-                date_from=q["date_from"],
-                date_to=q["date_to"],
-                order_status=q.get("order_status") or None,
-                payment_status=q.get("payment_status") or None,
-                financial_class=q.get("financial_class") or None,
-                financial_classes=q["financial_classes"] or None,
-                orders_only=q["orders_only"],
-                undated=q["undated"],
-                receivable=q.get("receivable") or None,
-                collection=q.get("collection") or None,
-                suspected_test=q["suspected_test"],
-                qualifying_only=q["qualifying_only"],
-                product_ref=q["product_ref"] or None,
-                product_key=q["product"] or None,
-                identified=q["identified"],
-                payment_method=q["payment_method"] or None,
-                source_review=q.get("source_review", False),
-                q=q["q"],
-                include_test=q["include_test"],
-                sort=q["sort"],
-                page=q["page"],
-                page_size=q["page_size"],
+        return _ok(selectors.sales(**_sales_filters(q), page=q["page"], page_size=q["page_size"]))
+
+
+# --- exports (2026-12-18) -----------------------------------------------------------------------
+def _export_language(request, q: dict) -> str:
+    preferred = getattr(request.user, "preferred_language", "") or "ar"
+    return q.get("lang") or (preferred if preferred in exports.LANGUAGES else "ar")
+
+
+def _file(export: exports.ExportFile) -> HttpResponse:
+    response = HttpResponse(export.content, content_type=export.content_type)
+    response["Content-Disposition"] = f'attachment; filename="{export.filename}"'
+    response["Cache-Control"] = "no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+class SalesReportExportView(APIView):
+    """GET reports/sales/export/ — the Reports page as XLSX (figures, breakdowns, records) or CSV
+    (figures by period). Amounts and records: sales access as well as report access."""
+
+    permission_classes = [p.CanViewReports, p.CanViewSales]
+
+    def get(self, request):
+        q = _query(s.SalesExportQuery, request)
+        filters = {
+            "channel": q["channel"],
+            "source": q["source"],
+            "date_from": q["date_from"],
+            "date_to": q["date_to"],
+            "group": q["group"],
+        }
+        return _file(
+            exports.export_sales_report(
+                filters,
+                fmt=q["export_format"],
+                lang=_export_language(request, q),
+                actor=request.user,
+                context=RequestContext.from_request(request),
+            )
+        )
+
+
+class SalesExportView(APIView):
+    """GET sales/export/ — the sales list with its filters (XLSX: summary + records; CSV)."""
+
+    permission_classes = [p.CanViewSales]
+
+    def get(self, request):
+        q = _query(s.SalesExportQuery, request)
+        return _file(
+            exports.export_sales(
+                _sales_filters(q),
+                fmt=q["export_format"],
+                lang=_export_language(request, q),
+                actor=request.user,
+                context=RequestContext.from_request(request),
+            )
+        )
+
+
+class PaymentsExportView(APIView):
+    """GET payments/export/ — the payments list with its filters."""
+
+    permission_classes = [p.CanViewSales]
+
+    def get(self, request):
+        q = _query(s.SalesExportQuery, request)
+        filters = {
+            "channel": q["channel"],
+            "source": q["source"],
+            "date_from": q["date_from"],
+            "date_to": q["date_to"],
+            "kind": q.get("kind") or None,
+            "payment_status": q.get("payment_status") or None,
+            "basis": q.get("basis") or None,
+            "customer_id": q["customer"],
+        }
+        return _file(
+            exports.export_payments(
+                filters,
+                fmt=q["export_format"],
+                lang=_export_language(request, q),
+                actor=request.user,
+                context=RequestContext.from_request(request),
+            )
+        )
+
+
+class CustomersExportView(APIView):
+    """GET customers/export/ — the customer list with its filters. A bulk copy of customer
+    contact details is a management export: customer access **and** report access (Super Admin);
+    purchase columns only with sales access, as on the screen."""
+
+    permission_classes = [p.CanViewCustomers, p.CanViewReports]
+
+    def get(self, request):
+        q = _query(s.CustomerExportQuery, request)
+        filters = {
+            "channel": q["channel"],
+            "q": q["q"],
+            "stage": q.get("stage") or None,
+            "status": q["status"],
+            "sort": q["sort"],
+            "source": q["source"],
+            "account_status": q.get("account_status") or None,
+        }
+        return _file(
+            exports.export_customers(
+                filters,
+                fmt=q["export_format"],
+                lang=_export_language(request, q),
+                actor=request.user,
+                with_sales=_can(request, p.VIEW_SALES),
+                context=RequestContext.from_request(request),
             )
         )
 
@@ -581,7 +699,11 @@ class IdentityReviewActionView(APIView):
         else:
             data = _body(s.ReviewDismiss, request)
             review = services.review_dismiss(
-                review_id, mark_test=data["mark_test"], actor=request.user
+                review_id,
+                mark_test=data["mark_test"],
+                reason=data["reason"],
+                actor=request.user,
+                context=RequestContext.from_request(request),
             )
         return _ok({"id": review.pk, "status": review.status, "customer_id": review.customer_id})
 
@@ -666,4 +788,116 @@ class HeldHistoricalRowsView(APIView):
         reason = request.query_params.get("reason") or None
         return _ok(
             selectors.held_historical_rows(reason=reason, page=q["page"], page_size=q["page_size"])
+        )
+
+
+# --- customer management (owner approval 2026-12-18) -------------------------------------------
+class CustomerContactActionView(APIView):
+    """POST customers/<id>/contacts/<contact_id>/primary|remove/."""
+
+    permission_classes = [p.CanManageCustomers]
+
+    def post(self, request, customer_id: UUID, contact_id: UUID, action: str):
+        context = RequestContext.from_request(request)
+        if action == "primary":
+            services.set_primary_contact(
+                customer_id, contact_id, actor=request.user, context=context
+            )
+            return _ok({"primary_contact_id": contact_id})
+        if action == "remove":
+            result = services.remove_contact(
+                customer_id, contact_id, actor=request.user, context=context
+            )
+            return _ok(result)
+        raise NotFound()
+
+
+class CustomerLifecycleView(APIView):
+    """POST customers/<id>/archive|restore/ — a management decision: customer management and
+    data review (Super Admin)."""
+
+    permission_classes = [p.CanManageCustomers, p.CanReviewData]
+
+    def post(self, request, customer_id: UUID, action: str):
+        data = _body(s.LifecycleChange, request)
+        operation = {
+            "archive": services.archive_customer,
+            "restore": services.restore_customer,
+        }.get(action)
+        if operation is None:
+            raise NotFound()
+        version = operation(
+            customer_id,
+            expected_version=data["expected_version"],
+            reason=data["reason"],
+            actor=request.user,
+            context=RequestContext.from_request(request),
+        )
+        return _ok({"version": version})
+
+
+class CustomerNotesView(APIView):
+    """GET/POST customers/<id>/notes/ — internal notes (read: customer access; write: customer
+    management)."""
+
+    def get_permissions(self):
+        if self.request.method == "POST":
+            return [p.CanManageCustomers()]
+        return [p.CanViewCustomers()]
+
+    def get(self, request, customer_id: UUID):
+        q = _query(s.ListQuery, request)
+        return _ok(
+            notes.list_notes(
+                customer_id,
+                request.user,
+                can_manage=_can(request, p.MANAGE_CUSTOMERS),
+                can_withdraw_any=_can(request, p.REVIEW_DATA),
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
+
+    def post(self, request, customer_id: UUID):
+        data = _body(s.NoteCreate, request)
+        note, created = notes.add_note(
+            customer_id,
+            body=data["body"],
+            request_key=data["request_key"],
+            actor=request.user,
+            context=RequestContext.from_request(request),
+        )
+        return _ok(
+            notes.note_payload(note, request.user, can_withdraw_any=_can(request, p.REVIEW_DATA)),
+            status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class CustomerNoteWithdrawView(APIView):
+    """POST customers/<id>/notes/<note_id>/withdraw/ — the author, or a data reviewer."""
+
+    permission_classes = [p.CanManageCustomers]
+
+    def post(self, request, customer_id: UUID, note_id: UUID):
+        data = _body(s.NoteWithdraw, request)
+        notes.withdraw_note(
+            customer_id,
+            note_id,
+            reason=data["reason"],
+            actor=request.user,
+            can_withdraw_any=_can(request, p.REVIEW_DATA),
+            context=RequestContext.from_request(request),
+        )
+        return _ok({"id": note_id, "withdrawn": True})
+
+
+class CustomerHistoryView(APIView):
+    """GET customers/<id>/history/ — who changed the customer's record and when."""
+
+    permission_classes = [p.CanViewCustomers]
+
+    def get(self, request, customer_id: UUID):
+        q = _query(s.ListQuery, request)
+        return _ok(
+            selectors.customer_history(customer_id, page=q["page"], page_size=q["page_size"])
         )

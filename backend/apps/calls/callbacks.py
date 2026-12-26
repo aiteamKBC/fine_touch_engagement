@@ -19,7 +19,7 @@ from django.utils import timezone
 from apps.calls import realtime
 from apps.calls.config import get_config
 from apps.calls.models import Call, Callback
-from apps.core.errors import Conflict, NotFound
+from apps.core.errors import Conflict, DomainError, NotFound
 
 
 class CallbackUnavailable(Conflict):
@@ -32,16 +32,25 @@ class CallbackAlreadyReserved(Conflict):
     default_message = "Finish or release your current callback first."
 
 
-def list_for_agent(agent, *, limit: int = 50) -> list[Callback]:
+def list_for_agent(agent, *, limit: int = 50, offset: int = 0) -> list[Callback]:
     """Open callbacks plus the one this agent has reserved, oldest first; only callbacks of the
     current mode (test callbacks only while the test adapter is active, O-03)."""
+    qs = _for_agent(agent).select_related("source_call")
+    offset = max(0, offset)
+    return list(qs.order_by("created_at", "id")[offset : offset + max(1, min(limit, 100))])
+
+
+def count_for_agent(agent) -> int:
+    return _for_agent(agent).count()
+
+
+def _for_agent(agent):
     from apps.calls import scope
 
-    qs = Callback.objects.filter(
+    return Callback.objects.filter(
         Q(status=Callback.OPEN) | Q(status=Callback.RESERVED, reserved_by=agent),
         **scope.callback_filter(),
-    ).select_related("source_call")
-    return list(qs.order_by("created_at", "id")[: max(1, min(limit, 100))])
+    )
 
 
 def _lock(callback_id) -> Callback:
@@ -149,3 +158,108 @@ def expire_reservations(now: datetime) -> int:
             callback.save()
             expired += 1
     return expired
+
+
+# --- Supervision by Super Admins (G-2, 2026-12-18) ----------------------------------------------
+# Operations staff (`calls.view_operations`) see every open or reserved callback, free a
+# reservation an agent left behind, or cancel a callback with a reason. Never while an attempt is
+# in progress; every action is audited.
+
+
+def team_list(*, state: str = "active", page: int = 1, page_size: int = 25) -> dict:
+    """Open and reserved callbacks of the current mode, oldest first (paged)."""
+    from apps.calls import scope
+
+    statuses = {
+        "open": (Callback.OPEN,),
+        "reserved": (Callback.RESERVED,),
+    }.get(state, Callback.ACTIVE_STATUSES)
+    base = Callback.objects.filter(**scope.callback_filter())
+    counts = {
+        "open": base.filter(status=Callback.OPEN).count(),
+        "reserved": base.filter(status=Callback.RESERVED).count(),
+    }
+    page_size = max(1, min(page_size, 100))
+    page = max(1, page)
+    rows = (
+        base.filter(status__in=statuses)
+        .select_related("reserved_by")
+        .order_by("created_at", "id")[(page - 1) * page_size : page * page_size]
+    )
+    return {
+        "count": sum(counts[s] for s in statuses),
+        "page": page,
+        "page_size": page_size,
+        "results": list(rows),
+        "counts": counts,
+    }
+
+
+def _attempt_in_progress(callback: Callback) -> bool:
+    return Call.objects.filter(callback=callback, status__in=("ringing", "in_progress")).exists()
+
+
+def supervisor_release(actor, callback_id, *, context=None) -> Callback:
+    """Free a reservation (the agent stepped away): the callback returns to the open list."""
+    from apps.audit import services as audit
+
+    with transaction.atomic():
+        callback = _lock(callback_id)
+        if callback.status != Callback.RESERVED or _attempt_in_progress(callback):
+            raise CallbackUnavailable()
+        holder = callback.reserved_by_id
+        callback.status = Callback.OPEN
+        callback.reserved_by = None
+        callback.reserved_until = None
+        callback.save()
+        audit.record(
+            "calls.callback_released",
+            actor=actor,
+            target=callback,
+            context=context,
+            metadata={"previous_holder_id": str(holder)},
+        )
+    realtime.call_changed(holder)
+    return callback
+
+
+def supervisor_cancel(actor, callback_id, *, reason: str, context=None) -> Callback:
+    """Cancel an open or reserved callback with a reason (e.g. the customer was reached by other
+    means, or the number is wrong). The missed call itself is untouched."""
+    from apps.audit import services as audit
+
+    reason = (reason or "").strip()
+    if not reason:
+        raise DomainError(code="reason_required", fields={"reason": ["reason_required"]})
+    if len(reason) > 500:
+        raise DomainError(code="too_long", fields={"reason": ["500"]})
+    with transaction.atomic():
+        callback = _lock(callback_id)
+        if callback.status not in Callback.ACTIVE_STATUSES or _attempt_in_progress(callback):
+            raise CallbackUnavailable()
+        holder = callback.reserved_by_id
+        previous = callback.status
+        callback.status = Callback.CANCELLED
+        callback.reserved_by = None
+        callback.reserved_until = None
+        callback.closed_by = actor
+        callback.closed_at = timezone.now()
+        callback.save()
+        audit.record(
+            "calls.callback_cancelled",
+            actor=actor,
+            target=callback,
+            context=context,
+            metadata={
+                "previous_status": previous,
+                "previous_holder_id": None if holder is None else str(holder),
+                "reason": reason,
+            },
+        )
+    if holder is not None:
+        realtime.call_changed(holder)
+    return callback
+
+
+def with_holder(callback_id) -> Callback:
+    return Callback.objects.select_related("reserved_by").get(pk=callback_id)

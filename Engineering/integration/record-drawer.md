@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | 🟢 Implemented 2026-12-17 (owner prompt "Unified Engagement Center — Complete Application Experience & Business Integration"), local acceptance only; not deployed |
+| **Status** | 🟢 Implemented 2026-12-17 (owner prompt "Unified Engagement Center — Complete Application Experience & Business Integration"), local acceptance only. **Deployed** with production commit `3d50801` (owner confirmation 2026-12-18; previously documented as not deployed) |
 | **Governing documents** | [B040](../../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md) (§15 Option A, §15b dashboard rules, §15c payment workflow), [T028](../../TDR/T028-central-crm-unified-data-model-and-selective-two-way-synchronisation.md), [B039](../../BRDs/B039-central-crm-database-and-historical-customer-and-sales-import.md); calls: [T021](../../TDR/T021-simulated-telephony-presence-and-call-operations.md), [T025](../../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md), [T026](../../TDR/T026-recording-processing-and-quality-evaluation-foundation.md) (all unchanged) |
 | **API** | [API_CONTRACTS.md §6.5](../API_CONTRACTS.md) |
 | **Migrations** | None. No model, view, permission or database change. |
@@ -24,6 +24,14 @@ Every business record that the application lists opens in **one shared side draw
 | Full-page workflows | Creating a customer or an employee, account settings, sign-in, MFA, live call handling and the review queues stay full pages. |
 | Language and size | The drawer opens on the reading side (right in English, left in Arabic) and takes the full width on phones. |
 | Permissions | Every record is read through its own endpoint with its own permission. A link is only shown when the user may open the target; a nested drawer never shows more than the user's pages. |
+
+### 1a. Browser history and new tabs (2026-12-18)
+
+- Every drawer layer is a browser history entry on the same page (`history.state.drill` = depth): the browser's Back and Forward, and the drawer's own back button, move between layers; Back from the first layer closes the drawer instead of leaving the page; layers hidden by Back stay available for Forward until another record is opened.
+- Closing the drawer unwinds its history entries, so Back afterwards goes to the previous page.
+- Unsaved changes: when Back would leave a layer with unsaved input, the history position is restored and the drawer asks first (keep editing / discard).
+- Record links inside the drawer are real links to the record's page (a plain click stacks it in the drawer; Ctrl/⌘, Shift or middle click opens a new tab or window). The drawer header has **Open in a new tab** for the current record when it has a page.
+- Source: owner prompt "Proceed with the following explicitly approved remaining improvements" (2026-12-18). No backend change.
 
 ## 2. Pages and the records they open
 

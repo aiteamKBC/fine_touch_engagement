@@ -22,7 +22,9 @@ from apps.accounts.permissions import require
 from apps.calls import selectors as call_selectors
 from apps.calls.permissions import CanViewOperations
 from apps.calls.selectors import business_day_bounds
+from apps.core import paging
 from apps.core.errors import NotFound
+from apps.core.paging import PageQuery
 from apps.core.request_context import RequestContext
 from apps.recordings import engines, models, services, storage
 
@@ -106,7 +108,7 @@ class CallRecordingsView(APIView):
         )
 
 
-class RecordingListFilter(serializers.Serializer):
+class RecordingListFilter(PageQuery):
     date_from = serializers.DateField(required=False)
     date_to = serializers.DateField(required=False)
     status = serializers.ChoiceField(choices=models.STATUSES, required=False, default="")
@@ -123,18 +125,25 @@ class RecordingListView(APIView):
         serializer = RecordingListFilter(data=request.query_params)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        rows = services.recordings_list(
-            date_from=business_day_bounds(data["date_from"])[0] if data.get("date_from") else None,
-            date_to=business_day_bounds(data["date_to"])[1] if data.get("date_to") else None,
-            status=data["status"],
-            agent_id=data.get("agent"),
-            include_test=data["include_test"],
-        )
+        filters = {
+            "date_from": business_day_bounds(data["date_from"])[0]
+            if data.get("date_from")
+            else None,
+            "date_to": business_day_bounds(data["date_to"])[1] if data.get("date_to") else None,
+            "status": data["status"],
+            "agent_id": data.get("agent"),
+            "include_test": data["include_test"],
+        }
+        offset, limit = paging.window(data["page"], data["page_size"])
+        rows = services.recordings_list(**filters, limit=limit, offset=offset)
         return _no_store(
             Response(
                 {
                     "capture": _capture(),
                     "recordings": [recording_payload(r, with_call=True) for r in rows],
+                    **paging.info(
+                        services.recordings_count(**filters), data["page"], data["page_size"]
+                    ),
                 }
             )
         )

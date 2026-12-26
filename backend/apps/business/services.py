@@ -9,13 +9,14 @@ from uuid import UUID
 
 from django.db import transaction
 
+from apps.audit import services as audit
 from apps.channel_sync import identity
-from apps.core.errors import DomainError
+from apps.core.errors import Conflict, DomainError, NotFound
 from apps.core.request_context import RequestContext
 from apps.crm import review_services
 from apps.crm import services as crm
 from apps.crm import vocabulary as cv
-from apps.crm.models import ChannelProductLink, MasterProduct
+from apps.crm.models import ChannelProductLink, ContactPoint, MasterProduct
 from apps.crm.normalization import normalize_phone
 
 
@@ -104,8 +105,23 @@ def _after_identity_decision(review) -> None:
         lifecycle.qualify_safely(customer_ids=[review.customer_id])
 
 
-def review_dismiss(review_id: UUID, *, mark_test: bool, actor):
-    """Dismiss; optionally confirm the underlying channel record as a test record (D7)."""
+def review_dismiss(
+    review_id: UUID,
+    *,
+    mark_test: bool,
+    reason: str,
+    actor,
+    context: RequestContext | None = None,
+):
+    """Dismiss; optionally confirm the underlying channel record as a test record (D7).
+
+    A reason is required (2026-12-18): dismissing leaves the identity unlinked, so the decision
+    and why it was taken are recorded in the audit trail in the same transaction."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise DomainError(code="reason_required", fields={"reason": ["reason_required"]})
+    if len(reason) > 500:
+        raise DomainError(code="too_long", fields={"reason": ["500"]})
     with transaction.atomic():
         review = review_services.dismiss_review(review_id, actor=actor)
         if mark_test:
@@ -119,9 +135,21 @@ def review_dismiss(review_id: UUID, *, mark_test: bool, actor):
                     channel=review.source_system_id,
                     entity=entity,
                     source_pk=review.external_id,
-                    reason="Confirmed during identity review",
+                    reason=f"Confirmed during identity review: {reason}"[:300],
                     actor=actor,
                 )
+        audit.record(
+            "business.identity_review_dismissed",
+            actor=actor,
+            target=review,
+            context=context,
+            metadata={
+                "reason": reason,
+                "mark_test": mark_test,
+                "channel": review.source_system_id,
+                "reference_type": review.reference_type,
+            },
+        )
         return review
 
 
@@ -170,3 +198,107 @@ def link_listing_to_master(*, product_key: str, master_id: UUID, actor):
     return review_services.link_listing(
         master_id, channel=channel, product_pk=product_pk, actor=actor
     )
+
+
+# --- contacts, archive and restore (owner approval 2026-12-18) ---------------------------------
+def _contact_of(customer_id: UUID, contact_id: UUID) -> ContactPoint:
+    contact = (
+        ContactPoint.objects.filter(pk=contact_id, customer_id=customer_id)
+        .select_related("customer")
+        .first()
+    )
+    if contact is None:
+        raise NotFound(code="contact_point_not_found")
+    if contact.customer.status != cv.ACTIVE:
+        raise Conflict(code="customer_not_active")
+    return contact
+
+
+def remove_contact(customer_id: UUID, contact_id: UUID, *, actor, context) -> dict:
+    """Remove a phone number or e-mail address (it stays in the history, status `removed`).
+
+    The customer keeps at least one active contact: removing the last one is refused
+    (`last_contact`). Removing the primary contact makes the oldest remaining contact of the same
+    kind primary. Everything happens in one transaction under the customer's row lock (taken by
+    the CRM operation), so two concurrent removals cannot leave a customer without contacts.
+    Idempotent: removing an already removed contact changes nothing. A contact a website still
+    holds may be added again by a later change from that website."""
+    contact = _contact_of(customer_id, contact_id)
+    if contact.status != cv.ACTIVE:
+        return {"removed": False, "primary_contact_id": None}
+    with transaction.atomic():
+        crm.remove_contact_point(contact_id, actor=actor, context=context)  # locks the customer
+        remaining = ContactPoint.objects.filter(customer_id=customer_id, status=cv.ACTIVE)
+        if not remaining.exists():
+            raise DomainError(code="last_contact", fields={"contact_id": ["last_contact"]})
+        promoted = None
+        if contact.is_primary:
+            successor = (
+                remaining.filter(kind=contact.kind)
+                .order_by("created_at", "id")
+                .values_list("pk", flat=True)
+            ).first()
+            if successor is not None:
+                crm.set_primary_contact_point(successor, actor=actor, context=context)
+                promoted = successor
+    return {"removed": True, "primary_contact_id": promoted}
+
+
+def set_primary_contact(customer_id: UUID, contact_id: UUID, *, actor, context) -> None:
+    """Make an active contact the primary one of its kind (the previous primary stays active)."""
+    contact = _contact_of(customer_id, contact_id)
+    if contact.status != cv.ACTIVE:
+        raise Conflict(code="contact_point_removed")
+    if contact.is_primary:
+        return
+    crm.set_primary_contact_point(contact_id, actor=actor, context=context)
+
+
+def _reason(reason: str) -> str:
+    reason = (reason or "").strip()
+    if not reason:
+        raise DomainError(code="reason_required", fields={"reason": ["reason_required"]})
+    if len(reason) > 500:
+        raise DomainError(code="too_long", fields={"reason": ["500"]})
+    return reason
+
+
+def archive_customer(
+    customer_id: UUID, *, expected_version: int, reason: str, actor, context
+) -> int:
+    """Archive a customer (existing CRM operation): the customer leaves the default customer
+    list and cannot be edited or scheduled until restored; orders, payments, notes, calls and
+    history stay. Refused on a stale version (`version_conflict`). The reason is audited."""
+    reason = _reason(reason)
+    with transaction.atomic():
+        version = crm.archive_customer(
+            customer_id, expected_version=expected_version, actor=actor, context=context
+        )
+        audit.record(
+            "business.customer_archived",
+            actor=actor,
+            target_type="crm.customer",
+            target_id=str(customer_id),
+            context=context,
+            metadata={"reason": reason},
+        )
+    return version
+
+
+def restore_customer(
+    customer_id: UUID, *, expected_version: int, reason: str, actor, context
+) -> int:
+    reason = _reason(reason)
+    with transaction.atomic():
+        version = crm.restore_customer(
+            customer_id, expected_version=expected_version, actor=actor, context=context
+        )
+        audit.record(
+            "business.customer_restored",
+            actor=actor,
+            target_type="crm.customer",
+            target_id=str(customer_id),
+            context=context,
+            metadata={"reason": reason},
+        )
+    return version

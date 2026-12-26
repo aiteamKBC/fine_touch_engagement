@@ -5,7 +5,13 @@
 import { z } from "zod";
 
 import { requestJson } from "../../lib/http";
-import { deviceStatusSchema, outcomeSchema, presenceStateSchema } from "../calls/api";
+import {
+  callbackSchema,
+  deviceStatusSchema,
+  followUpSchema,
+  outcomeSchema,
+  presenceStateSchema,
+} from "../calls/api";
 
 const OPS = "/api/v1/operations";
 const person = z.object({ id: z.string(), full_name: z.string() });
@@ -235,9 +241,18 @@ const callSummarySchema = z.object({
   started_at: z.string(),
   agent: z.string().nullable(),
 });
+/** Page information added to operational lists (2026-12-18). */
+export const pageInfo = {
+  count: z.number().optional().default(0),
+  page: z.number().optional().default(1),
+  page_size: z.number().optional().default(25),
+};
+export const LIST_PAGE_SIZE = 25;
+
 export const recordingListSchema = z.object({
   capture: captureSchema,
   recordings: z.array(recordingSchema.extend({ call: callSummarySchema })),
+  ...pageInfo,
 });
 export type RecordingList = z.infer<typeof recordingListSchema>;
 
@@ -246,6 +261,8 @@ export interface RecordingFilters {
   date_to?: string;
   status?: "" | "pending" | "available" | "failed";
   include_test?: boolean;
+  page?: number;
+  page_size?: number;
 }
 
 export function listRecordings(filters: RecordingFilters) {
@@ -323,24 +340,32 @@ const qaCallSchema = z.object({
 });
 export type QaCall = z.infer<typeof qaCallSchema>;
 
-export function fetchEvaluationQueue(includeTest: boolean) {
+export function fetchEvaluationQueue(includeTest: boolean, page = 1) {
+  const params = new URLSearchParams({ page: String(page), page_size: String(LIST_PAGE_SIZE) });
+  if (includeTest) params.set("include_test", "true");
   return requestJson(
-    `${OPS}/quality/queue/${includeTest ? "?include_test=true" : ""}`,
-    z.object({ calls: z.array(qaCallSchema.extend({ my_draft: z.boolean() })) }),
+    `${OPS}/quality/queue/?${params.toString()}`,
+    z.object({ calls: z.array(qaCallSchema.extend({ my_draft: z.boolean() })), ...pageInfo }),
   );
 }
 
 export function fetchEvaluationList(filters: {
   status?: "" | "draft" | "submitted";
   include_test?: boolean;
+  page?: number;
 }) {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({
+    page: String(filters.page ?? 1),
+    page_size: String(LIST_PAGE_SIZE),
+  });
   if (filters.status) params.set("status", filters.status);
   if (filters.include_test) params.set("include_test", "true");
-  const query = params.toString();
   return requestJson(
-    `${OPS}/quality/evaluations/${query ? `?${query}` : ""}`,
-    z.object({ evaluations: z.array(evaluationSchema.extend({ call: qaCallSchema })) }),
+    `${OPS}/quality/evaluations/?${params.toString()}`,
+    z.object({
+      evaluations: z.array(evaluationSchema.extend({ call: qaCallSchema })),
+      ...pageInfo,
+    }),
   );
 }
 
@@ -349,4 +374,97 @@ export function listOwnEvaluations() {
     "/api/v1/agent/evaluations/",
     z.object({ evaluations: z.array(evaluationSchema) }),
   );
+}
+
+/** Supervision of follow-ups and callbacks (Super Admin, G-2) ------------------------------ */
+export const FOLLOW_UP_STATES = ["all", "overdue", "today", "upcoming"] as const;
+export type FollowUpState = (typeof FOLLOW_UP_STATES)[number];
+
+export const teamFollowUpSchema = followUpSchema.extend({ owner: person.nullable() });
+export type TeamFollowUp = z.infer<typeof teamFollowUpSchema>;
+export const teamFollowUpsSchema = z.object({
+  count: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+  results: z.array(teamFollowUpSchema),
+  counts: z.object({ overdue: count, today: count, upcoming: count, all: count }),
+});
+export type TeamFollowUps = z.infer<typeof teamFollowUpsSchema>;
+
+export const teamCallbackSchema = callbackSchema.extend({ reserved_by: person.nullable() });
+export type TeamCallback = z.infer<typeof teamCallbackSchema>;
+export const teamCallbacksSchema = z.object({
+  count: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+  results: z.array(teamCallbackSchema),
+  counts: z.object({ open: count, reserved: count }),
+});
+
+export const SUPERVISION_QUERY_KEY = ["operations", "supervision"] as const;
+
+function query(params: Record<string, string | number | null | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== null && value !== undefined && value !== "") search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+export function listOperationsAgents() {
+  return requestJson(`${OPS}/agents/`, z.object({ agents: z.array(person) }));
+}
+
+export function listTeamFollowUps(filters: {
+  owner?: string;
+  state: FollowUpState;
+  page: number;
+  page_size?: number;
+}) {
+  return requestJson(`${OPS}/follow-ups/${query(filters)}`, teamFollowUpsSchema);
+}
+
+/** Move a follow-up to another employee; `expectedOwnerId` is the owner the screen showed. */
+export function reassignFollowUp(
+  id: string,
+  input: { owner_id: string; expected_owner_id: string; reason: string },
+) {
+  return requestJson(`${OPS}/follow-ups/${id}/reassign/`, teamFollowUpSchema, {
+    method: "POST",
+    json: input,
+  });
+}
+
+/** `dueAt` is an instant (UTC ISO string). */
+export function rescheduleTeamFollowUp(id: string, dueAt: string) {
+  return requestJson(`${OPS}/follow-ups/${id}/schedule/`, teamFollowUpSchema, {
+    method: "POST",
+    json: { due_at: dueAt },
+  });
+}
+
+export function cancelTeamFollowUp(id: string, reason: string) {
+  return requestJson(`${OPS}/follow-ups/${id}/cancel/`, teamFollowUpSchema, {
+    method: "POST",
+    json: { reason },
+  });
+}
+
+export function listTeamCallbacks(filters: { state: string; page: number; page_size?: number }) {
+  return requestJson(`${OPS}/callbacks/${query(filters)}`, teamCallbacksSchema);
+}
+
+export function releaseTeamCallback(id: string) {
+  return requestJson(`${OPS}/callbacks/${id}/release/`, teamCallbackSchema, {
+    method: "POST",
+    json: {},
+  });
+}
+
+export function cancelTeamCallback(id: string, reason: string) {
+  return requestJson(`${OPS}/callbacks/${id}/cancel/`, teamCallbackSchema, {
+    method: "POST",
+    json: { reason },
+  });
 }

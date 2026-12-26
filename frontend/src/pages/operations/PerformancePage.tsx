@@ -5,7 +5,7 @@
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { BarChart3, Clock, PhoneIncoming, PhoneMissed, Timer } from "lucide-react";
-import { useState } from "react";
+import { dateOrEmpty, useUrlState } from "../../lib/urlState";
 import { useTranslation } from "react-i18next";
 
 import { Card, EmptyState, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
@@ -25,7 +25,15 @@ const seconds = (value: number | null) => (value === null ? "—" : formatDurati
 export function PerformancePage() {
   const { t } = useTranslation();
   const lang = useLang();
-  const [range, setRange] = useState({ from: today(), to: today(), includeTest: false });
+  // Kept in the address: a reload, a shared link or "back" shows the same period.
+  const { values, update } = useUrlState({ from: today(), to: today(), include_test: "" }, (v) => ({
+    ...v,
+    from: dateOrEmpty(v.from) || today(),
+    to: dateOrEmpty(v.to) || today(),
+  }));
+  const range = { from: values.from, to: values.to, includeTest: values.include_test === "1" };
+  const setRange = (next: typeof range) =>
+    update({ from: next.from, to: next.to, include_test: next.includeTest ? "1" : "" });
   const analytics = useQuery({
     queryKey: ["calls", "analytics", range],
     queryFn: () => fetchAnalytics(range.from, range.to, range.includeTest),

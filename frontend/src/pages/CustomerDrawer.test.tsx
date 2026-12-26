@@ -5,7 +5,7 @@
  * it was left. Figures come from the backend; the screen never computes them. All data here is
  * fictitious.
  */
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -527,7 +527,7 @@ describe("Customer 360 drawer on the Customers page", () => {
     expect(table).toHaveTextContent("Kent Fine Touch");
     expect(within(drawer).getByTestId("customer-orders-count")).toHaveTextContent("3");
 
-    await userEvent.click(within(table).getByRole("button", { name: "1007" }));
+    await userEvent.click(within(table).getByRole("link", { name: "1007" }));
     await within(drawer).findByTestId("drill-layer-1");
     await waitFor(() => expect(screen.getByTestId("drill-layer-0")).not.toBeVisible());
     expect(screen.getByTestId("drill-drawer-back")).toBeInTheDocument();
@@ -596,7 +596,7 @@ describe("Customer 360 drawer on the Customers page", () => {
     const table = await within(drawer).findByTestId("customer-orders-table");
     expect(within(table).getAllByTestId("customer-order-row")).toHaveLength(3);
     // Order details need the sales permission: no link to open them.
-    expect(within(table).queryByRole("button", { name: "1007" })).not.toBeInTheDocument();
+    expect(within(table).queryByRole("link", { name: "1007" })).not.toBeInTheDocument();
     expect(table).toHaveTextContent("1007");
     expect(drawer).not.toHaveTextContent("16,000");
     expect(drawer).not.toHaveTextContent("18,500");
@@ -621,6 +621,49 @@ describe("Customer 360 drawer on the Customers page", () => {
     expect(within(drawer).getByTestId("customer-tab-payments")).toHaveTextContent(
       "المدفوعات والمبالغ المستردة",
     );
+  });
+});
+
+describe("drawer and browser history", () => {
+  it("moves between layers with the browser's Back and Forward", async () => {
+    mockApi(user(ADMIN_PERMS));
+    const router = renderApp("/crm/customers");
+    const drawer = await openCustomer("Sample Buyer");
+    // The record can be opened in a new tab (its own page).
+    expect(screen.getByTestId("drill-drawer-new-tab")).toHaveAttribute(
+      "href",
+      `/crm/customers/${ID}`,
+    );
+    expect(screen.getByTestId("drill-drawer-new-tab")).toHaveAttribute("target", "_blank");
+    await userEvent.click(within(drawer).getByTestId("customer-tab-orders"));
+    const table = await within(drawer).findByTestId("customer-orders-table");
+    // Inside the drawer a record is a real link (Ctrl/middle click opens a new tab).
+    const order = within(table).getByRole("link", { name: "1007" });
+    expect(order).toHaveAttribute("href", "/crm/sales/kent_fine_touch%3A1007");
+    await userEvent.click(order);
+    await screen.findByTestId("drill-layer-1");
+
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(screen.queryByTestId("drill-layer-1")).not.toBeInTheDocument());
+    expect(screen.getByTestId("customer-orders-table")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/crm/customers");
+
+    await act(() => router.navigate(1));
+    expect(await screen.findByTestId("drill-layer-1")).toBeInTheDocument();
+
+    await act(() => router.navigate(-2));
+    await waitFor(() => expect(screen.queryByTestId("drill-drawer")).not.toBeInTheDocument());
+    expect(router.state.location.pathname).toBe("/crm/customers");
+  });
+
+  it("closing the drawer unwinds its history entries", async () => {
+    mockApi(user(ADMIN_PERMS));
+    const router = renderApp("/crm/customers");
+    await openCustomer("Sample Buyer");
+    await userEvent.click(screen.getByTestId("drill-drawer-close"));
+    await waitFor(() => expect(screen.queryByTestId("drill-drawer")).not.toBeInTheDocument());
+    // Back now leaves for the previous page, not into the closed drawer.
+    expect((router.state.location.state as { drill?: number } | null)?.drill ?? 0).toBe(0);
   });
 });
 

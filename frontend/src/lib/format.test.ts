@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDateTime, formatNumber, plainText } from "./format";
+import {
+  businessNowInput,
+  formatDateTime,
+  formatNumber,
+  fromBusinessInput,
+  plainText,
+  toBusinessInput,
+} from "./format";
 
 const ARABIC_INDIC_DIGITS = /[٠-٩۰-۹]/;
 
@@ -47,5 +54,58 @@ describe("plainText (channel descriptions that contain HTML)", () => {
   it("leaves plain text alone", () => {
     expect(plainText("  Plain  ")).toBe("Plain");
     expect(plainText(null)).toBe("");
+  });
+});
+
+describe("date-and-time inputs in Cairo time (whatever the computer's time zone)", () => {
+  it("reads an input as Cairo standard time (UTC+2) in winter", () => {
+    expect(fromBusinessInput("2026-12-19T10:00")).toBe("2026-12-19T08:00:00.000Z");
+  });
+
+  it("reads an input as Cairo summer time (UTC+3) in summer", () => {
+    expect(fromBusinessInput("2026-07-01T12:00")).toBe("2026-07-01T09:00:00.000Z");
+  });
+
+  it("rolls the date back across midnight UTC", () => {
+    expect(fromBusinessInput("2026-12-19T01:30")).toBe("2026-12-18T23:30:00.000Z");
+  });
+
+  it("accepts seconds and rejects empty or malformed values", () => {
+    expect(fromBusinessInput("2026-12-19T10:00:30")).toBe("2026-12-19T08:00:30.000Z");
+    expect(fromBusinessInput("")).toBeNull();
+    expect(fromBusinessInput("19/12/2026 10:00")).toBeNull();
+    expect(fromBusinessInput("2026-12-19")).toBeNull();
+  });
+
+  it("shows an instant as a Cairo input value", () => {
+    expect(toBusinessInput("2026-12-19T08:00:00Z")).toBe("2026-12-19T10:00");
+    expect(toBusinessInput("2026-07-01T09:00:00Z")).toBe("2026-07-01T12:00");
+    expect(toBusinessInput("not a date")).toBe("");
+  });
+
+  it("round-trips every hour of the year except the repeated October hour", () => {
+    const start = Date.UTC(2026, 0, 1);
+    const repeatedHour = Date.parse("2026-10-29T21:00:00Z"); // 23:00 again, standard time
+    for (let hour = 0; hour < 366 * 24; hour += 1) {
+      const instant = start + hour * 3_600_000;
+      if (instant === repeatedHour) continue;
+      const iso = new Date(instant).toISOString();
+      expect(fromBusinessInput(toBusinessInput(iso))).toBe(iso);
+    }
+  });
+
+  it("moves a clock time skipped by the start of summer time forward by the hour", () => {
+    // Egypt moves from 00:00 to 01:00 on the last Friday of April (2026-04-24).
+    expect(fromBusinessInput("2026-04-24T00:30")).toBe("2026-04-23T22:30:00.000Z");
+    expect(toBusinessInput("2026-04-23T22:30:00.000Z")).toBe("2026-04-24T01:30");
+  });
+
+  it("reads a clock time repeated at the end of summer time as its first occurrence", () => {
+    // 23:00-24:00 on 2026-10-29 occurs twice (UTC+3, then UTC+2): the first is 20:30 UTC.
+    expect(fromBusinessInput("2026-10-29T23:30")).toBe("2026-10-29T20:30:00.000Z");
+  });
+
+  it("gives the current Cairo time for the input's minimum", () => {
+    expect(businessNowInput(new Date("2026-12-18T22:15:00Z"))).toBe("2026-12-19T00:15");
   });
 });

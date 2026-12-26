@@ -29,7 +29,7 @@ import {
   type Workspace,
 } from "../../features/calls/api";
 import { ButtonSpinner, useLang, useNow } from "../../features/calls/components";
-import { formatDateTime } from "../../lib/format";
+import { businessNowInput, formatDateTime, fromBusinessInput } from "../../lib/format";
 
 export const SHORTCUTS: Partial<Record<Outcome, string>> = {
   interested: "6",
@@ -158,7 +158,8 @@ export function OutcomePanel({
       input.full_name = fullName.trim();
       input.preferred_language = language;
       input.interest_summary = interest.trim();
-      input.follow_up_due_at = followUp ? new Date(followUp).toISOString() : null;
+      // Cairo time whatever the computer's time zone (business time, B010).
+      input.follow_up_due_at = fromBusinessInput(followUp);
     }
     save.mutate(input);
   };
@@ -256,12 +257,13 @@ export function OutcomePanel({
             <input
               type="datetime-local"
               className="ui-input w-full"
+              min={businessNowInput()}
               value={followUp}
               onChange={(event) => setFollowUp(event.target.value)}
             />
             {errors("follow_up_due_at")?.map((m) => (
               <span key={m} className="ui-error block">
-                {m}
+                {t(`errors.${m}`, { defaultValue: m })}
               </span>
             ))}
           </label>

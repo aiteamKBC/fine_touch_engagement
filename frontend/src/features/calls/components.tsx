@@ -14,6 +14,7 @@ import {
   PhoneOutgoing,
 } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
+import { dateOrEmpty, useUrlState } from "../../lib/urlState";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
@@ -289,23 +290,27 @@ export function CallHistoryView({
   scope: "own" | "all";
 }) {
   const { t } = useTranslation();
-  const [filters, setFilters] = useState<Required<Omit<CallFilters, "agent" | "include_test">>>({
-    direction: "",
-    status: "",
-    search: "",
-    date_from: "",
-    date_to: "",
-  });
-  const [cursor, setCursor] = useState<string | null>(null);
+  // Kept in the address (filters and the page cursor): reload, share and "back" keep the list.
+  const { values, update: write } = useUrlState(
+    { direction: "", status: "", search: "", date_from: "", date_to: "", cursor: "" },
+    (v) => ({ ...v, date_from: dateOrEmpty(v.date_from), date_to: dateOrEmpty(v.date_to) }),
+  );
+  const filters = {
+    direction: values.direction,
+    status: values.status,
+    search: values.search,
+    date_from: values.date_from,
+    date_to: values.date_to,
+  } as Required<Omit<CallFilters, "agent" | "include_test">>;
+  const cursor = values.cursor || null;
+  const setCursor = (next: string | null) => write({ cursor: next ?? "" });
   const calls = useQuery({
     queryKey: ["calls", queryKey, filters, cursor],
     queryFn: () => load(filters, cursor),
     placeholderData: keepPreviousData,
   });
-  const update = (patch: Partial<CallFilters>) => {
-    setCursor(null);
-    setFilters((current) => ({ ...current, ...patch }));
-  };
+  const update = (patch: Partial<CallFilters>) =>
+    write({ ...(patch as Record<string, string>), cursor: "" });
   const filtered = Object.values(filters).some(Boolean);
 
   return (

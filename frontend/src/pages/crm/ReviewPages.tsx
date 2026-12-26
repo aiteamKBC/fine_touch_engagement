@@ -11,6 +11,7 @@ import {
   PackageSearch,
   UserRoundSearch,
 } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
 
@@ -158,13 +159,16 @@ export function IdentityReviewItem({ review }: { review: IdentityReview }) {
     onSuccess: done,
   });
   const create = useMutation({ mutationFn: () => createFromReview(review.id), onSuccess: done });
+  // Dismissing (or confirming a test record) asks for the reason first (kept in the audit trail).
+  const [dismissing, setDismissing] = useState<{ markTest: boolean; reason: string } | null>(null);
   const dismiss = useMutation({
-    mutationFn: (markTest: boolean) => dismissReview(review.id, markTest),
+    mutationFn: (input: { markTest: boolean; reason: string }) =>
+      dismissReview(review.id, input.markTest, input.reason.trim()),
     onSuccess: done,
   });
   const busy = link.isPending || create.isPending || dismiss.isPending;
-  // In the dashboard drawer, a decision still being saved is protected from accidental closing.
-  useUnsavedChanges(busy);
+  // In the dashboard drawer, a decision being written or saved is protected from closing.
+  useUnsavedChanges(busy || (dismissing !== null && dismissing.reason.trim() !== ""));
   const error = link.error ?? create.error ?? dismiss.error;
   const record = review.record;
   const open = review.status === "open";
@@ -277,13 +281,52 @@ export function IdentityReviewItem({ review }: { review: IdentityReview }) {
           <Button variant="secondary" disabled={busy} onClick={() => create.mutate()}>
             {t("crm.review.createCustomer")}
           </Button>
-          <Button variant="secondary" disabled={busy} onClick={() => dismiss.mutate(true)}>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            aria-pressed={dismissing?.markTest === true}
+            onClick={() => setDismissing({ markTest: true, reason: dismissing?.reason ?? "" })}
+          >
             {t("crm.review.markTest")}
           </Button>
-          <Button variant="secondary" disabled={busy} onClick={() => dismiss.mutate(false)}>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            aria-pressed={dismissing?.markTest === false}
+            onClick={() => setDismissing({ markTest: false, reason: dismissing?.reason ?? "" })}
+          >
             {t("crm.review.dismiss")}
           </Button>
         </div>
+      )}
+      {open && dismissing && (
+        <form
+          className="mt-3 flex flex-wrap items-end gap-3"
+          noValidate
+          data-testid="review-dismiss-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (dismissing.reason.trim() && !busy) dismiss.mutate(dismissing);
+          }}
+        >
+          <label className="min-w-64 flex-1 space-y-1.5">
+            <span className="ui-label">
+              {dismissing.markTest ? t("crm.review.markTestReason") : t("crm.review.dismissReason")}
+            </span>
+            <input
+              className="ui-input w-full"
+              maxLength={500}
+              value={dismissing.reason}
+              onChange={(event) => setDismissing({ ...dismissing, reason: event.target.value })}
+            />
+          </label>
+          <Button type="submit" disabled={busy || !dismissing.reason.trim()}>
+            {dismiss.isPending ? t("common.working") : t("crm.review.confirmDismiss")}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => setDismissing(null)}>
+            {t("common.cancel")}
+          </Button>
+        </form>
       )}
       {error && (
         <div className="mt-3">

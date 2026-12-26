@@ -581,6 +581,9 @@ def record_call_outcome(
             if existing.outcome == outcome:
                 return existing, False
             raise dispositions.OutcomeAlreadyRecorded()
+        if follow_up_due_at is not None:
+            # Checked after the repeat check: retrying a recorded outcome never fails on time.
+            follow_up_due_at = leads_services.validate_follow_up_due(follow_up_due_at, now=now)
         dispositions.check_call(
             plan, status=call.status, remote_number=call.remote_number, leg=call.leg
         )
@@ -637,6 +640,7 @@ def record_call_outcome(
                 interest_summary=interest_summary,
                 origin_call=call,
                 follow_up_due_at=follow_up_due_at,
+                context=context,
             )
         result = CallOutcome.objects.create(
             call=call,

@@ -25,6 +25,89 @@ export function formatDateTime(value: Date | string, language: AppLanguage): str
   }).format(date);
 }
 
+// --- Date-and-time inputs in business time -----------------------------------------------------
+// A `datetime-local` input holds a wall-clock time without a zone ("2026-12-19T10:00"). Business
+// times are Cairo times whatever the computer's own time-zone setting is, so the conversions
+// below never use the browser's zone: they read and write Africa/Cairo through the IANA rules
+// (summer time included) and exchange instants with the API as UTC ISO strings.
+
+const INPUT_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+const zoneParts = new Intl.DateTimeFormat("en-GB-u-nu-latn", {
+  timeZone: BUSINESS_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+interface WallClock {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+function wallClock(instant: number): WallClock {
+  const clock: WallClock = { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0 };
+  for (const part of zoneParts.formatToParts(new Date(instant))) {
+    if (part.type in clock) clock[part.type as keyof WallClock] = Number(part.value);
+  }
+  return clock;
+}
+
+/** The business zone's offset from UTC (milliseconds) at an instant. */
+function businessOffset(instant: number): number {
+  const p = wallClock(instant);
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return asUtc - Math.floor(instant / 1000) * 1000;
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** The `datetime-local` value ("YYYY-MM-DDTHH:mm") showing an instant in Cairo time. */
+export function toBusinessInput(value: Date | string): string {
+  const instant = (typeof value === "string" ? new Date(value) : value).getTime();
+  if (Number.isNaN(instant)) return "";
+  const p = wallClock(instant);
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
+}
+
+/**
+ * The instant (UTC ISO string) of a `datetime-local` value read as Cairo time, or null when the
+ * value is empty or malformed. At the summer-time changes: a clock time that occurs twice (the
+ * repeated hour in October) is the first occurrence, as the server reads it; a clock time that
+ * does not exist (the skipped hour in April) moves forward by the skipped hour.
+ */
+export function fromBusinessInput(local: string): string | null {
+  const match = INPUT_PATTERN.exec(local.trim());
+  if (!match) return null;
+  const [year, month, day, hour, minute, second = 0] = match
+    .slice(1)
+    .map((value) => Number(value ?? 0));
+  if (year === undefined || month === undefined || day === undefined) return null;
+  if (hour === undefined || minute === undefined) return null;
+  const wall = Date.UTC(year, month - 1, day, hour, minute, second);
+  if (Number.isNaN(wall)) return null;
+  const DAY = 86_400_000;
+  // Offsets a day either side bracket any change: each gives one candidate instant.
+  const before = wall - businessOffset(wall - DAY);
+  const after = wall - businessOffset(wall + DAY);
+  const valid = [before, after].filter((instant) => instant + businessOffset(instant) === wall);
+  const instant = valid.length > 0 ? Math.min(...valid) : before;
+  return new Date(instant).toISOString();
+}
+
+/** The current Cairo time as a `datetime-local` value (for the input's `min`). */
+export function businessNowInput(now: Date = new Date()): string {
+  return toBusinessInput(now);
+}
+
 export function formatNumber(value: number, language: AppLanguage): string {
   return new Intl.NumberFormat(LOCALES[language]).format(value);
 }

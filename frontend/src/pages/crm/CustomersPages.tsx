@@ -1,6 +1,6 @@
 /** Customers directory, new customer and the customer 360 profile. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Plus, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, Pencil, Plus, UserRound } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
@@ -25,7 +25,9 @@ import {
   fetchCustomers,
   type CustomerProfile,
   type NewCustomer,
+  updateCustomer,
 } from "../../features/crm/api";
+import { ApiError } from "../../lib/http";
 import { useUnsavedChanges } from "../../components/SideDrawer";
 import { AccessError } from "../../features/crm/access";
 import { RecordLink } from "../../features/crm/drill";
@@ -60,8 +62,16 @@ import {
 import { DrillProvider } from "./DashboardDrill";
 import { WebsiteAccounts } from "../../features/crm/WebsiteAccounts";
 import { unrecognised } from "../../lib/labels";
+import { ExportButtons } from "../../features/crm/ExportButtons";
+import {
+  ContactActions,
+  CustomerHistory,
+  CustomerNotes,
+  CustomerStatusActions,
+} from "./CustomerManagement";
 
 const PAGE_SIZE = 25;
+const HANDLE_CALLS = "calls.handle_calls";
 
 export function BackLink({ to, label }: { to: string; label: string }) {
   const { i18n } = useTranslation();
@@ -106,6 +116,7 @@ function CustomersDirectory() {
     q: "",
     stage: "",
     account_status: "",
+    status: "active",
     sort: "-created",
   });
   const query = useQuery({
@@ -129,12 +140,22 @@ function CustomersDirectory() {
         title={t("crm.nav.customers")}
         description={t("crm.customers.subtitle")}
         actions={
-          can(PERM.manageCustomers) && (
-            <Link to="/crm/customers/new" className="ui-btn-primary">
-              <Plus aria-hidden className="size-4" />
-              {t("crm.customers.new")}
-            </Link>
-          )
+          <div className="flex flex-wrap items-start gap-2">
+            {/* A bulk copy of customer details is a management export (customers + reports). */}
+            {can(PERM.reports) && (
+              <ExportButtons
+                path="/api/v1/crm/customers/export/"
+                params={{ channel, ...filters }}
+                testId="customers-export"
+              />
+            )}
+            {can(PERM.manageCustomers) && (
+              <Link to="/crm/customers/new" className="ui-btn-primary">
+                <Plus aria-hidden className="size-4" />
+                {t("crm.customers.new")}
+              </Link>
+            )}
+          </div>
         }
       />
       <Card>
@@ -164,6 +185,15 @@ function CustomersDirectory() {
               ...(["active", "disabled", "deleted", "none", "unknown"] as const).map(
                 (status) => [status, t(`crm.accountStatus.${status}`)] as [string, string],
               ),
+            ]}
+          />
+          <SelectFilter
+            label={t("crm.customers.recordStatus")}
+            value={filters.status}
+            onChange={(status) => update({ status })}
+            options={[
+              ["active", t("crm.customers.statusActive")],
+              ["archived", t("crm.customers.statusArchived")],
             ]}
           />
           <SelectFilter
@@ -268,6 +298,33 @@ function newKey(): string {
   return `ec-${crypto.randomUUID()}`;
 }
 
+// Same acceptance as the server (business/services.py): an Egyptian mobile number (with or
+// without the leading 0 or +20) or an international number in E.164 form.
+const EGYPT_MOBILE = /^(?:\+?20|0)?1[0125]\d{8}$/;
+const INTERNATIONAL = /^\+[1-9]\d{7,14}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type CustomerProblem =
+  "nameRequired" | "organizationRequired" | "contactRequired" | "phoneInvalid" | "emailInvalid";
+
+/** Field → problem for a new customer (empty when it can be sent). */
+export function validateNewCustomer(form: Omit<NewCustomer, "idempotency_key">) {
+  const problems: Partial<
+    Record<"full_name" | "organization_name" | "phone" | "email", CustomerProblem>
+  > = {};
+  const phone = form.phone.replace(/[\s\-()]/g, "");
+  const email = form.email.trim();
+  if (form.customer_type === "individual" && !form.full_name.trim())
+    problems.full_name = "nameRequired";
+  if (form.customer_type === "business" && !form.organization_name.trim())
+    problems.organization_name = "organizationRequired";
+  if (!phone && !email) problems.phone = "contactRequired";
+  else if (phone && !EGYPT_MOBILE.test(phone) && !INTERNATIONAL.test(phone))
+    problems.phone = "phoneInvalid";
+  if (email && !EMAIL.test(email)) problems.email = "emailInvalid";
+  return problems;
+}
+
 export function CustomerCreatePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -289,11 +346,27 @@ export function CustomerCreatePage() {
       await navigate(`/crm/customers/${result.customer_id}`);
     },
   });
+  // Checked on the screen before sending (the server still checks everything): errors appear
+  // after the first attempt and update as the employee corrects the form.
+  const [attempted, setAttempted] = useState(false);
+  const problems = attempted ? validateNewCustomer(form) : {};
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    setAttempted(true);
+    const found = validateNewCustomer(form);
+    const first = Object.keys(found)[0];
+    if (first) {
+      document.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
+      return;
+    }
     create.mutate();
   };
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
+  const errorsFor = (name: keyof typeof problems, server?: string[]) => {
+    const local = problems[name];
+    if (local) return [t(`crm.customers.validation.${local}`)];
+    return server?.map((code) => t(`errors.${code}`, { defaultValue: code }));
+  };
   return (
     <div className="space-y-6">
       <PageHeader
@@ -335,16 +408,18 @@ export function CustomerCreatePage() {
             name="full_name"
             value={form.full_name}
             maxLength={200}
+            required={form.customer_type === "individual"}
             onChange={(event) => set({ full_name: event.target.value })}
-            error={fieldErrors(create.error, "full_name")}
+            error={errorsFor("full_name", fieldErrors(create.error, "full_name"))}
           />
           <Field
             label={t("crm.customers.organization")}
             name="organization_name"
             value={form.organization_name}
             maxLength={200}
+            required={form.customer_type === "business"}
             onChange={(event) => set({ organization_name: event.target.value })}
-            error={fieldErrors(create.error, "organization_name")}
+            error={errorsFor("organization_name", fieldErrors(create.error, "organization_name"))}
           />
           <Field
             label={t("crm.columns.phone")}
@@ -355,9 +430,7 @@ export function CustomerCreatePage() {
             maxLength={30}
             hint={t("crm.customers.phoneHint")}
             onChange={(event) => set({ phone: event.target.value })}
-            error={fieldErrors(create.error, "phone")?.map((code) =>
-              t(`errors.${code}`, { defaultValue: code }),
-            )}
+            error={errorsFor("phone", fieldErrors(create.error, "phone"))}
           />
           <Field
             label={t("crm.columns.email")}
@@ -367,9 +440,7 @@ export function CustomerCreatePage() {
             value={form.email}
             maxLength={254}
             onChange={(event) => set({ email: event.target.value })}
-            error={fieldErrors(create.error, "email")?.map((code) =>
-              t(`errors.${code}`, { defaultValue: code }),
-            )}
+            error={errorsFor("email", fieldErrors(create.error, "email"))}
           />
           <div className="sm:col-span-2">
             <ErrorAlert error={create.error} />
@@ -424,6 +495,7 @@ export function CustomerDetailView({
     { key: "orders", label: t("crm.customer360.tabs.orders") },
     ...(showSales ? [{ key: "payments" as const, label: t("crm.customer360.tabs.payments") }] : []),
     { key: "contacts", label: t("crm.customer360.tabs.contacts") },
+    { key: "notes", label: t("crm.customer360.tabs.notes") },
     ...(can(PERM.quotes)
       ? [{ key: "quotes" as const, label: t("crm.customer360.tabs.quotes") }]
       : []),
@@ -438,7 +510,13 @@ export function CustomerDetailView({
     if (!data) return null;
     switch (key) {
       case "overview":
-        return <CustomerOverview data={data} showSales={showSales} />;
+        return (
+          <CustomerOverview
+            data={data}
+            showSales={showSales}
+            canEdit={can(PERM.manageCustomers) && data.customer.status === "active"}
+          />
+        );
       case "orders":
         return <CustomerOrders customerId={customerId} showSales={showSales} />;
       case "payments":
@@ -454,15 +532,38 @@ export function CustomerDetailView({
       case "quotes":
         return <CustomerQuotes customerId={customerId} />;
       case "calls":
-        return <CustomerCalls customerId={customerId} showFollowUps={can(PERM.quotes)} />;
+        return (
+          <CustomerCalls
+            customerId={customerId}
+            showFollowUps={can(PERM.quotes)}
+            scheduling={
+              can(HANDLE_CALLS)
+                ? {
+                    active: data.customer.status === "active",
+                    hasPhone: data.contacts.some((contact) => contact.kind === "phone"),
+                  }
+                : null
+            }
+          />
+        );
+      case "notes":
+        return (
+          <CustomerNotes
+            customerId={customerId}
+            canAdd={can(PERM.manageCustomers) && data.customer.status === "active"}
+          />
+        );
       case "activity":
         return (
-          <CustomerActivity
-            customerId={customerId}
-            showSales={showSales}
-            canOpenSales={showSales}
-            canOpenQuotes={can(PERM.quotes)}
-          />
+          <div className="space-y-8">
+            <CustomerActivity
+              customerId={customerId}
+              showSales={showSales}
+              canOpenSales={showSales}
+              canOpenQuotes={can(PERM.quotes)}
+            />
+            <CustomerHistory customerId={customerId} />
+          </div>
         );
     }
   };
@@ -492,6 +593,12 @@ export function CustomerDetailView({
         </div>
       )}
       <AccessError error={profile.error} />
+      {data && (
+        <CustomerStatusActions
+          customer={data.customer}
+          canChange={can(PERM.manageCustomers) && can(PERM.review)}
+        />
+      )}
       {profile.isPending && <Spinner />}
       {data && (
         <>
@@ -521,8 +628,18 @@ export function CustomerDetailView({
   );
 }
 
-function CustomerOverview({ data, showSales }: { data: CustomerProfile; showSales: boolean }) {
+function CustomerOverview({
+  data,
+  showSales,
+  canEdit,
+}: {
+  data: CustomerProfile;
+  showSales: boolean;
+  canEdit: boolean;
+}) {
   const { t } = useTranslation();
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState<"saved" | "conflict" | null>(null);
   const { channelName } = useChannel();
   const summary = data.summary;
   const currency = summary.currency;
@@ -540,50 +657,89 @@ function CustomerOverview({ data, showSales }: { data: CustomerProfile; showSale
       )}
       <LifecycleNotice check={data.lifecycle_check} stage={data.customer.lifecycle_stage} />
       <div className="grid gap-6 xl:grid-cols-2">
-        <Card title={t("crm.customer360.profile")}>
-          <dl className="ui-dl">
-            <Item label={t("crm.customer360.type")}>
-              {t(`crm.customerType.${data.customer.customer_type}`)}
-            </Item>
-            <Item label={t("crm.columns.stage")}>
-              <StageBadge stage={data.customer.lifecycle_stage} />
-            </Item>
-            {data.customer.organization_name && data.customer.full_name && (
-              <Item label={t("crm.customers.organization")}>{data.customer.organization_name}</Item>
-            )}
-            <Item label={t("crm.customers.origin")}>
-              {t(`crm.source.${data.customer.source_system}`, {
-                defaultValue: channelName(data.customer.source_system),
-              })}
-            </Item>
-            <Item label={t("crm.customers.channels")}>
-              {data.channel_activity.length === 0 ? (
-                <span className="text-fg-muted">{t("crm.customers.noChannels")}</span>
-              ) : (
-                <span className="flex flex-wrap gap-1" data-testid="customer-channels">
-                  {data.channel_activity.map((activity) => (
-                    <ChannelBadge key={activity.channel_code} code={activity.channel_code} />
-                  ))}
-                </span>
+        <Card
+          title={t("crm.customer360.profile")}
+          actions={
+            canEdit && !editing ? (
+              <Button
+                variant="secondary"
+                data-testid="customer-edit"
+                onClick={() => {
+                  setNotice(null);
+                  setEditing(true);
+                }}
+              >
+                <Pencil aria-hidden className="size-4" />
+                {t("crm.customers.edit")}
+              </Button>
+            ) : undefined
+          }
+        >
+          {notice === "saved" && (
+            <div className="mb-4">
+              <Alert tone="success">{t("crm.customers.updated")}</Alert>
+            </div>
+          )}
+          {notice === "conflict" && (
+            <div className="mb-4">
+              <Alert tone="warning">{t("crm.customers.editConflict")}</Alert>
+            </div>
+          )}
+          {editing ? (
+            <CustomerProfileForm
+              customer={data.customer}
+              onDone={(result) => {
+                setEditing(false);
+                setNotice(result);
+              }}
+            />
+          ) : (
+            <dl className="ui-dl">
+              <Item label={t("crm.customer360.type")}>
+                {t(`crm.customerType.${data.customer.customer_type}`)}
+              </Item>
+              <Item label={t("crm.columns.stage")}>
+                <StageBadge stage={data.customer.lifecycle_stage} />
+              </Item>
+              {data.customer.organization_name && data.customer.full_name && (
+                <Item label={t("crm.customers.organization")}>
+                  {data.customer.organization_name}
+                </Item>
               )}
-            </Item>
-            <Item label={t("crm.customer360.registered")}>
-              <DateText value={data.customer.created_at} />
-            </Item>
-            <Item label={t("crm.customers.language")}>
-              {data.customer.preferred_language === "ar"
-                ? "العربية"
-                : data.customer.preferred_language === "en"
-                  ? "English"
-                  : t("crm.customers.languageUnknown")}
-            </Item>
-            <Item label={t("crm.customer360.firstPurchase")}>
-              <DateText value={summary.first_sale_date} />
-            </Item>
-            <Item label={t("crm.customer360.lastPurchase")}>
-              <DateText value={summary.last_sale_date} />
-            </Item>
-          </dl>
+              <Item label={t("crm.customers.origin")}>
+                {t(`crm.source.${data.customer.source_system}`, {
+                  defaultValue: channelName(data.customer.source_system),
+                })}
+              </Item>
+              <Item label={t("crm.customers.channels")}>
+                {data.channel_activity.length === 0 ? (
+                  <span className="text-fg-muted">{t("crm.customers.noChannels")}</span>
+                ) : (
+                  <span className="flex flex-wrap gap-1" data-testid="customer-channels">
+                    {data.channel_activity.map((activity) => (
+                      <ChannelBadge key={activity.channel_code} code={activity.channel_code} />
+                    ))}
+                  </span>
+                )}
+              </Item>
+              <Item label={t("crm.customer360.registered")}>
+                <DateText value={data.customer.created_at} />
+              </Item>
+              <Item label={t("crm.customers.language")}>
+                {data.customer.preferred_language === "ar"
+                  ? "العربية"
+                  : data.customer.preferred_language === "en"
+                    ? "English"
+                    : t("crm.customers.languageUnknown")}
+              </Item>
+              <Item label={t("crm.customer360.firstPurchase")}>
+                <DateText value={summary.first_sale_date} />
+              </Item>
+              <Item label={t("crm.customer360.lastPurchase")}>
+                <DateText value={summary.last_sale_date} />
+              </Item>
+            </dl>
+          )}
         </Card>
         <Card title={t("crm.customer360.purchasing")}>
           <dl className="ui-dl" data-testid="customer-figures">
@@ -710,7 +866,11 @@ function CustomerContacts({
   const sourceName = useSourceName();
   return (
     <div className="space-y-6" data-testid="customer-contact-details">
-      <ContactsCard customerId={customerId} contacts={data.contacts} canManage={canManage} />
+      <ContactsCard
+        customerId={customerId}
+        contacts={data.contacts}
+        canManage={canManage && data.customer.status === "active"}
+      />
       <WebsiteAccounts customerId={customerId} canManage={canManage} />
       <Card title={t("crm.customers.addresses")}>
         {data.addresses.length === 0 ? (
@@ -826,6 +986,146 @@ function LifecycleNotice({
   return null;
 }
 
+type EditableProfile = Pick<
+  CustomerProfile["customer"],
+  "customer_type" | "full_name" | "organization_name" | "preferred_language"
+>;
+const EDITABLE: (keyof EditableProfile)[] = [
+  "customer_type",
+  "full_name",
+  "organization_name",
+  "preferred_language",
+];
+
+/**
+ * Edit the customer's profile (type, names, preferred language). Only changed fields are sent,
+ * with the version the form was opened on: if someone else changed the customer meanwhile the
+ * server refuses (version_conflict) and the latest details are shown again, so a change is never
+ * overwritten unseen. Validation (a name for an individual, an organisation name for a business)
+ * is the server's; its field errors are shown on the fields. Contacts are edited separately.
+ */
+function CustomerProfileForm({
+  customer,
+  onDone,
+}: {
+  customer: CustomerProfile["customer"];
+  onDone: (result: "saved" | "conflict" | null) => void;
+}) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const idBase = `customer-edit-${useId().replaceAll(":", "")}`;
+  // The values and version the form was opened on.
+  const [initial] = useState<EditableProfile & { version: number }>(() => ({
+    customer_type: customer.customer_type,
+    full_name: customer.full_name,
+    organization_name: customer.organization_name,
+    preferred_language: customer.preferred_language,
+    version: customer.version,
+  }));
+  const [form, setForm] = useState<EditableProfile>(initial);
+  const changes = Object.fromEntries(
+    EDITABLE.filter((key) => form[key].trim() !== initial[key].trim()).map((key) => [
+      key,
+      form[key].trim(),
+    ]),
+  );
+  const changed = Object.keys(changes).length > 0;
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["crm", "customer", customer.id] }),
+      queryClient.invalidateQueries({ queryKey: ["crm", "customers"] }),
+      queryClient.invalidateQueries({ queryKey: ["crm", "drill"] }),
+    ]);
+  const save = useMutation({
+    mutationFn: () =>
+      updateCustomer(customer.id, { expected_version: initial.version, ...changes }),
+    onSuccess: async () => {
+      await refresh();
+      onDone("saved");
+    },
+    onError: async (error) => {
+      if (error instanceof ApiError && error.code === "version_conflict") {
+        await refresh();
+        onDone("conflict");
+      }
+    },
+  });
+  // Inside the drawer, unsaved edits are protected from accidental closing.
+  useUnsavedChanges(changed || save.isPending);
+  const set = (patch: Partial<EditableProfile>) => setForm((current) => ({ ...current, ...patch }));
+  const errorsOf = (name: string) =>
+    fieldErrors(save.error, name)?.map((code) => t(`errors.${code}`, { defaultValue: code }));
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (changed && !save.isPending) save.mutate();
+  };
+  return (
+    <form
+      onSubmit={submit}
+      className="grid gap-4 sm:grid-cols-2"
+      noValidate
+      data-testid="customer-edit-form"
+    >
+      <label className="space-y-1.5">
+        <span className="ui-label">{t("crm.columns.type")}</span>
+        <select
+          className="ui-select"
+          value={form.customer_type}
+          onChange={(event) => set({ customer_type: event.target.value })}
+        >
+          <option value="individual">{t("crm.customerType.individual")}</option>
+          <option value="business">{t("crm.customerType.business")}</option>
+        </select>
+      </label>
+      <label className="space-y-1.5">
+        <span className="ui-label">{t("crm.customers.language")}</span>
+        <select
+          className="ui-select"
+          value={form.preferred_language}
+          onChange={(event) => set({ preferred_language: event.target.value })}
+        >
+          <option value="">{t("crm.customers.languageUnknown")}</option>
+          <option value="ar">العربية</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <Field
+        id={`${idBase}-full-name`}
+        label={t("crm.customers.fullName")}
+        name="full_name"
+        value={form.full_name}
+        maxLength={200}
+        required={form.customer_type === "individual"}
+        onChange={(event) => set({ full_name: event.target.value })}
+        error={errorsOf("full_name")}
+      />
+      <Field
+        id={`${idBase}-organization`}
+        label={t("crm.customers.organization")}
+        name="organization_name"
+        value={form.organization_name}
+        maxLength={200}
+        required={form.customer_type === "business"}
+        onChange={(event) => set({ organization_name: event.target.value })}
+        error={errorsOf("organization_name")}
+      />
+      {save.isError && !(save.error instanceof ApiError && save.error.code === "required") && (
+        <div className="sm:col-span-2">
+          <ErrorAlert error={save.error} />
+        </div>
+      )}
+      <div className="flex flex-wrap gap-3 sm:col-span-2">
+        <Button type="submit" disabled={!changed || save.isPending}>
+          {save.isPending ? t("common.working") : t("crm.customers.saveChanges")}
+        </Button>
+        <Button variant="secondary" disabled={save.isPending} onClick={() => onDone(null)}>
+          {t("common.cancel")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function ContactsCard({
   customerId,
   contacts,
@@ -873,6 +1173,10 @@ function ContactsCard({
               {t("crm.customer360.source")}:{" "}
               {t(`crm.source.${contact.source_system}`, { defaultValue: contact.source_system })}
             </span>
+            {/* The last contact cannot be removed (the server refuses it too). */}
+            {canManage && contacts.length > 1 && (
+              <ContactActions customerId={customerId} contact={contact} />
+            )}
           </li>
         ))}
         {contacts.length === 0 && <li className="ui-hint">{t("crm.customers.noContacts")}</li>}

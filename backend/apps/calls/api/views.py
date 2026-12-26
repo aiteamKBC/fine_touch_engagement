@@ -39,11 +39,17 @@ from apps.calls.api.serializers import (
     CallOutcomeSerializer,
     DeviceStatusSerializer,
     DtmfSerializer,
+    FollowUpCreateSerializer,
+    FollowUpListQuerySerializer,
+    FollowUpReassignSerializer,
     FollowUpScheduleSerializer,
     HistoryFilterSerializer,
     PlaceCallSerializer,
     PreviewNextSerializer,
+    ReasonSerializer,
     SimulateIncomingSerializer,
+    TeamCallbackQuerySerializer,
+    TeamFollowUpQuerySerializer,
     TransferSerializer,
     call_detail_payload,
     call_payload,
@@ -53,10 +59,19 @@ from apps.calls.api.serializers import (
     history_payload,
     outcome_payload,
     presence_payload,
+    team_callback_payload,
+    team_follow_up_payload,
 )
 from apps.calls.config import get_config
-from apps.calls.permissions import CanHandleCalls, CanRunSimulation, CanViewOperations
+from apps.calls.permissions import (
+    CanHandleCalls,
+    CanRunSimulation,
+    CanViewCustomers,
+    CanViewOperations,
+)
+from apps.core import paging
 from apps.core.errors import NotFound
+from apps.core.paging import PageQuery
 from apps.core.request_context import RequestContext
 from apps.customer_directory import services as directory
 from apps.leads import selectors as leads_selectors
@@ -381,11 +396,20 @@ class CallbackListView(APIView):
     permission_classes = [CanHandleCalls]
 
     def get(self, request: Request) -> Response:
+        query = _valid(PageQuery, request.query_params)
+        offset, limit = paging.window(query["page"], query["page_size"])
         now = timezone.now()
-        rows = callbacks.list_for_agent(request.user)
+        rows = callbacks.list_for_agent(request.user, limit=limit, offset=offset)
         return _no_store(
             Response(
-                {"callbacks": [callback_payload(cb, now, agent_id=request.user.pk) for cb in rows]}
+                {
+                    "callbacks": [
+                        callback_payload(cb, now, agent_id=request.user.pk) for cb in rows
+                    ],
+                    **paging.info(
+                        callbacks.count_for_agent(request.user), query["page"], query["page_size"]
+                    ),
+                }
             )
         )
 
@@ -409,14 +433,39 @@ class CallbackActionView(APIView):
 
 
 class FollowUpListView(APIView):
-    """GET agent/follow-ups/ — the agent's own open opportunities with a follow-up."""
+    """GET agent/follow-ups/[?customer=] — the agent's own open follow-ups (of one customer).
+    POST agent/follow-ups/ — schedule a follow-up from the customer profile, without a call."""
 
-    permission_classes = [CanHandleCalls]
+    def get_permissions(self):
+        if self.request.method == "POST":
+            return [CanHandleCalls(), CanViewCustomers()]
+        return [CanHandleCalls()]
 
     def get(self, request: Request) -> Response:
+        query = _valid(FollowUpListQuerySerializer, request.query_params)
+        offset, limit = paging.window(query["page"], query["page_size"])
         now = timezone.now()
-        rows = leads_selectors.follow_ups_of(request.user.pk)
-        return _no_store(Response({"follow_ups": [follow_up_payload(o, now) for o in rows]}))
+        rows = leads_selectors.follow_ups_of(
+            request.user.pk, customer_id=query["customer"], limit=limit, offset=offset
+        )
+        count = leads_selectors.follow_ups_count(request.user.pk, customer_id=query["customer"])
+        return _no_store(
+            Response(
+                {
+                    "follow_ups": [follow_up_payload(o, now) for o in rows],
+                    **paging.info(count, query["page"], query["page_size"]),
+                }
+            )
+        )
+
+    def post(self, request: Request) -> Response:
+        data = _valid(FollowUpCreateSerializer, request.data)
+        opportunity = leads_services.schedule_customer_follow_up(
+            request.user, context=RequestContext.from_request(request), **data
+        )
+        return _no_store(
+            Response(follow_up_payload(opportunity, timezone.now()), status=status.HTTP_201_CREATED)
+        )
 
 
 class FollowUpActionView(APIView):
@@ -428,10 +477,15 @@ class FollowUpActionView(APIView):
         if action == "schedule":
             data = _valid(FollowUpScheduleSerializer, request.data)
             opportunity = leads_services.schedule_follow_up(
-                request.user, opportunity_id, data["due_at"]
+                request.user,
+                opportunity_id,
+                data["due_at"],
+                context=RequestContext.from_request(request),
             )
         elif action == "done":
-            opportunity = leads_services.complete_follow_up(request.user, opportunity_id)
+            opportunity = leads_services.complete_follow_up(
+                request.user, opportunity_id, context=RequestContext.from_request(request)
+            )
         else:
             raise NotFound()
         return _no_store(Response(follow_up_payload(opportunity, timezone.now())))
@@ -499,6 +553,110 @@ class OperationsCallDetailView(APIView):
         opportunity = None if outcome is None else leads_selectors.opportunity_for_call(call_id)
         body["outcome"] = outcome_payload(outcome, opportunity)
         return _no_store(Response(body))
+
+
+class OperationsAgentsView(APIView):
+    """GET operations/agents/ — active employees who handle calls (follow-up owners)."""
+
+    permission_classes = [CanViewOperations]
+
+    def get(self, request: Request) -> Response:
+        from apps.accounts.selectors import active_users_with_permission
+
+        agents = (
+            active_users_with_permission("calls", "handle_calls")
+            .only("id", "full_name")
+            .order_by("full_name", "id")
+        )
+        return _no_store(
+            Response({"agents": [{"id": str(a.pk), "full_name": a.full_name} for a in agents]})
+        )
+
+
+class OperationsFollowUpListView(APIView):
+    """GET operations/follow-ups/?owner=&state=&page=&page_size= — every employee's open
+    follow-ups (G-2), most urgent first, with counts per state."""
+
+    permission_classes = [CanViewOperations]
+
+    def get(self, request: Request) -> Response:
+        from apps.calls import scope
+
+        query = _valid(TeamFollowUpQuerySerializer, request.query_params)
+        now = timezone.now()
+        data = leads_selectors.team_follow_ups(
+            now=now,
+            owner_id=query["owner"],
+            state=query["state"],
+            include_test=scope.test_mode(),
+            page=query["page"],
+            page_size=query["page_size"],
+        )
+        data["results"] = [team_follow_up_payload(o, now) for o in data["results"]]
+        return _no_store(Response(data))
+
+
+class OperationsFollowUpActionView(APIView):
+    """POST operations/follow-ups/<id>/reassign|schedule|cancel/."""
+
+    permission_classes = [CanViewOperations]
+
+    def post(self, request: Request, opportunity_id, action: str) -> Response:
+        context = RequestContext.from_request(request)
+        if action == "reassign":
+            data = _valid(FollowUpReassignSerializer, request.data)
+            opportunity = leads_services.reassign_follow_up(
+                request.user, opportunity_id, context=context, **data
+            )
+        elif action == "schedule":
+            data = _valid(FollowUpScheduleSerializer, request.data)
+            opportunity = leads_services.supervisor_reschedule_follow_up(
+                request.user, opportunity_id, data["due_at"], context=context
+            )
+        elif action == "cancel":
+            data = _valid(ReasonSerializer, request.data)
+            opportunity = leads_services.cancel_follow_up(
+                request.user, opportunity_id, reason=data["reason"], context=context
+            )
+        else:
+            raise NotFound()
+        opportunity = leads_selectors.opportunity_with_owner(opportunity.pk)
+        return _no_store(Response(team_follow_up_payload(opportunity, timezone.now())))
+
+
+class OperationsCallbackListView(APIView):
+    """GET operations/callbacks/?state=&page=&page_size= — open and reserved callbacks (G-2)."""
+
+    permission_classes = [CanViewOperations]
+
+    def get(self, request: Request) -> Response:
+        query = _valid(TeamCallbackQuerySerializer, request.query_params)
+        now = timezone.now()
+        data = callbacks.team_list(
+            state=query["state"], page=query["page"], page_size=query["page_size"]
+        )
+        data["results"] = [team_callback_payload(c, now) for c in data["results"]]
+        return _no_store(Response(data))
+
+
+class OperationsCallbackActionView(APIView):
+    """POST operations/callbacks/<id>/release|cancel/."""
+
+    permission_classes = [CanViewOperations]
+
+    def post(self, request: Request, callback_id, action: str) -> Response:
+        context = RequestContext.from_request(request)
+        if action == "release":
+            cb = callbacks.supervisor_release(request.user, callback_id, context=context)
+        elif action == "cancel":
+            data = _valid(ReasonSerializer, request.data)
+            cb = callbacks.supervisor_cancel(
+                request.user, callback_id, reason=data["reason"], context=context
+            )
+        else:
+            raise NotFound()
+        cb = callbacks.with_holder(cb.pk)
+        return _no_store(Response(team_callback_payload(cb, timezone.now())))
 
 
 class AnalyticsView(APIView):

@@ -1791,3 +1791,45 @@ def held_historical_rows(*, reason=None, page=1, page_size=25) -> dict:
 
 def to_number(value) -> float | None:
     return float(value) if isinstance(value, Decimal) else value
+
+
+# --- customer record history (owner approval 2026-12-18) ---------------------------------------
+HISTORY_KINDS = ("change", "lifecycle", "staff")
+
+
+def customer_history(customer_id: UUID, *, page: int = 1, page_size: int = 25) -> dict:
+    """Who changed what on a customer's record, newest first, from the append-only sources:
+    `crm.customer_event` (changed field names only, never values), `crm.lifecycle_transition`
+    (stage from/to and the reason) and the Engagement Center audit trail for decisions made on the
+    customer (archive and restore with their reason, notes added or withdrawn). The person is
+    shown when the change was made by an employee; channel synchronisation and imports show as
+    the system."""
+    params = {"id": customer_id, "target": str(customer_id)}
+    return paged(
+        """SELECT h.*, u.full_name AS actor_name, count(*) OVER () AS _total FROM (
+               SELECT 'change' AS kind, 'e' || e.id AS entry_id, e.occurred_at, e.entity,
+                      e.action, e.operation, e.changed_fields, e.source_system,
+                      e.actor_reference, NULL::text AS from_stage, NULL::text AS to_stage,
+                      NULL::text AS reason, NULL::jsonb AS details
+                 FROM crm.customer_event e WHERE e.customer_id = %(id)s
+               UNION ALL
+               SELECT 'lifecycle', 't' || t.id, t.occurred_at, 'customer', 'lifecycle', '',
+                      '[]'::jsonb, t.source_system, t.actor_reference, t.from_stage, t.to_stage,
+                      t.reason, NULL
+                 FROM crm.lifecycle_transition t WHERE t.customer_id = %(id)s
+               UNION ALL
+               SELECT 'staff', 'a' || a.id, a.occurred_at, 'customer', a.action, '', '[]'::jsonb,
+                      'engagement_center',
+                      CASE WHEN a.actor_id IS NULL THEN 'system' ELSE 'employee:' || a.actor_id END,
+                      NULL, NULL, a.metadata ->> 'reason',
+                      jsonb_strip_nulls(jsonb_build_object('note_id', a.metadata ->> 'note_id'))
+                 FROM audit_auditevent a
+                WHERE a.target_type = 'crm.customer' AND a.target_id = %(target)s
+                  AND a.action LIKE 'business.%%'
+           ) h
+           LEFT JOIN accounts_user u ON h.actor_reference = 'employee:' || u.id::text
+          ORDER BY h.occurred_at DESC, h.entry_id DESC""",
+        params,
+        page,
+        page_size,
+    )
