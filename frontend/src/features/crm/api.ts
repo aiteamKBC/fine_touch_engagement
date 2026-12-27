@@ -72,6 +72,10 @@ export const figuresSchema = z.looseObject({
   completed_collected_value: amount,
   completed_collected_verified: count,
   completed_collected_verified_value: amount,
+  /** Completed sales whose recorded money is covered with a staff cash verification (D-A). */
+  completed_collected_staff_verified: count,
+  completed_collected_staff_verified_value: amount,
+  completed_collected_partially_verified: count,
   completed_collected_ledger: count,
   completed_collected_ledger_value: amount,
   completed_collected_unverified: count,
@@ -79,6 +83,11 @@ export const figuresSchema = z.looseObject({
   completed_collected_unknown: count,
   collected_records: count,
   collected_value: amount,
+  /** Orders with cash collection verified by staff, and verified cash the website has not recorded. */
+  staff_verified_orders: count,
+  staff_verified_orders_value: amount,
+  verified_not_recorded: count,
+  verified_not_recorded_value: amount,
   unclassified: int,
   unclassified_value: amount,
   payment_unknown: count,
@@ -129,6 +138,8 @@ export const paymentFiguresSchema = z.looseObject({
   returned_without_refund_value: amount,
   gross_verified: count,
   gross_verified_value: amount,
+  gross_staff_verified: count,
+  gross_staff_verified_value: amount,
   gross_ledger: count,
   gross_ledger_value: amount,
   gross_unverified: count,
@@ -402,6 +413,10 @@ export const saleRowSchema = z.object({
   verified_collected_amount: amount,
   collection_basis: text.default(null),
   has_refund_record: z.boolean().optional().default(false),
+  staff_verified_amount: amount.optional().default(null),
+  verification_status: text.default(null),
+  unverified_amount: amount.optional().default(null),
+  verified_not_recorded_amount: amount.optional().default(null),
 });
 export type SaleRow = z.infer<typeof saleRowSchema>;
 export const salesPageSchema = page(saleRowSchema).extend({ summary: figuresSchema });
@@ -597,6 +612,42 @@ const actionStateSchema = z.object({
 });
 export type ActionState = z.infer<typeof actionStateSchema>;
 
+const personSchema = z.object({ id: z.string(), full_name: z.string() });
+
+/** One staff cash-collection verification (D-A): permanent, voided rather than deleted. */
+export const collectionVerificationSchema = z.object({
+  id: z.string(),
+  amount: amount,
+  currency: text,
+  collected_at: z.string(),
+  collected_by: personSchema.nullable(),
+  collector_name: text,
+  reference: z.string(),
+  note: text,
+  recorded_by: personSchema.nullable(),
+  recorded_at: z.string(),
+  replaces_id: text,
+  voided: z.boolean(),
+  voided_at: text,
+  voided_by: personSchema.nullable(),
+  void_reason: text,
+});
+export type CollectionVerification = z.infer<typeof collectionVerificationSchema>;
+
+const collectionVerificationStateSchema = z.object({
+  available: z.boolean(),
+  /** A cash-on-delivery website order: staff verification applies. */
+  applies: z.boolean(),
+  eligible: z.boolean(),
+  reason: text,
+  max_amount: amount,
+  expected_verified_amount: amount,
+  records: z.array(collectionVerificationSchema),
+  /** Set by the server for staff allowed to verify. */
+  can_verify: z.boolean(),
+});
+export type CollectionVerificationState = z.infer<typeof collectionVerificationStateSchema>;
+
 const financialSummarySchema = z.object({
   order_amount: amount,
   currency: text,
@@ -609,6 +660,11 @@ const financialSummarySchema = z.object({
   recorded_paid_amount: amount,
   paid_without_verified_amount: z.boolean().optional().default(false),
   verified_collected_amount: amount,
+  gateway_verified_amount: amount.optional().default(null),
+  staff_verified_amount: amount.optional().default(null),
+  verification_status: text.default(null),
+  unverified_amount: amount.optional().default(null),
+  verified_not_recorded_amount: amount.optional().default(null),
   collection_basis: text.default(null),
   outstanding_amount: amount,
   refunded_amount: amount,
@@ -621,8 +677,47 @@ const financialSummarySchema = z.object({
   refund_methods: z.array(z.string()),
   /** Absent (null) for users without the confirmation permission. */
   actions: z.record(z.string(), actionStateSchema).nullable().optional().default(null),
+  collection_verification: collectionVerificationStateSchema.nullable().optional().default(null),
 });
 export type FinancialSummary = z.infer<typeof financialSummarySchema>;
+
+export interface CollectionVerificationInput {
+  request_key: string;
+  amount: string;
+  /** UTC instant (entered in Cairo time). */
+  collected_at: string;
+  collected_by_id: string | null;
+  collector_name: string;
+  reference: string;
+  note: string;
+}
+
+export function submitCollectionVerification(
+  saleKey: string,
+  input: CollectionVerificationInput & { expected_verified_amount: string | null },
+) {
+  return requestJson(
+    `${API}/sales/${encodeURIComponent(saleKey)}/collection-verifications/`,
+    z.object({ verification: collectionVerificationSchema, created: z.boolean() }).loose(),
+    { method: "POST", json: input },
+  );
+}
+
+export function correctCollectionVerification(
+  saleKey: string,
+  verificationId: string,
+  input: { reason: string; replacement: CollectionVerificationInput | null },
+) {
+  return requestJson(
+    `${API}/sales/${encodeURIComponent(saleKey)}/collection-verifications/${verificationId}/correct/`,
+    z.object({ voided: collectionVerificationSchema }).loose(),
+    { method: "POST", json: input },
+  );
+}
+
+export function fetchCollectionStaff() {
+  return requestJson(`${API}/collection-staff/`, z.object({ employees: z.array(personSchema) }));
+}
 
 export interface FinancialActionInput {
   idempotency_key: string;
@@ -1151,11 +1246,44 @@ export const quoteRowSchema = z.object({
   requested_at: text,
   is_test: z.boolean(),
   awaiting_assignment: z.boolean(),
+  /** The employee following up the request (D-C); null while awaiting assignment. */
+  assignment: z
+    .object({
+      opportunity_id: z.string(),
+      owner: personSchema,
+      status: z.string(),
+      follow_up_due_at: text,
+      follow_up_done_at: text,
+    })
+    .nullable()
+    .optional()
+    .default(null),
 });
 export type QuoteRow = z.infer<typeof quoteRowSchema>;
+export type QuoteAssignmentState = NonNullable<QuoteRow["assignment"]>;
 
 export function fetchQuotes(params: Query) {
-  return requestJson(`${API}/quotes/${qs(params)}`, page(quoteRowSchema));
+  return requestJson(
+    `${API}/quotes/${qs(params)}`,
+    page(quoteRowSchema).extend({ can_assign: z.boolean().optional().default(false) }),
+  );
+}
+
+export interface QuoteAssignmentInput {
+  owner_id: string;
+  /** UTC instant (entered in Cairo time). */
+  due_at: string;
+  /** The owner the screen showed (null: awaiting assignment). */
+  expected_owner_id: string | null;
+  reason: string;
+}
+
+export function assignQuote(quoteKey: string, input: QuoteAssignmentInput) {
+  return requestJson(
+    `${API}/quotes/${encodeURIComponent(quoteKey)}/assign/`,
+    z.object({ assignment: quoteRowSchema.shape.assignment }),
+    { method: "POST", json: input },
+  );
 }
 
 export const quoteDetailSchema = quoteRowSchema.omit({ awaiting_assignment: true }).extend({
@@ -1175,6 +1303,7 @@ export const quoteDetailSchema = quoteRowSchema.omit({ awaiting_assignment: true
     })
     .nullable(),
   identity_review: z.object({ id: z.string(), reason: z.string(), status: z.string() }).nullable(),
+  can_assign: z.boolean().optional().default(false),
 });
 export type QuoteDetail = z.infer<typeof quoteDetailSchema>;
 

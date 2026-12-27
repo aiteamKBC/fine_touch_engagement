@@ -6,6 +6,10 @@
  * its orders and payments: an action is sent to the website, never recorded here. While the
  * website connection is not in place an eligible action is shown as unavailable (no button), and
  * nothing is presented as done.
+ *
+ * Staff cash verification (D-A) is recorded in the CRM and shown in its own section
+ * (CollectionVerification.tsx). A cash refund needs a verified collection (D-D): when it is the
+ * only thing missing, the screen says so instead of hiding the action.
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, CircleAlert } from "lucide-react";
@@ -21,11 +25,13 @@ import {
   type FinancialSummary,
   submitFinancialAction,
 } from "./api";
+import { CollectionVerificationSection, VerificationStatusBadge } from "./CollectionVerification";
 import { Money, OrderStatusBadge, PaymentStatusBadge } from "./components";
 import { unrecognised } from "../../lib/labels";
 
 const BASIS_TONES: Record<string, "green" | "sky" | "amber"> = {
   gateway_verified: "green",
+  staff_verified: "green",
   historical_ledger: "sky",
   recorded_unverified: "amber",
 };
@@ -67,6 +73,9 @@ export function OrderFinancial({
   const [open, setOpen] = useState<FinancialActionName | null>(null);
   const actions = financial.actions;
   const eligible = actions ? FINANCIAL_ACTIONS.filter((name) => actions[name]?.eligible) : [];
+  // D-D: a cash refund waits for a verified collection; say so rather than hide the reason.
+  const refundWaits = actions?.confirm_manual_refund?.reason === "collection_not_verified";
+  const verification = financial.collection_verification;
   return (
     <Card title={t("crm.orderFinance.title")}>
       <div data-testid="order-financial">
@@ -109,6 +118,25 @@ export function OrderFinancial({
               </span>
             </Row>
           )}
+          {financial.verification_status && (
+            <Row label={t("crm.verification.status")}>
+              <span className="flex flex-col items-end gap-1">
+                <VerificationStatusBadge status={financial.verification_status} />
+                {(financial.staff_verified_amount ?? 0) > 0 && (
+                  <span className="text-xs text-fg-muted" data-testid="staff-verified">
+                    {t("crm.verification.byStaff")}{" "}
+                    <Money value={financial.staff_verified_amount} currency={currency} />
+                  </span>
+                )}
+                {(financial.unverified_amount ?? 0) > 0 && (
+                  <span className="text-xs text-gold" data-testid="unverified-amount">
+                    {t("crm.verification.unverified")}{" "}
+                    <Money value={financial.unverified_amount} currency={currency} />
+                  </span>
+                )}
+              </span>
+            </Row>
+          )}
           <Row label={t("crm.orderFinance.outstanding")}>
             <span data-testid="outstanding">
               {financial.outstanding_amount === null ? (
@@ -141,11 +169,36 @@ export function OrderFinancial({
             {t("crm.orderFinance.needsVerification")}
           </p>
         )}
+        {(financial.verified_not_recorded_amount ?? 0) > 0 && (
+          <p className="mt-3 text-xs text-gold" data-testid="verified-not-recorded">
+            {t("crm.verification.notRecordedOnWebsite")}{" "}
+            <Money value={financial.verified_not_recorded_amount} currency={currency} />
+          </p>
+        )}
+        {verification && (
+          <CollectionVerificationSection
+            saleKey={saleKey}
+            state={verification}
+            currency={currency}
+          />
+        )}
 
         {actions && (
           <div className="mt-5 space-y-3 border-t border-line pt-4" data-testid="financial-actions">
             <p className="ui-label">{t("crm.orderFinance.actions")}</p>
-            {eligible.length === 0 && <p className="ui-hint">{t("crm.orderFinance.noAction")}</p>}
+            {eligible.length === 0 && !refundWaits && (
+              <p className="ui-hint">{t("crm.orderFinance.noAction")}</p>
+            )}
+            {refundWaits && (
+              <div className="space-y-1" data-testid="refund-needs-verification">
+                <span className="text-sm font-medium text-fg">
+                  {t("crm.financialAction.confirm_manual_refund")}
+                </span>
+                <p className="text-xs text-fg-muted">
+                  {t("crm.financialAction.reason.collection_not_verified")}
+                </p>
+              </div>
+            )}
             {eligible.map((name) => {
               const state = actions[name] as ActionState;
               return (

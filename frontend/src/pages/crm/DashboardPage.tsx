@@ -450,6 +450,11 @@ function DashboardBody({
           { collection: "refund_review" },
           "collected",
         )}
+        onVerifiedNotRecorded={sales(
+          t("crm.dashboard.verifiedNotRecorded"),
+          { collection: "verified_not_recorded" },
+          "collected",
+        )}
         onUndated={sales(t("crm.dashboard.undatedRecords"), {
           undated: true,
           date_from: undefined,
@@ -886,6 +891,15 @@ function BasisSplit({
       totals.completed_collected_verified,
     ],
     [
+      // Staff cash verification (D-A): its value may include partly verified orders.
+      "staff",
+      "staff_verified",
+      totals.completed_collected_staff_verified_value,
+      (totals.completed_collected_staff_verified_value ?? 0) > 0
+        ? Math.max(totals.completed_collected_staff_verified, 1)
+        : totals.completed_collected_staff_verified,
+    ],
+    [
       "ledger",
       "historical_ledger",
       totals.completed_collected_ledger_value,
@@ -911,6 +925,13 @@ function BasisSplit({
           {t(`crm.collectionBasis.${basis}`)}: <Money value={value} currency={currency} />
         </span>
       ))}
+      {totals.completed_collected_partially_verified > 0 && (
+        <span className="block text-fg-muted" data-testid="basis-partial">
+          {t("crm.verification.partiallyVerifiedOrders", {
+            count: totals.completed_collected_partially_verified,
+          })}
+        </span>
+      )}
     </span>
   );
 }
@@ -921,6 +942,7 @@ function GrossSplit({ totals }: { totals: Dashboard["totals"] }) {
   const currency = totals.collections_currency;
   const parts: [string, number | null | undefined, number][] = [
     ["gateway_verified", totals.gross_verified_value, totals.gross_verified],
+    ["staff_verified", totals.gross_staff_verified_value, totals.gross_staff_verified],
     ["historical_ledger", totals.gross_ledger_value, totals.gross_ledger],
     ["recorded_unverified", totals.gross_unverified_value, totals.gross_unverified],
   ];
@@ -1075,6 +1097,7 @@ function ActionRequired({
   onAwaitingCollection,
   onToVerify,
   onRefundReview,
+  onVerifiedNotRecorded,
   onUndated,
   onSuspected,
   onQuotes,
@@ -1086,6 +1109,7 @@ function ActionRequired({
   onAwaitingCollection?: () => void;
   onToVerify?: () => void;
   onRefundReview?: () => void;
+  onVerifiedNotRecorded?: () => void;
   onUndated?: () => void;
   onSuspected?: () => void;
   onQuotes?: () => void;
@@ -1142,6 +1166,16 @@ function ActionRequired({
             detail={t("crm.dashboard.refundReviewDetail")}
             onOpen={onRefundReview}
           />
+          {totals.verified_not_recorded > 0 && (
+            <WorkItem
+              testId="action-verified-not-recorded"
+              label={t("crm.dashboard.verifiedNotRecorded")}
+              value={totals.verified_not_recorded}
+              amount={<Money value={totals.verified_not_recorded_value} currency={currency} />}
+              detail={t("crm.dashboard.verifiedNotRecordedDetail")}
+              onOpen={onVerifiedNotRecorded}
+            />
+          )}
           {can(PERM.quotes) && (
             <WorkItem
               testId="action-open-quotes"

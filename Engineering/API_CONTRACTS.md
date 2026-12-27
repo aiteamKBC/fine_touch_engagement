@@ -292,8 +292,12 @@ Owner prompt "Integrated CRM Implementation". Prefix `/api/v1/crm/`. Views: `bac
 | `GET products/{product_key}/` | view_catalogue | — | `{"product", "detail", "variants", "media", "components", "part_of_sets", "master", "suggestions"}` (+ `"sales"` (§6.5 Product 360 summary), `"quote_requests"` with view_sales) |
 | `POST products/{product_key}/link/` | review_data | `{"master_product_id"}` or `{"kind","name_ar","name_en","product_code"?}` | 201 `{"master_product_id"}` |
 | `GET catalogue/` | view_catalogue | `channel`, `q` | master products plus unlinked listings |
-| `GET quotes/` | view_quotes | `channel`, `include_test`, `open_only` (status not WON/LOST), `customer` (UUID; §6.4), `product` (§6.5) | list of `QuoteRow` with `awaiting_assignment` (no assignment rule yet: requests stay visible) |
-| `GET quotes/{quote_key}/` | view_quotes | — | the request, `detail` (contact and structured details) and any open `identity_review` |
+| `GET quotes/` | view_quotes | `channel`, `include_test`, `open_only` (status not WON/LOST), `customer` (UUID; §6.4), `product` (§6.5) | list of `QuoteRow` with `awaiting_assignment` and `assignment` (§6.5a), plus page-level `can_assign` |
+| `GET quotes/{quote_key}/` | view_quotes, or handle_calls for the assigned employee (§6.5a) | — | the request, `detail` (contact and structured details), `assignment`, `can_assign` and any open `identity_review` (only with review_data) |
+| `POST quotes/{quote_key}/assign/` | view_quotes + calls.view_operations | §6.5a | 200 `{"assignment"}` |
+| `POST sales/{sale_key}/collection-verifications/` | view_sales + confirm_payments | §6.3a | 201 (new) or 200 (repeat of the same `request_key`) |
+| `POST sales/{sale_key}/collection-verifications/{id}/correct/` | view_sales + confirm_payments | §6.3a | 200 `{"voided","replacement"}` |
+| `GET collection-staff/` | confirm_payments | — | `{"employees":[{"id","full_name"}]}` (active employees) |
 | `POST sales/{sale_key}/financial-actions/{action}/` | view_sales + confirm_payments | §6.3 | 202 `{"status":"accepted_by_website","website_reference","command"}`; 503 `website_integration_unavailable` (no website API yet: nothing recorded); 409 `action_not_eligible`; 400 `invalid_financial_action` with field codes |
 | `GET opportunities/` | view_quotes | `channel`, `customer` (UUID; §6.4) | list of opportunities (+ `follow_up_done_at`) |
 | `GET opportunities/{id}/` | view_quotes | `id` (UUID) | §6.5; 404 `opportunity_not_found` |
@@ -383,6 +387,20 @@ Owner prompt "Implement Payment & Collection Workflow and Business Dashboard Imp
   - The CRM never writes a collection or refund itself. The figures change only when the website's record arrives through synchronisation.
 
 Tests: `backend/apps/business/tests/test_payment_workflow_offline.py`, `frontend/src/pages/CrmPayments.test.tsx`. Read-only checks: `.local/payment_impl/check_live.py`, `drill_live.py`, `synthetic_check.py` (not committed).
+### 6.3a Cash collection verification and refund protection (2026-12-27)
+Owner prompt "Approved Business Actions — Final Implementation Scope"; B040 §15c P7 and P9; workflow: [payment-collection-workflow.md §4a–§4b](./integration/payment-collection-workflow.md).
+
+- **`POST sales/{sale_key}/collection-verifications/`** (Super Admin: view_sales + confirm_payments):
+  - Body: `{"request_key" (UUID, one per form), "amount" (decimal > 0, ≤ 2 places), "collected_at" (ISO instant; entered in Cairo time), "collected_by_id" (UUID of an active employee, or null), "collector_name" (≤200; required when no employee), "reference" (required, ≤200), "note" (≤500), "expected_verified_amount" (the staff-verified amount the screen showed, or null)}`.
+  - 201 `{"verification", "created": true, "financial"}`; the same `request_key` again returns 200 with the first record (`created: false`); the same key on another order is 409 `idempotency_conflict`.
+  - Field codes (400 `invalid_collection_verification`): `required`, `must_be_positive`, `exceeds_unverified_amount`, `in_future` (more than 5 minutes ahead), `before_order`, `collector_required`, `employee_not_eligible`, `too_long`.
+  - 409 `verification_not_eligible` (`fields.sale`: `not_website_order`, `online_payment_verified_automatically`, `order_not_eligible`, `order_amount_missing`, `fully_verified`); 409 `verification_changed` (another verification was recorded since the screen loaded); 409 `verification_unavailable` (migration `business.0006` not applied).
+  - Audit: `business.collection_verified` (sale, channel, amount, collected_at, collector, reference).
+- **`POST sales/{sale_key}/collection-verifications/{id}/correct/`**: `{"reason" (required, ≤500), "replacement" (the body above without `expected_verified_amount`, or null)}`. Voids the record (kept, with who, when and why) and optionally records the corrected collection in the same transaction. Replacement field errors are named `replacement.<field>`. 409 `verification_already_corrected`. Audit: `business.collection_verification_corrected`.
+- **Sale detail `financial`** adds `gateway_verified_amount`, `staff_verified_amount`, `verification_status` (`unverified`, `partially_verified`, `verified`; null when nothing is recorded; cash verified beyond the website record but short of the order amount is `partially_verified`), `unverified_amount`, `verified_not_recorded_amount` (staff-verified cash beyond what the website records) and `collection_verification` = `{"available","applies","eligible","reason","max_amount","expected_verified_amount","records","can_verify"}`. `verified_collected_amount` = gateway + staff (capped). `collection_basis` adds `staff_verified`.
+- **Refund (D-D):** `actions.confirm_manual_refund.reason` adds `collection_not_verified` (money recorded but no verified cash) and `online_refund_through_gateway`; `manual_refundable_amount` = verified cash less confirmed refunds (cash-on-delivery website orders only). `confirm_collection` and `confirm_delivery_and_collection` are refused for non-cash orders (`not_cash_on_delivery`).
+- **Figures:** `completed_collected_staff_verified`(`_value`), `completed_collected_partially_verified`, `staff_verified_orders`(`_value`), `verified_not_recorded`(`_value`); `PaymentFigures.gross_staff_verified`(`_value`). `completed_collected_verified_value` counts gateway evidence only. **Drill filters** `GET sales/?collection=` adds `staff_verified`, `partially_verified`, `staff_verified_orders`, `verified_not_recorded`. Sales rows add `staff_verified_amount`, `verification_status`, `unverified_amount`, `verified_not_recorded_amount`; payment rows of a staff-verified order report `verification = staff_verified` and leave the to-verify list. Exports add the columns verified, staff verified and verification status.
+
 ### 6.4 Customer 360 (2026-12-17)
 Owner prompt "Implement Customer 360° Side Drawer". Record: [customer-360.md](./integration/customer-360.md). No new endpoint, migration or permission.
 
@@ -419,6 +437,14 @@ Owner prompt "Unified Engagement Center — Complete Application Experience & Bu
 - **Call outcome** (`calls/…` outcome payload) adds `customer_id` (`null` when the call is not linked to a customer).
 
 Tests: `backend/apps/business/tests/test_record_drawer_offline.py`, `frontend/src/pages/RecordDrawer.test.tsx`. Read-only checks: `.local/app360/reconcile.py`, `app_browser.mjs` (not committed).
+
+### 6.5a Quotation assignment (2026-12-27)
+Owner prompt "Approved Business Actions — Final Implementation Scope"; B040 §15c P8.
+
+- **`POST quotes/{quote_key}/assign/`** (view_quotes + `calls.view_operations`): `{"owner_id" (UUID), "due_at" (ISO instant, future, within 12 months), "expected_owner_id" (the owner the screen showed, or null), "reason" (≤500, optional)}`. The first assignment opens the request's opportunity for the chosen employee; a reassignment changes owner and follow-up time. 200 `{"assignment": {"opportunity_id","owner","status","follow_up_due_at","follow_up_done_at"}}`.
+- Errors: 400 `owner_not_eligible` (not an active employee who handles calls), `follow_up_in_past`, `follow_up_too_far`, `quote_not_assignable` (not a website quotation request); 409 `quote_already_assigned` (assigned or reassigned by someone else since the screen loaded), `follow_up_exists` (one open follow-up per employee and customer), `opportunity_closed`.
+- Audit: `business.quote_assigned` / `business.quote_reassigned` (channel, reference, previous and new owner, previous and new due time, reason).
+- `GET quotes/` rows and `GET quotes/{quote_key}/` add `assignment` (null while awaiting); responses add `can_assign`. The assigned employee (handle_calls) may open `GET quotes/{quote_key}/` for their own requests only (identity reviews hidden). Agent follow-ups (`GET /api/v1/agent/follow-ups/`) add `quote_key` for assigned quotation requests.
 
 ### 6.6 Source scopes, returns and historical corrections (2026-12-18)
 Owner prompt "Master Implementation, Remediation & Operational Readiness", 2026-12-18.

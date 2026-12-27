@@ -22,6 +22,16 @@ urlpatterns = [
     re_path(
         rf"^crm/sales/{KEY.format(name='sale_key')}/corrections/$", v.SaleCorrectionView.as_view()
     ),
+    re_path(
+        rf"^crm/sales/{KEY.format(name='sale_key')}/collection-verifications/$",
+        v.SaleCollectionVerificationView.as_view(),
+    ),
+    re_path(
+        rf"^crm/sales/{KEY.format(name='sale_key')}/collection-verifications/"
+        r"(?P<verification_id>[0-9a-f-]{36})/correct/$",
+        v.SaleCollectionVerificationCorrectView.as_view(),
+    ),
+    path("crm/collection-staff/", v.CollectionStaffView.as_view()),
     path("crm/payments/", v.PaymentsView.as_view()),
     path("crm/payments/export/", v.PaymentsExportView.as_view()),
     re_path(rf"^crm/payments/{KEY.format(name='payment_key')}/$", v.PaymentDetailView.as_view()),
@@ -59,6 +69,7 @@ urlpatterns = [
     path("crm/catalogue/", v.MasterCatalogueView.as_view()),
     path("crm/quotes/", v.QuotesView.as_view()),
     re_path(rf"^crm/quotes/{KEY.format(name='quote_key')}/$", v.QuoteDetailView.as_view()),
+    re_path(rf"^crm/quotes/{KEY.format(name='quote_key')}/assign/$", v.QuoteAssignView.as_view()),
     path("crm/opportunities/", v.OpportunitiesView.as_view()),
     path("crm/opportunities/<uuid:opportunity_id>/", v.OpportunityDetailView.as_view()),
     path("crm/review/identities/", v.IdentityReviewsView.as_view()),

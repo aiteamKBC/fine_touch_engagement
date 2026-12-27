@@ -19,6 +19,9 @@ from django.utils import timezone
 
 NOTE_MAX_LENGTH = 2000
 NOTE_REASON_MAX_LENGTH = 500
+VERIFICATION_REFERENCE_MAX_LENGTH = 200
+VERIFICATION_TEXT_MAX_LENGTH = 500
+COLLECTOR_NAME_MAX_LENGTH = 200
 
 PERMISSIONS = (
     ("view_customers", "View customers and Customer 360"),
@@ -108,3 +111,99 @@ class CustomerNote(models.Model):
 
     def __str__(self) -> str:
         return f"note {self.pk}"
+
+
+class CollectionVerification(models.Model):
+    """A staff confirmation that cash of a cash-on-delivery website order was physically collected
+    (owner decision D-A, 2026-12-27: an approved exception to B040 §15c P5).
+
+    The website stays authoritative for the order, its payment records and their amounts: this
+    record never changes them and is never sent to a website. It only moves money from "recorded"
+    to "verified" in the CRM figures (apps.business.finance). Several records can verify one order
+    (partial collections); together they never exceed the order amount less any gateway-verified
+    amount (checked by the service under a per-order lock).
+
+    Records are append-only (database trigger, business.0006): a wrong confirmation is voided with
+    a reason (`voided_*`), optionally replaced by a corrected record (`replaces`), and both stay in
+    the table for the audit trail. `request_key` makes a repeated submission return the first
+    record instead of a duplicate.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
+    sale_key = models.CharField(max_length=220)
+    channel_code = models.CharField(max_length=40)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3, blank=True, default="")
+    collected_at = models.DateTimeField()
+    collected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    collector_name = models.CharField(max_length=COLLECTOR_NAME_MAX_LENGTH, blank=True, default="")
+    reference = models.CharField(max_length=VERIFICATION_REFERENCE_MAX_LENGTH)
+    note = models.CharField(max_length=VERIFICATION_TEXT_MAX_LENGTH, blank=True, default="")
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    recorded_at = models.DateTimeField(default=timezone.now)
+    request_key = models.UUIDField()
+    replaces = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    void_reason = models.CharField(max_length=VERIFICATION_TEXT_MAX_LENGTH, blank=True, default="")
+
+    class Meta:
+        db_table = "business_collection_verification"
+        default_permissions = ()
+        ordering = ("recorded_at", "id")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(amount__gt=0), name="business_verification_amount_positive"
+            ),
+            models.CheckConstraint(
+                condition=Q(reference__regex=r"\S"), name="business_verification_reference"
+            ),
+            models.CheckConstraint(
+                condition=Q(collected_by__isnull=False) | Q(collector_name__regex=r"\S"),
+                name="business_verification_collector",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(voided_at__isnull=True, voided_by__isnull=True, void_reason="")
+                    | (
+                        Q(voided_at__isnull=False, voided_by__isnull=False)
+                        & Q(void_reason__regex=r"\S")
+                    )
+                ),
+                name="business_verification_void_consistent",
+            ),
+            models.UniqueConstraint(
+                fields=["recorded_by", "request_key"], name="business_verification_one_per_request"
+            ),
+            models.UniqueConstraint(
+                fields=["replaces"],
+                condition=Q(replaces__isnull=False),
+                name="business_verification_one_correction",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["sale_key"],
+                condition=Q(voided_at__isnull=True),
+                name="business_verification_sale_idx",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"collection verification {self.pk}"

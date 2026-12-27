@@ -9,7 +9,8 @@ Authorisation (D13), enforced on every endpoint:
 - business.view_quotes      quotation requests and opportunities (with requester contact)
 - business.view_reports     business dashboard and reports
 - business.review_data      identity review, product links, test records, held historical rows
-- business.confirm_payments collection and manual refund confirmations (through the website)
+- business.confirm_payments collection and manual refund confirmations (through the website) and
+                            staff verification of cash-on-delivery collections (D-A)
 - business.correct_history  completion and correction of historical sales (audited, append-only)
 The channel filter narrows data; it never widens access.
 """
@@ -20,12 +21,22 @@ from uuid import UUID
 
 from django.http import HttpResponse
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import BasePermission
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.business import exports, finance, financial_actions, notes, selectors, services
+from apps.business import (
+    collection_verification,
+    exports,
+    finance,
+    financial_actions,
+    notes,
+    quote_assignment,
+    selectors,
+    services,
+)
 from apps.business import permissions as p
 from apps.business.api import serializers as s
 from apps.core.errors import DomainError, NotFound
@@ -52,6 +63,14 @@ def _ok(data, code=status.HTTP_200_OK) -> Response:
 
 def _can(request: Request, permission: str) -> bool:
     return request.user.has_perm(permission)
+
+
+class CanAssignQuotes(BasePermission):
+    """Quotation assignment is supervision: it also needs `calls.view_operations` (D-C)."""
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated and user.has_perm("calls.view_operations"))
 
 
 class AnyBusinessAccess(BasePermission):
@@ -264,6 +283,8 @@ class SaleDetailView(APIView):
             data["identity_review"] = None  # review details belong to data reviewers
         if data.get("financial") and not _can(request, p.CONFIRM_PAYMENTS):
             data["financial"]["actions"] = None  # actions only for authorised staff
+        elif data.get("financial"):
+            data["financial"]["collection_verification"]["can_verify"] = True
         if data.get("history"):
             data["history"]["can_correct"] = data["history"]["corrections_available"] and _can(
                 request, p.CORRECT_HISTORY
@@ -317,6 +338,70 @@ class SaleFinancialActionView(APIView):
             context=RequestContext.from_request(request),
         )
         return _ok(result, status.HTTP_202_ACCEPTED)
+
+
+class SaleCollectionVerificationView(APIView):
+    """Record a staff cash collection for a cash-on-delivery website order (D-A). Recorded in the
+    CRM only: the website's order and payment records never change."""
+
+    permission_classes = [p.CanViewSales, p.CanConfirmPayments]
+
+    def post(self, request, sale_key: str):
+        data = _body(s.CollectionVerificationCreate, request)
+        record, created = collection_verification.verify(
+            sale_key, data, actor=request.user, context=RequestContext.from_request(request)
+        )
+        detail = selectors.sale_detail(sale_key, with_contact=False)
+        return _ok(
+            {
+                "verification": collection_verification.record_payload(record),
+                "created": created,
+                "financial": {**detail["financial"], "actions": None},
+            },
+            status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class SaleCollectionVerificationCorrectView(APIView):
+    """Void a wrong verification with a reason, optionally replacing it (D-A)."""
+
+    permission_classes = [p.CanViewSales, p.CanConfirmPayments]
+
+    def post(self, request, sale_key: str, verification_id: UUID):
+        serializer = s.CollectionVerificationCorrection(data=request.data)
+        if not serializer.is_valid():
+            errors = dict(serializer.errors)
+            nested = errors.pop("replacement", None)
+            if isinstance(nested, dict):
+                errors.update({f"replacement.{k}": v for k, v in nested.items()})
+            elif nested is not None:
+                errors["replacement"] = nested
+            raise ValidationError(errors)
+        data = serializer.validated_data
+        voided, replacement = collection_verification.correct(
+            sale_key,
+            UUID(str(verification_id)),
+            data,
+            actor=request.user,
+            context=RequestContext.from_request(request),
+        )
+        return _ok(
+            {
+                "voided": collection_verification.record_payload(voided),
+                "replacement": None
+                if replacement is None
+                else collection_verification.record_payload(replacement),
+            }
+        )
+
+
+class CollectionStaffView(APIView):
+    """Active employees who can be named as responsible for a collection (D-A form)."""
+
+    permission_classes = [p.CanConfirmPayments]
+
+    def get(self, request):
+        return _ok({"employees": collection_verification.collection_staff()})
 
 
 class BuyersView(APIView):
@@ -617,29 +702,77 @@ class MasterCatalogueView(APIView):
 
 
 # --- quotation requests, opportunities ------------------------------------------------------------
+def _can_assign_quotes(request) -> bool:
+    return _can(request, p.VIEW_QUOTES) and _can(request, "calls.view_operations")
+
+
 class QuotesView(APIView):
     permission_classes = [p.CanViewQuotes]
 
     def get(self, request):
         q = _query(s.SalesQuery, request)
-        return _ok(
-            selectors.quote_requests(
-                channel=q["channel"],
-                include_test=q["include_test"],
-                open_only=q["open_only"],
-                customer_id=q["customer"],
-                product_key=q["product"] or None,
-                page=q["page"],
-                page_size=q["page_size"],
-            )
+        data = selectors.quote_requests(
+            channel=q["channel"],
+            include_test=q["include_test"],
+            open_only=q["open_only"],
+            customer_id=q["customer"],
+            product_key=q["product"] or None,
+            page=q["page"],
+            page_size=q["page_size"],
+        )
+        quote_assignment.with_assignments(data.get("results") or [])
+        data["can_assign"] = _can_assign_quotes(request)
+        return _ok(data)
+
+
+class CanViewQuoteOrIsAssigned(BasePermission):
+    """Quotation viewers, or the employee the request is assigned to (D-C: assigned employees
+    open their own requests from their follow-up list)."""
+
+    def has_permission(self, request, view):
+        if p.CanViewQuotes().has_permission(request, view):
+            return True
+        user = request.user
+        key = view.kwargs.get("quote_key", "")
+        return bool(
+            user
+            and user.is_authenticated
+            and user.has_perm("calls.handle_calls")
+            and quote_assignment.is_assigned_to(key, user)
         )
 
 
 class QuoteDetailView(APIView):
-    permission_classes = [p.CanViewQuotes]
+    permission_classes = [CanViewQuoteOrIsAssigned]
 
     def get(self, request, quote_key: str):
-        return _ok(selectors.quote_detail(quote_key))
+        data = selectors.quote_detail(quote_key)
+        if not _can(request, p.REVIEW_DATA):
+            data["identity_review"] = None
+        quote_assignment.with_assignments([data])
+        data["can_assign"] = _can_assign_quotes(request)
+        return _ok(data)
+
+
+class QuoteAssignView(APIView):
+    """Assign or reassign a quotation request to an employee who handles calls (D-C)."""
+
+    permission_classes = [p.CanViewQuotes, CanAssignQuotes]
+
+    def post(self, request, quote_key: str):
+        data = _body(s.QuoteAssignment, request)
+        quote_assignment.assign(
+            quote_key,
+            owner_id=data["owner_id"],
+            due_at=data["due_at"],
+            expected_owner_id=data["expected_owner_id"],
+            reason=data["reason"],
+            actor=request.user,
+            context=RequestContext.from_request(request),
+        )
+        detail = selectors.quote_detail(quote_key)
+        quote_assignment.with_assignments([detail])
+        return _ok({"assignment": detail.get("assignment")})
 
 
 class OpportunitiesView(APIView):

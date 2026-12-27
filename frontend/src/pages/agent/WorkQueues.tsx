@@ -23,6 +23,7 @@ import {
   WORK_PAGE_SIZE,
 } from "../../features/calls/api";
 import { Pagination } from "../../features/crm/components";
+import { AssignedQuoteDetails } from "../crm/QuotesPages";
 import {
   ButtonSpinner,
   PhoneNumber,
@@ -213,6 +214,7 @@ export function FollowUpsPanel({
     onSettled: refresh,
   });
   const [editing, setEditing] = useState<{ id: string; due: string } | null>(null);
+  const [openQuote, setOpenQuote] = useState<string | null>(null);
   const dial = usePreviewDial(onPlaced);
   const rows = followUps.data?.follow_ups ?? [];
   const lastPage = Math.max(1, Math.ceil((followUps.data?.count ?? 0) / WORK_PAGE_SIZE));
@@ -232,12 +234,26 @@ export function FollowUpsPanel({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium text-fg">{row.contact_name || "—"}</span>
                 <span className="flex flex-wrap gap-2">
+                  {row.quote_key && <Badge tone="sky">{t("followUps.quoteRequest")}</Badge>}
                   {row.overdue && <Badge tone="red">{t("followUps.overdue")}</Badge>}
                   {row.simulated && <SimulatedBadge />}
                 </span>
               </div>
               {row.contact_number && <PhoneNumber value={row.contact_number} />}
               {row.interest_summary && <p className="mt-1 text-fg-muted">{row.interest_summary}</p>}
+              {row.quote_key && (
+                <>
+                  <Button
+                    variant="secondary"
+                    className="mt-2"
+                    aria-expanded={openQuote === row.id}
+                    onClick={() => setOpenQuote(openQuote === row.id ? null : row.id)}
+                  >
+                    {openQuote === row.id ? t("followUps.hideRequest") : t("followUps.viewRequest")}
+                  </Button>
+                  {openQuote === row.id && <AssignedQuoteDetails quoteKey={row.quote_key} />}
+                </>
+              )}
               <p className="ui-hint mt-1">
                 {row.follow_up_due_at
                   ? t("followUps.due", { time: formatDateTime(row.follow_up_due_at, lang) })

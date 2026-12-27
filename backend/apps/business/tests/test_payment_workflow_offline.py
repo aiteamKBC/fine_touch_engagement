@@ -89,12 +89,15 @@ class VerifiedCollectionSqlTests(SimpleTestCase):
         self.assertIn("WHEN b.collected_amount IS NULL OR b.collected_amount <= 0 THEN NULL", facts)
         self.assertIn("WHEN b.source_system = 'historical_import' THEN 'historical_ledger'", facts)
         self.assertIn(
-            "WHEN b.verified_collected_amount >= b.collected_amount THEN 'gateway_verified'", facts
+            "WHEN b.gateway_verified_amount >= b.collected_amount THEN 'gateway_verified'", facts
+        )
+        self.assertIn(
+            "WHEN b.verified_collected_amount >= b.collected_amount THEN 'staff_verified'", facts
         )
         self.assertIn("ELSE 'recorded_unverified' END AS collection_basis", facts)
         # historical records keep their B039 rule: no new evidence is required of them
         self.assertIn(
-            "CASE WHEN s.source_system <> 'historical_import' THEN coalesce(c.verified_amount, 0) END AS verified_collected_amount",
+            "CASE WHEN s.source_system <> 'historical_import' THEN coalesce(c.verified_amount, 0) END AS gateway_verified_amount",
             facts,
         )
 
@@ -116,11 +119,11 @@ class VerifiedCollectionSqlTests(SimpleTestCase):
         self.assertIn("ELSE 'recorded_unverified' END AS verification", sql)
         # a website flag without verified evidence needs verification; historical rows never do
         self.assertIn(
-            "((x.collected AND NOT x.gateway_verified AND x.source_system <> 'historical_import')",
+            "((x.collected AND NOT x.gateway_verified AND x.source_system <> 'historical_import'",
             sql,
         )
         self.assertIn(
-            "OR (x.payment_key LIKE 'kent_wnl:order:%%' AND x.payment_status = 'paid' AND NOT EXISTS",
+            "OR (x.payment_key LIKE 'kent_wnl:order:%%' AND x.payment_status = 'paid' AND (false) IS NOT TRUE AND NOT EXISTS",
             sql,
         )
         figures = squash(finance.payment_figures_sql("true"))
@@ -243,13 +246,35 @@ class FinancialSummaryTests(SimpleTestCase):
         self.assertEqual(s["refund_status"], "review_needed")
         self.assertEqual(s["outstanding_amount"], None)
         self.assertEqual(s["payments_to_verify"], 1)
+        # D-D (2026-12-27): a website "succeeded" flag is not proof that cash was collected, so
+        # no cash refund can be confirmed until the collection is verified.
         refund = s["actions"][CONFIRM_MANUAL_REFUND]
-        self.assertTrue(refund["eligible"])
-        self.assertEqual(refund["max_amount"], "16500.00")
+        self.assertFalse(refund["eligible"])
+        self.assertEqual(refund["reason"], "collection_not_verified")
+        self.assertEqual(s["manual_refundable_amount"], "0.00")
+        verified = self.summary({**row, "staff_verified_amount": Decimal("16500.00")}, [payment()])[
+            "actions"
+        ][CONFIRM_MANUAL_REFUND]
+        self.assertTrue(verified["eligible"])
+        self.assertEqual(verified["max_amount"], "16500.00")
+
+    def test_cash_refund_is_limited_to_the_verified_cash(self):
+        row = sale(
+            financial_class="returned",
+            collected_amount=Decimal("16500.00"),
+            net_amount=Decimal("16500.00"),
+            staff_verified_amount=Decimal("5000.00"),
+        )
+        s = self.summary(row, [payment()])
+        self.assertEqual(s["actions"][CONFIRM_MANUAL_REFUND]["max_amount"], "5000.00")
+        self.assertEqual(s["manual_refundable_amount"], "5000.00")
 
     def test_full_refund_leaves_nothing_refundable(self):
         row = sale(
-            financial_class="returned", collected_amount=Decimal("16500.00"), has_refund_record=True
+            financial_class="returned",
+            collected_amount=Decimal("16500.00"),
+            has_refund_record=True,
+            staff_verified_amount=Decimal("16500.00"),
         )
         refund = payment(
             kind="refund",
@@ -267,7 +292,10 @@ class FinancialSummaryTests(SimpleTestCase):
 
     def test_partial_refund_limits_the_next_refund(self):
         row = sale(
-            financial_class="returned", collected_amount=Decimal("16500.00"), has_refund_record=True
+            financial_class="returned",
+            collected_amount=Decimal("16500.00"),
+            has_refund_record=True,
+            staff_verified_amount=Decimal("16500.00"),
         )
         refund = payment(
             kind="refund",
@@ -296,8 +324,16 @@ class FinancialSummaryTests(SimpleTestCase):
         self.assertEqual(s["verified_collected_amount"], "8520.00")
         self.assertEqual(s["payments_to_verify"], 0)
         self.assertFalse(s["actions"][CONFIRM_MANUAL_REFUND]["eligible"])
+        self.assertEqual(
+            s["actions"][CONFIRM_MANUAL_REFUND]["reason"], "online_refund_through_gateway"
+        )
+        # online payments are never confirmed by staff: gateway evidence verifies them (D-A)
         self.assertFalse(s["actions"][CONFIRM_COLLECTION]["eligible"])
-        self.assertEqual(s["actions"][CONFIRM_COLLECTION]["reason"], "nothing_outstanding")
+        self.assertEqual(s["actions"][CONFIRM_COLLECTION]["reason"], "not_cash_on_delivery")
+        self.assertFalse(s["collection_verification"]["applies"])
+        self.assertEqual(
+            s["collection_verification"]["reason"], "online_payment_verified_automatically"
+        )
 
     def test_paid_flag_without_verified_amount_is_not_money_received(self):
         row = sale(

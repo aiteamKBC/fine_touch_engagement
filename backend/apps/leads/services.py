@@ -525,3 +525,78 @@ def cancel_follow_up(
             },
         )
     return opportunity
+
+
+# --- quotation request assignment (owner decision D-C, 2026-12-27) ---
+# A Super Admin names the employee who follows up a website quotation request, and when. The
+# assignment is the request's opportunity (one per request, open_channel_opportunity) with an open
+# follow-up owned by that employee, so it appears in their follow-up list and preview dialling.
+# No automatic rule exists: nobody is ever assigned without a person choosing them.
+class OpportunityClosed(Conflict):
+    code = "opportunity_closed"
+    default_message = "This quotation request is already closed."
+
+
+def assign_channel_follow_up(
+    actor,
+    opportunity_id: UUID,
+    *,
+    owner_id,
+    due_at: datetime,
+    expected_owner_id,
+    reason: str = "",
+    first: bool = False,
+    context: RequestContext | None = None,
+) -> Opportunity:
+    """Give a quotation request's opportunity (and its follow-up) to an employee who handles calls,
+    due at `due_at`. Refused when the request changed hands since the screen loaded it
+    (`expected_owner_id`), when the opportunity is closed, when the new owner is not eligible, or
+    when the new owner already has another open follow-up for the same customer. Audited:
+    `business.quote_assigned` (first assignment) or `business.quote_reassigned`."""
+    reason = _reason(reason, required=False)
+    from apps.accounts.selectors import active_users_with_permission
+
+    if not active_users_with_permission("calls", "handle_calls").filter(pk=owner_id).exists():
+        raise OwnerNotEligible(fields={"owner_id": ["owner_not_eligible"]})
+    due_at = validate_follow_up_due(due_at, now=timezone.now(), field="due_at")
+    with transaction.atomic():
+        opportunity = Opportunity.objects.select_for_update().filter(pk=opportunity_id).first()
+        if opportunity is None:
+            raise NotFound()
+        if opportunity.kind != v.KIND_QUOTE_REQUEST or not opportunity.channel_reference:
+            raise DomainError(code="not_quote_request")
+        if opportunity.status != v.OPEN:
+            raise OpportunityClosed()
+        if str(opportunity.owner_id) != str(expected_owner_id):
+            raise FollowUpChanged()
+        if opportunity.customer_id is not None:
+            _lock_follow_ups(owner_id, opportunity.customer_id)
+            existing = selectors.open_follow_up_of_customer(owner_id, opportunity.customer_id)
+            if existing is not None and existing.pk != opportunity.pk:
+                raise FollowUpExists(fields={"follow_up_id": [str(existing.pk)]})
+        previous_owner = opportunity.owner_id
+        previous_due = opportunity.follow_up_due_at
+        opportunity.owner_id = owner_id
+        opportunity.follow_up_due_at = due_at
+        opportunity.follow_up_done_at = None
+        opportunity.save(
+            update_fields=["owner", "follow_up_due_at", "follow_up_done_at", "updated_at"]
+        )
+        audit.record(
+            "business.quote_assigned" if first else "business.quote_reassigned",
+            actor=actor,
+            target=opportunity,
+            context=context,
+            metadata={
+                "channel": opportunity.channel_id,
+                "channel_reference": opportunity.channel_reference,
+                "previous_owner_id": None if first else str(previous_owner),
+                "owner_id": str(owner_id),
+                "previous_due_at": (
+                    None if first or previous_due is None else previous_due.isoformat()
+                ),
+                "due_at": due_at.isoformat(),
+                "reason": reason,
+            },
+        )
+    return opportunity

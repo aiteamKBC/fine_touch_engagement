@@ -386,4 +386,13 @@ def follow_up_payload(opportunity, now: datetime) -> dict:
         "follow_up_done_at": opportunity.follow_up_done_at,
         "overdue": bool(due and opportunity.follow_up_done_at is None and due < now),
         "created_at": opportunity.created_at,
+        # A website quotation request assigned to the employee (D-C): its record key, which the
+        # assigned employee may open (business QuoteDetailView).
+        "quote_key": (
+            f"{opportunity.channel_id}:quote:{opportunity.channel_reference}"
+            if opportunity.kind == "quote_request"
+            and opportunity.channel_id
+            and opportunity.channel_reference
+            else None
+        ),
     }

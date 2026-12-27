@@ -67,8 +67,14 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
         },
         "collectionBasis": {
             "gateway_verified": "Verified by payment gateway",
+            "staff_verified": "Cash collection verified by staff",
             "historical_ledger": "Historical record",
             "recorded_unverified": "Not verified",
+        },
+        "verificationStatus": {
+            "unverified": "Not verified",
+            "partially_verified": "Partially verified",
+            "verified": "Verified",
         },
         "accountStatus": {
             "active": "Active",
@@ -140,8 +146,14 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
         },
         "collectionBasis": {
             "gateway_verified": "متحقق منه عبر بوابة الدفع",
+            "staff_verified": "تحصيل نقدي متحقق منه من الموظفين",
             "historical_ledger": "سجل تاريخي",
             "recorded_unverified": "غير متحقق منه",
+        },
+        "verificationStatus": {
+            "unverified": "غير متحقق منه",
+            "partially_verified": "متحقق منه جزئيًا",
+            "verified": "متحقق منه",
         },
         "accountStatus": {
             "active": "نشط",

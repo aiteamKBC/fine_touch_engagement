@@ -79,7 +79,16 @@ class SalesQuery(ListQuery):
         choices=selectors.PAYMENT_BASES, required=False, allow_blank=True
     )
     collection = serializers.ChoiceField(
-        choices=("completed_collected", "refund_review"), required=False, allow_blank=True
+        choices=(
+            "completed_collected",
+            "refund_review",
+            "staff_verified",
+            "partially_verified",
+            "staff_verified_orders",
+            "verified_not_recorded",
+        ),
+        required=False,
+        allow_blank=True,
     )
     open_only = serializers.BooleanField(required=False, default=False)
     # Product 360: one channel product (orders with a line of it, its buyers, its quotations).
@@ -284,3 +293,40 @@ class HistoricalCorrection(serializers.Serializer):
         if any(isinstance(v, (dict, list)) for v in value.values()):
             raise serializers.ValidationError("invalid_value")
         return value
+
+
+class CollectionVerificationInput(serializers.Serializer):
+    """A staff cash collection confirmation (D-A; API_CONTRACTS §6.3a). The recording employee is
+    the authenticated user, never a field; values are validated by the service."""
+
+    request_key = serializers.UUIDField()
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    collected_at = serializers.DateTimeField()
+    collected_by_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    collector_name = serializers.CharField(
+        max_length=200, allow_blank=True, required=False, default=""
+    )
+    reference = serializers.CharField(max_length=200, allow_blank=True)
+    note = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
+
+
+class CollectionVerificationCreate(CollectionVerificationInput):
+    # The staff-verified amount the screen showed: refused when another confirmation changed it.
+    expected_verified_amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True, default=None
+    )
+
+
+class CollectionVerificationCorrection(serializers.Serializer):
+    reason = serializers.CharField(max_length=500, allow_blank=True)
+    replacement = CollectionVerificationInput(required=False, allow_null=True, default=None)
+
+
+class QuoteAssignment(serializers.Serializer):
+    """Assign or reassign a quotation request (D-C). `expected_owner_id` is the owner the screen
+    showed (null when it showed the request as awaiting assignment)."""
+
+    owner_id = serializers.UUIDField()
+    due_at = serializers.DateTimeField()
+    expected_owner_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    reason = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
