@@ -44,6 +44,7 @@ import {
 } from "../../features/users/api";
 import { isAppLanguage } from "../../i18n";
 import { BUSINESS_TIME_ZONE, formatDateTime } from "../../lib/format";
+import { WorkHandoverCard } from "../crm/WorkHandover";
 
 const STATUS_TONE: Record<AccountStatus, "green" | "sky" | "amber" | "red"> = {
   active: "green",
@@ -605,6 +606,8 @@ export function UserDetailView({
         )}
         {isSelf && <p className="mt-4 text-sm text-fg-muted">{t("users.selfNote")}</p>}
       </Card>
+
+      {!isSelf && u.role === "agent" && <WorkHandoverCard userId={u.id} />}
 
       {canCalls && u.role === "agent" && drill && (
         <Card title={t("users.activity")}>

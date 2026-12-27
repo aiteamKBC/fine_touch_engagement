@@ -48,6 +48,7 @@ import {
   fromBusinessInput,
   toBusinessInput,
 } from "../../lib/format";
+import { WorkHandoverSupervision } from "../crm/WorkHandover";
 
 const PAGE_SIZE = 25;
 const CALLBACK_STATES = ["active", "open", "reserved"] as const;
@@ -72,6 +73,7 @@ export function FollowUpsSupervisionPage() {
       <PageHeader title={t("supervision.title")} description={t("supervision.subtitle")} />
       <TeamFollowUps />
       <TeamCallbacks />
+      <WorkHandoverSupervision />
     </div>
   );
 }

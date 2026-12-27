@@ -44,7 +44,15 @@ import { unrecognised } from "../../lib/labels";
 const PAGE_SIZE = 10;
 
 export type CustomerTab =
-  "overview" | "orders" | "payments" | "contacts" | "notes" | "quotes" | "calls" | "activity";
+  | "overview"
+  | "orders"
+  | "salesDesk"
+  | "payments"
+  | "contacts"
+  | "notes"
+  | "quotes"
+  | "calls"
+  | "activity";
 
 /** Accessible tab strip (arrow keys follow the reading direction); scrolls on small screens. */
 export function ProfileTabs({
@@ -159,10 +167,10 @@ function Loading({ query }: { query: { error: unknown; isPending: boolean } }) {
   );
 }
 
-function Source({ code }: { code: string | null | undefined }) {
+function Source({ code, source }: { code: string | null | undefined; source?: string | null }) {
   const { t } = useTranslation();
-  return code ? (
-    <ChannelBadge code={code} />
+  return code || source === "engagement_center" ? (
+    <ChannelBadge code={code} source={source} />
   ) : (
     <span className="text-fg-muted">{t("crm.source.historical")}</span>
   );
@@ -232,7 +240,7 @@ export function CustomerOrders({
                     <DateText value={row.sale_date} />
                   </td>
                   <td>
-                    <Source code={row.channel_code} />
+                    <Source code={row.channel_code} source={row.source_system} />
                   </td>
                   {showSales && (
                     <td>
@@ -359,7 +367,7 @@ export function CustomerPayments({ customerId }: { customerId: string }) {
                       <Ltr>{row.sale_reference || t("crm.drill.openRecord")}</Ltr>
                     </RecordLink>
                     <p className="mt-1">
-                      <Source code={row.channel_code} />
+                      <Source code={row.channel_code} source={row.source_system} />
                     </p>
                   </td>
                   <td>
@@ -747,7 +755,7 @@ export function CustomerActivity({
                       {row.channel_code ? (
                         <ChannelBadge code={row.channel_code} />
                       ) : row.source_system === "engagement_center" ? (
-                        t("crm.source.engagement_center")
+                        <ChannelBadge code={null} source="engagement_center" />
                       ) : (
                         <ChannelBadge code={null} />
                       )}

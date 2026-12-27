@@ -67,6 +67,8 @@ import { formatDateTime, formatMoney } from "../../lib/format";
 import { BackLink } from "./CustomersPages";
 import { unrecognised } from "../../lib/labels";
 import { ExportButtons } from "../../features/crm/ExportButtons";
+import { orderIdFromSaleKey } from "../../features/orders/api";
+import { NativeSaleNotice } from "./OrdersPages";
 
 const PAGE_SIZE = 25;
 const ORDER_STATUSES = ["open", "completed", "cancelled", "returned", "unknown"] as const;
@@ -253,7 +255,7 @@ export function SalesPage() {
                         )}
                       </td>
                       <td>
-                        <ChannelBadge code={row.channel_code} />
+                        <ChannelBadge code={row.channel_code} source={row.source_system} />
                       </td>
                       <td>
                         {row.customer_id && canCustomers ? (
@@ -332,6 +334,10 @@ export function SaleDetailView({
   const query = useQuery({ queryKey: ["crm", "sale", saleKey], queryFn: () => fetchSale(saleKey) });
   const data = query.data;
   const sale = data?.sale;
+  // Orders created in the Engagement Center are managed on their order page (website-only
+  // financial actions do not apply to them).
+  const nativeOrderId =
+    sale?.source_system === "engagement_center" ? orderIdFromSaleKey(sale.sale_key) : null;
   const page = layout === "page";
   const heading = sale
     ? t("crm.sales.order", { reference: sale.source_reference || "—" })
@@ -351,6 +357,7 @@ export function SaleDetailView({
       {data && sale && (
         <div className={page ? "grid gap-6 xl:grid-cols-3" : "grid gap-6"}>
           <div className={page ? "space-y-6 xl:col-span-2" : "space-y-6"}>
+            {nativeOrderId && <NativeSaleNotice orderId={nativeOrderId} />}
             {data.identity_review && <SaleReviewNotice review={data.identity_review} />}
             {sale.removed_at_source && (
               <Alert tone="warning">{t("crm.sales.removedAtSource")}</Alert>
@@ -365,7 +372,7 @@ export function SaleDetailView({
             <Card
               title={
                 <span className="flex flex-wrap items-center gap-2">
-                  <ChannelBadge code={sale.channel_code} />
+                  <ChannelBadge code={sale.channel_code} source={sale.source_system} />
                   <OrderStatusBadge status={sale.order_status} />
                   <PaymentStatusBadge status={sale.payment_status} />
                   {sale.is_test && <TestBadge />}
@@ -450,7 +457,7 @@ export function SaleDetailView({
               </dl>
             </Card>
 
-            {data.financial && (
+            {data.financial && !nativeOrderId && (
               <OrderFinancial saleKey={saleKey} financial={data.financial} methodLabel={method} />
             )}
 
@@ -739,7 +746,7 @@ export function PaymentsPage() {
                         </RecordLink>
                       </td>
                       <td>
-                        <ChannelBadge code={row.channel_code} />
+                        <ChannelBadge code={row.channel_code} source={row.source_system} />
                       </td>
                       <td>
                         {t(`crm.paymentKind.${row.kind}`, {
@@ -823,7 +830,7 @@ export function PaymentDetailView({ paymentKey }: { paymentKey: string }) {
           <Card
             title={
               <span className="flex flex-wrap items-center gap-2">
-                <ChannelBadge code={payment.channel_code} />
+                <ChannelBadge code={payment.channel_code} source={payment.source_system} />
                 <PaymentStatusBadge status={payment.payment_status} />
                 <CollectionBasisBadge basis={payment.verification} />
                 {payment.is_test && <TestBadge />}

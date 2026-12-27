@@ -43,6 +43,7 @@ import { RecordLink } from "../../features/crm/drill";
 import { BackLink } from "./CustomersPages";
 import { unrecognised } from "../../lib/labels";
 import { QuoteAssignmentCard } from "./QuoteAssignment";
+import { OpportunityPipelineCard } from "./OpportunityPipeline";
 
 const PAGE_SIZE = 25;
 
@@ -540,6 +541,8 @@ export function OpportunityDetailView({ opportunityId }: { opportunityId: string
             </dl>
             <p className="ui-hint mt-4">{t("crm.opportunities.valueNote")}</p>
           </Card>
+
+          <OpportunityPipelineCard data={data} />
 
           <Card title={t("crm.opportunities.quotes")}>
             {data.quote_requests.length === 0 ? (

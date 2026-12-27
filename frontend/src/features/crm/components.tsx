@@ -56,8 +56,21 @@ export function Ltr({ children }: { children: ReactNode }) {
   );
 }
 
-export function ChannelBadge({ code }: { code: string | null | undefined }) {
+/**
+ * Where a record comes from: its website channel, direct sales (orders created by employees in the
+ * Engagement Center, source "engagement_center") or the historical data.
+ */
+export function ChannelBadge({
+  code,
+  source,
+}: {
+  code: string | null | undefined;
+  source?: string | null;
+}) {
   const { channelName } = useChannel();
+  if (!code && source === "engagement_center") {
+    return <Badge tone="sky">{channelName("direct")}</Badge>;
+  }
   return <Badge tone={code ? "sky" : "neutral"}>{channelName(code)}</Badge>;
 }
 

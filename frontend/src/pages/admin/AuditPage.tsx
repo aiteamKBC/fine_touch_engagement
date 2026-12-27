@@ -19,6 +19,8 @@ const ACTION_GROUPS = [
   ["recordings.", "recordings"],
   ["quality.", "quality"],
   ["business.", "business"],
+  ["orders.", "orders"],
+  ["leads.", "leads"],
   ["channel_sync.", "channel_sync"],
 ] as const;
 

@@ -66,12 +66,16 @@ class QualifyingPurchaseTests(SimpleTestCase):
     def test_website_orders_and_historical_sales_are_counted_apart(self):
         figures = squash(finance.figures_sql())
         self.assertIn(
-            "FILTER (WHERE NOT s.is_register_record AND s.source_system <> 'historical_import'))::int AS website_orders",
+            "FILTER (WHERE NOT s.is_register_record AND s.source_system NOT IN ('historical_import', 'engagement_center')))::int AS website_orders",
             figures,
         )
         self.assertIn(
             "FILTER (WHERE s.is_order AND s.source_system = 'historical_import'))::int AS historical_sales",
             figures,
+        )
+        # Native Engagement Center orders (B041) are counted apart from both.
+        self.assertIn(
+            "FILTER (WHERE s.source_system = 'engagement_center'))::int AS direct_orders", figures
         )
 
     def test_payment_lists_and_figures_share_one_collection_rule(self):

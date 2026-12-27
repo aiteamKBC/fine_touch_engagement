@@ -66,6 +66,7 @@ Until the e-commerce adapter exists, caller identification and lead registration
 | 2026-12-14 | Created and approved | Owner prompt "Pre-Telecom Integration Implementation" §3–§4. |
 | 2026-12-15 | **Partially superseded by [B039](./B039-central-crm-database-and-historical-customer-and-sales-import.md)** for historical customers and sales only | Owner prompt "Phase 1: Historical Data Import and Central CRM Database Foundation" (2026-12-15): the Engagement Center database is the central CRM and imports the historical Excel records itself. Previous decision kept: historical records belonged to the e-commerce platform. Live e-commerce customers and orders stay governed by this BRD. |
 | 2026-12-15 | Direction noted, no change yet | Owner prompt "Phase 1 — Final Closeout": the central CRM will consolidate e-commerce and catalogue data with selective two-way synchronisation (notably customer creation and updates); ownership of live customers and orders is to be decided in Phase 2 ([B039](./B039-central-crm-database-and-historical-customer-and-sales-import.md) §4a). Until then this BRD stands for live data. |
+| 2026-12-27 | Revised by **B041** for direct sales: the Engagement Center is the system of record for the sales it creates (quotations, reservations, orders, collections, refunds, service cases); website orders, payments and stock stay website-owned | Owner prompt "Complete Business Capability Implementation" |
 
 ## 14. Implementation and verification status
 **Implemented 2026-12-14:**

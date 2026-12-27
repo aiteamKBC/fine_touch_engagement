@@ -65,6 +65,18 @@ class Opportunity(models.Model):
     follow_up_due_at = models.DateTimeField(null=True, blank=True)
     follow_up_done_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
+    # Pipeline (B041 §5, leads.0004): stage while open; won/lost outcome. `outcome_reference` is
+    # the native order's sale key for a won opportunity; `lost_reason` is required when lost.
+    stage = models.CharField(max_length=20, default=v.STAGE_NEW, db_default=v.STAGE_NEW)
+    estimated_value = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    lost_reason = models.CharField(max_length=30, blank=True, default="", db_default="")
+    close_note = models.CharField(
+        max_length=v.CLOSE_NOTE_MAX_LENGTH, blank=True, default="", db_default=""
+    )
+    outcome_reference = models.CharField(max_length=220, blank=True, default="", db_default="")
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -115,6 +127,16 @@ class Opportunity(models.Model):
                 fields=["channel", "channel_reference"],
                 condition=~Q(channel_reference=""),
                 name="leads_opp_one_per_channel_record",
+            ),
+            models.CheckConstraint(condition=Q(stage__in=v.STAGES), name="leads_opp_stage_valid"),
+            models.CheckConstraint(
+                condition=(Q(status=v.LOST) & Q(lost_reason__in=v.LOST_REASONS))
+                | (~Q(status=v.LOST) & Q(lost_reason="")),
+                name="leads_opp_lost_reason_consistent",
+            ),
+            models.CheckConstraint(
+                condition=Q(estimated_value__isnull=True) | Q(estimated_value__gte=0),
+                name="leads_opp_estimated_value_not_negative",
             ),
             # Retry safety: a call yields at most one opportunity.
             models.UniqueConstraint(

@@ -1,0 +1,221 @@
+"""Input validation of the native sales API (shape only; business rules live in the services)."""
+
+from rest_framework import serializers
+
+from apps.leads import vocabulary as lv
+from apps.orders import handover
+from apps.orders import vocabulary as v
+
+MONEY = {"max_digits": 12, "decimal_places": 2, "required": False, "allow_null": True}
+
+
+class LineIn(serializers.Serializer):
+    product_key = serializers.CharField(required=False, allow_blank=True, max_length=220)
+    variant_key = serializers.CharField(required=False, allow_blank=True, max_length=220)
+    title = serializers.CharField(required=False, allow_blank=True, max_length=v.TITLE_MAX)
+    description = serializers.CharField(
+        required=False, allow_blank=True, max_length=v.SHORT_TEXT_MAX
+    )
+    quantity = serializers.IntegerField(min_value=1, max_value=v.MAX_QUANTITY)
+    unit_price = serializers.DecimalField(min_value=0, **MONEY)
+    discount_amount = serializers.DecimalField(min_value=0, **MONEY)
+
+
+class PricedIn(serializers.Serializer):
+    lines = LineIn(many=True, required=False)
+    discount_amount = serializers.DecimalField(min_value=0, **MONEY)
+    delivery_charge = serializers.DecimalField(min_value=0, **MONEY)
+    notes = serializers.CharField(required=False, allow_blank=True, max_length=v.TEXT_MAX)
+    sales_channel = serializers.ChoiceField(choices=v.SALES_CHANNELS, required=False)
+
+
+class DocumentCreate(PricedIn):
+    request_key = serializers.UUIDField()
+    customer_id = serializers.UUIDField()
+    opportunity_id = serializers.UUIDField(required=False, allow_null=True)
+    responsible_id = serializers.UUIDField(required=False, allow_null=True)
+    sales_channel = serializers.ChoiceField(choices=v.SALES_CHANNELS)
+    lines = LineIn(many=True)
+
+
+class QuotationCreate(DocumentCreate):
+    valid_until = serializers.DateField(required=False, allow_null=True)
+
+
+class QuotationUpdate(PricedIn):
+    expected_version = serializers.IntegerField(min_value=1)
+    valid_until = serializers.DateField(required=False, allow_null=True)
+    lines = LineIn(many=True)
+
+
+class Transition(serializers.Serializer):
+    status = serializers.CharField(max_length=30)
+    expected_version = serializers.IntegerField(min_value=1)
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=v.SHORT_TEXT_MAX)
+
+
+class ReservationTransition(Transition):
+    reserved_until = serializers.DateTimeField(required=False, allow_null=True)
+
+
+class Revise(PricedIn):
+    request_key = serializers.UUIDField()
+    expected_version = serializers.IntegerField(min_value=1)
+
+
+class Convert(serializers.Serializer):
+    request_key = serializers.UUIDField()
+    expected_version = serializers.IntegerField(min_value=1)
+    delivery_address = serializers.CharField(
+        required=False, allow_blank=True, max_length=v.SHORT_TEXT_MAX
+    )
+    scheduled_delivery_date = serializers.DateField(required=False, allow_null=True)
+
+
+class Reassign(serializers.Serializer):
+    responsible_id = serializers.UUIDField()
+    expected_version = serializers.IntegerField(min_value=1)
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=v.SHORT_TEXT_MAX)
+
+
+class OrderCreate(DocumentCreate):
+    delivery_address = serializers.CharField(
+        required=False, allow_blank=True, max_length=v.SHORT_TEXT_MAX
+    )
+    scheduled_delivery_date = serializers.DateField(required=False, allow_null=True)
+
+
+class OrderUpdate(PricedIn):
+    expected_version = serializers.IntegerField(min_value=1)
+    delivery_address = serializers.CharField(
+        required=False, allow_blank=True, max_length=v.SHORT_TEXT_MAX
+    )
+    scheduled_delivery_date = serializers.DateField(required=False, allow_null=True)
+
+
+class ReservationCreate(DocumentCreate):
+    status = serializers.ChoiceField(
+        choices=(v.R_INQUIRY, v.R_REQUESTED, v.R_CONFIRMED), required=False
+    )
+    reserved_until = serializers.DateTimeField(required=False, allow_null=True)
+    quotation_id = serializers.UUIDField(required=False, allow_null=True)
+
+
+class PaymentIn(serializers.Serializer):
+    request_key = serializers.UUIDField()
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
+    method = serializers.ChoiceField(choices=v.PAYMENT_METHODS)
+    received_at = serializers.DateTimeField(required=False, allow_null=True)
+    reference = serializers.CharField(required=False, allow_blank=True, max_length=v.REFERENCE_MAX)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=v.SHORT_TEXT_MAX)
+
+
+class VerifyIn(serializers.Serializer):
+    note = serializers.CharField(required=False, allow_blank=True, max_length=v.SHORT_TEXT_MAX)
+
+
+class VoidIn(serializers.Serializer):
+    reason = serializers.CharField(max_length=v.SHORT_TEXT_MAX)
+    replacement = PaymentIn(required=False, allow_null=True)
+
+
+class RefundIn(serializers.Serializer):
+    request_key = serializers.UUIDField()
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
+    method = serializers.ChoiceField(choices=v.PAYMENT_METHODS)
+    reason = serializers.CharField(max_length=v.SHORT_TEXT_MAX)
+
+
+class RefundTransition(serializers.Serializer):
+    status = serializers.ChoiceField(
+        choices=(v.REFUND_INITIATED, v.REFUND_COMPLETED, v.REFUND_CANCELLED)
+    )
+    reference = serializers.CharField(required=False, allow_blank=True, max_length=v.REFERENCE_MAX)
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=v.SHORT_TEXT_MAX)
+
+
+class CaseCreate(serializers.Serializer):
+    request_key = serializers.UUIDField()
+    customer_id = serializers.UUIDField()
+    order_id = serializers.UUIDField(required=False, allow_null=True)
+    sale_key = serializers.CharField(required=False, allow_blank=True, max_length=220)
+    category = serializers.ChoiceField(choices=v.CASE_CATEGORIES)
+    priority = serializers.ChoiceField(choices=v.CASE_PRIORITIES, required=False)
+    subject = serializers.CharField(max_length=v.TITLE_MAX)
+    description = serializers.CharField(required=False, allow_blank=True, max_length=v.TEXT_MAX)
+    owner_id = serializers.UUIDField(required=False, allow_null=True)
+    due_at = serializers.DateTimeField(required=False, allow_null=True)
+
+
+class CaseUpdate(serializers.Serializer):
+    expected_version = serializers.IntegerField(min_value=1)
+    priority = serializers.ChoiceField(choices=v.CASE_PRIORITIES, required=False)
+    owner_id = serializers.UUIDField(required=False, allow_null=True)
+    due_at = serializers.DateTimeField(required=False, allow_null=True)
+    subject = serializers.CharField(required=False, max_length=v.TITLE_MAX)
+    description = serializers.CharField(required=False, allow_blank=True, max_length=v.TEXT_MAX)
+
+
+class CaseStatus(serializers.Serializer):
+    status = serializers.ChoiceField(choices=v.CASE_STATUSES)
+    expected_version = serializers.IntegerField(min_value=1)
+    resolution = serializers.CharField(required=False, allow_blank=True, max_length=v.TEXT_MAX)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=v.TEXT_MAX)
+
+
+class CaseNote(serializers.Serializer):
+    body = serializers.CharField(max_length=v.TEXT_MAX)
+
+
+class Pipeline(serializers.Serializer):
+    expected_stage = serializers.ChoiceField(choices=lv.STAGES)
+    stage = serializers.ChoiceField(choices=lv.STAGES, required=False)
+    estimated_value = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=0, required=False, allow_null=True
+    )
+    clear_estimated_value = serializers.BooleanField(required=False, default=False)
+
+
+class Lose(serializers.Serializer):
+    reason = serializers.ChoiceField(choices=lv.LOST_REASONS)
+    note = serializers.CharField(
+        required=False, allow_blank=True, max_length=lv.CLOSE_NOTE_MAX_LENGTH
+    )
+
+
+class Transfer(serializers.Serializer):
+    from_user_id = serializers.UUIDField()
+    to_user_id = serializers.UUIDField()
+    kinds = serializers.ListField(
+        child=serializers.ChoiceField(choices=handover.KINDS), required=False, allow_empty=True
+    )
+    reason = serializers.CharField(max_length=v.SHORT_TEXT_MAX)
+
+
+class Profile(serializers.Serializer):
+    acquisition_channel = serializers.ChoiceField(choices=("", *v.ACQUISITION_CHANNELS))
+    acquisition_note = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+
+class ListQuery(serializers.Serializer):
+    page = serializers.IntegerField(required=False, min_value=1, default=1)
+    page_size = serializers.IntegerField(required=False, min_value=1, max_value=100, default=25)
+    status = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    customer_id = serializers.UUIDField(required=False, allow_null=True)
+    responsible_id = serializers.UUIDField(required=False, allow_null=True)
+    mine = serializers.BooleanField(required=False, default=False)
+    q = serializers.CharField(required=False, allow_blank=True, max_length=100)
+
+
+class OrderListQuery(ListQuery):
+    awaiting_fulfilment = serializers.BooleanField(required=False, default=False)
+
+
+class CaseListQuery(ListQuery):
+    priority = serializers.ChoiceField(choices=v.CASE_PRIORITIES, required=False)
+    overdue = serializers.BooleanField(required=False, default=False)
+
+
+class PeriodQuery(serializers.Serializer):
+    date_from = serializers.DateField(required=False, allow_null=True, default=None)
+    date_to = serializers.DateField(required=False, allow_null=True, default=None)

@@ -12,7 +12,8 @@ Impact: one view redefined in place (CREATE OR REPLACE VIEW, same columns and ty
 view). No table, row, permission, constraint, index, function or trigger is created, changed or
 removed; no business data is read or written. Reverse restores the previous definition exactly.
 
-Status: PREPARED, NOT APPLIED (apply only through the guarded procedure, ENVIRONMENTS.md §4).
+Status: APPLIED in production (status correction 2026-12-18, read-only check of django_migrations;
+recorded here 2026-12-27). Originally prepared, not applied.
 """
 
 from django.db import migrations

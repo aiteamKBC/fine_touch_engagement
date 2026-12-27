@@ -43,13 +43,23 @@ def channels() -> list[dict]:
 # quotations, reviews) match nothing under it, which is exact: the history has none.
 WEBSITES_SCOPE = "websites"
 HISTORICAL_SCOPE = "historical"
+# Native Engagement Center sales only (B041, 2026-12-27): orders employees create in the CRM.
+# They have no website channel (channel_code NULL, source `engagement_center`); "all" includes
+# them, a website channel or `websites` excludes them, `historical` excludes them.
+DIRECT_SCOPE = "direct"
+# Source of a sale as figures group it: its website channel, `direct` for native sales,
+# `historical` for the history (alias s).
+SOURCE_KEY = (
+    "coalesce(s.channel_code, CASE WHEN s.source_system = 'engagement_center' "
+    "THEN 'direct' ELSE 'historical' END)"
+)
 
 
 def validate_channel(value: str | None) -> str | None:
     value = (value or "").strip()
     if value in ("", "all"):
         return None
-    if value in (WEBSITES_SCOPE, HISTORICAL_SCOPE):
+    if value in (WEBSITES_SCOPE, HISTORICAL_SCOPE, DIRECT_SCOPE):
         return value
     if value not in {c["code"] for c in channels()}:
         raise DomainError(code="invalid_channel", fields={"channel": ["invalid_channel"]})
@@ -134,6 +144,8 @@ def sale_filter(
         clauses.append(f"NOT {alias}.is_test")
     if channel == HISTORICAL_SCOPE:
         clauses.append(f"{alias}.source_system = 'historical_import'")
+    elif channel == DIRECT_SCOPE:
+        clauses.append(f"{alias}.source_system = '{finance.NATIVE}'")
     elif channel == WEBSITES_SCOPE:
         clauses.append(f"{alias}.channel_code IS NOT NULL")
     elif channel:
@@ -320,7 +332,7 @@ def buyers_sql(where: str) -> str:
                       sum(s.net_amount) AS value,
                       (count(*) FILTER (WHERE s.net_amount IS NULL))::int AS without_amount,
                       min(s.sale_date) AS first_purchase_date, max(s.sale_date) AS last_purchase_date,
-                      array_agg(DISTINCT coalesce(s.channel_code, 'historical')) AS sources
+                      array_agg(DISTINCT {SOURCE_KEY}) AS sources
                  FROM {FACTS} s WHERE {where} AND s.is_qualifying_purchase GROUP BY s.customer_id"""
 
 
@@ -334,6 +346,8 @@ def directory_scope(channel: str | None, source: str = SOURCE_ALL, alias: str = 
         )
     if channel == WEBSITES_SCOPE or (not channel and source == SOURCE_CHANNELS):
         return f"cardinality({alias}.channel_codes) > 0"
+    if channel == DIRECT_SCOPE:
+        return f"EXISTS (SELECT 1 FROM unified.sale ns WHERE ns.customer_id = {alias}.customer_id AND ns.source_system = '{finance.NATIVE}')"
     return f"(%(channel)s::text IS NULL OR %(channel)s::text = ANY ({alias}.channel_codes))"
 
 
@@ -460,13 +474,13 @@ def dashboard(
     )
     figures = totals(channel=channel, source=source, date_from=date_from, date_to=date_to)
     by_source = _grouped(
-        f"""SELECT coalesce(s.channel_code, 'historical') AS source, {figures_sql()}
+        f"""SELECT {SOURCE_KEY} AS source, {figures_sql()}
               FROM {FACTS} s WHERE {where} GROUP BY 1 ORDER BY 1""",
         params,
     )
     monthly = rows(
         f"""SELECT to_char(date_trunc('month', s.sale_date), 'YYYY-MM') AS month,
-                   coalesce(s.channel_code, 'historical') AS source,
+                   {SOURCE_KEY} AS source,
                    coalesce(sum(s.net_amount), 0) AS order_value,
                    coalesce(sum(s.net_amount) FILTER (WHERE s.financial_class = 'confirmed'), 0) AS confirmed_sales_value,
                    (count(*) FILTER (WHERE s.financial_class = 'confirmed'))::int AS confirmed_sales,
@@ -578,7 +592,7 @@ def sales_report(*, channel, source, date_from, date_to, group: str) -> dict:
         params,
     )
     by_source = _grouped(
-        f"SELECT coalesce(s.channel_code, 'historical') AS source, {figures_sql()} FROM {FACTS} s WHERE {where} GROUP BY 1 ORDER BY 1",
+        f"SELECT {SOURCE_KEY} AS source, {figures_sql()} FROM {FACTS} s WHERE {where} GROUP BY 1 ORDER BY 1",
         params,
     )
     by_payment_method = rows(
@@ -1306,7 +1320,17 @@ def customer_profile(
     return result
 
 
-TIMELINE_ENTRY_TYPES = ("sale", "quote_request", "opportunity", "call_outcome")
+# Native quotations, reservations and service cases (B041, unified.0005) appear with source
+# `engagement_center`; native orders appear as sales.
+TIMELINE_ENTRY_TYPES = (
+    "sale",
+    "quote_request",
+    "opportunity",
+    "call_outcome",
+    "quotation",
+    "reservation",
+    "service_case",
+)
 
 
 def customer_timeline(
@@ -1322,7 +1346,9 @@ def customer_timeline(
             WHERE t.customer_id = %(id)s
               AND (%(channel)s::text IS NULL OR t.channel_code = %(channel)s::text
                    OR (%(channel)s::text = 'historical' AND t.source_system = 'historical_import')
-                   OR (%(channel)s::text = 'websites' AND t.channel_code IS NOT NULL))
+                   OR (%(channel)s::text = 'websites' AND t.channel_code IS NOT NULL)
+                   OR (%(channel)s::text = 'direct' AND t.source_system = 'engagement_center'
+                       AND t.entry_type IN ('sale', 'quotation', 'reservation')))
               AND (%(entry_type)s::text IS NULL OR t.entry_type = %(entry_type)s::text)
             ORDER BY t.occurred_at DESC NULLS LAST, t.entry_key""",
         {"id": customer_id, "channel": channel, "entry_type": entry_type},
@@ -1618,6 +1644,7 @@ def opportunities(*, channel, status=None, customer_id=None, page=1, page_size=2
         f"""SELECT o.id, o.kind, o.status, o.source_channel, o.channel_code, o.customer_id,
                    coalesce(nullif(c.full_name, ''), nullif(c.organization_name, '')) AS customer_name,
                    o.interest_summary, o.follow_up_due_at, o.follow_up_done_at, o.created_at,
+                   o.stage, o.estimated_value, o.lost_reason,
                    count(*) OVER () AS _total
               FROM public.leads_opportunity o LEFT JOIN crm.customer c ON c.id = o.customer_id
              WHERE {where} ORDER BY o.created_at DESC, o.id""",
@@ -1636,6 +1663,7 @@ def opportunity_detail(opportunity_id) -> dict:
                   coalesce(nullif(c.full_name, ''), nullif(c.organization_name, '')) AS customer_name,
                   o.contact_name, o.interest_summary, o.follow_up_due_at, o.follow_up_done_at,
                   o.closed_at, o.created_at, o.updated_at, o.is_test,
+                  o.stage, o.estimated_value, o.lost_reason, o.close_note, o.outcome_reference,
                   ow.full_name AS owner_name, cb.full_name AS created_by_name, o.origin_call_id
              FROM public.leads_opportunity o
              LEFT JOIN crm.customer c ON c.id = o.customer_id

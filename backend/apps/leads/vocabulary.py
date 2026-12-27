@@ -63,3 +63,26 @@ REGISTRATION_STATES = (REGISTERED, PENDING, NOT_REGISTERED_TEST)
 SUPERVISION_REASON_MAX_LENGTH = 500
 # Follow-up list states (operations): due before now / due today (Cairo) / later.
 FOLLOW_UP_STATES = ("overdue", "today", "upcoming", "all")
+
+# Pipeline stages of an open opportunity (B041 §5, 2026-12-27). Separate from `status`: a stage
+# describes progress while the opportunity is open; closing sets status won or lost.
+STAGE_NEW = "new"
+STAGE_CONTACTED = "contacted"
+STAGE_QUALIFIED = "qualified"
+STAGE_PROPOSAL = "proposal"  # a quotation was prepared or sent
+STAGE_NEGOTIATION = "negotiation"
+STAGES = (STAGE_NEW, STAGE_CONTACTED, STAGE_QUALIFIED, STAGE_PROPOSAL, STAGE_NEGOTIATION)
+
+# Closing (BD-10 default): `won` is set automatically when a native order is created from the
+# opportunity (or from its quotation); `lost` is set by staff with one of these reasons.
+LOST_REASONS = (
+    "price",
+    "availability",
+    "delivery_time",
+    "competitor",
+    "no_response",
+    "changed_mind",
+    "duplicate",
+    "other",
+)
+CLOSE_NOTE_MAX_LENGTH = 500

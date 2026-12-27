@@ -9,6 +9,7 @@ rev. 2026-12-12), T018 (same origin), T017 + B009 (Arabic default), B010 (UTC st
 
 from pathlib import Path
 
+from celery.schedules import crontab
 from django.utils.translation import gettext_lazy as _
 
 from config.env import (
@@ -67,6 +68,9 @@ INSTALLED_APPS = [
     "apps.channel_sync",
     "apps.unified",
     "apps.business",
+    # Native Engagement Center sales and customer service (B041/T029, owner prompt "Complete
+    # Business Capability Implementation", 2026-12-27).
+    "apps.orders",
 ]
 
 # --- Telephony (T011/T021/T025) -----------------------------------------------------------
@@ -101,6 +105,14 @@ CALL_CENTER = {
 # this switch; until both, the qualification only evaluates and writes nothing
 # (apps.business.lifecycle).
 CRM_CHANNEL_LIFECYCLE_ENABLED = env_bool("FTEC_CRM_CHANNEL_LIFECYCLE_ENABLED", default=False)
+
+# --- Native sales discount ceiling (B041 BD-5; owner prompt "Final Release Closure", 2026-12-27)
+# Whole percent of a quotation's, reservation's or order's list value that discounts and agreed
+# prices below the catalogue price may remove together (apps.orders.pricing). 0, the default,
+# allows no reduction by anyone until the owner approves a figure. Values outside 0-100 are refused.
+FTEC_ORDERS_DISCOUNT_LIMIT_PERCENT = env_int("FTEC_ORDERS_DISCOUNT_LIMIT_PERCENT", 0)
+if not 0 <= FTEC_ORDERS_DISCOUNT_LIMIT_PERCENT <= 100:
+    raise ValueError("FTEC_ORDERS_DISCOUNT_LIMIT_PERCENT must be a whole number from 0 to 100")
 
 # --- Customer directory (B038/T025 §7.6) ---------------------------------------------------
 # "local_crm": the interim directory in schema `crm`; "none": not configured (leads are kept
@@ -304,6 +316,14 @@ CELERY_BEAT_SCHEDULE = {
         "task": "channel_sync.reconcile_all",
         "schedule": 3600.0,
         "options": {"expires": 3000.0},
+    },
+    # Native sales (B041 R-1, owner prompt "Final Release Closure", 2026-12-27): once a day at
+    # 00:15 Cairo time (CELERY_TIMEZONE), expire sent quotations past their validity date and
+    # reservations past their end time. Idempotent; same work as `manage.py orders_expire`.
+    "orders-expire": {
+        "task": "orders.expire_due",
+        "schedule": crontab(hour=0, minute=15),
+        "options": {"expires": 6 * 3600.0},
     },
 }
 

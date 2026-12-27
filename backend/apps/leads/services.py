@@ -600,3 +600,194 @@ def assign_channel_follow_up(
             },
         )
     return opportunity
+
+
+# --- pipeline (B041 §5, 2026-12-27) ---------------------------------------------------------------
+# Stage, estimated value and closing of opportunities. The responsible employee or a supervisor
+# (`orders.supervise_work`) may change an open opportunity; `won` is set only from a native order
+# created from the opportunity (mark_won, inside the order's transaction, BD-10 default); `lost`
+# needs a reason from the fixed list. Every change locks the row, refuses stale screens
+# (`expected_stage`) and is audited.
+SUPERVISE_WORK = "orders.supervise_work"
+
+
+class OpportunityNotOpen(Conflict):
+    code = "opportunity_not_open"
+    default_message = "This opportunity is already closed."
+
+
+def _pipeline_open(actor, opportunity_id: UUID) -> Opportunity:
+    opportunity = Opportunity.objects.select_for_update().filter(pk=opportunity_id).first()
+    if opportunity is None or (
+        str(opportunity.owner_id) != str(actor.pk) and not actor.has_perm(SUPERVISE_WORK)
+    ):
+        raise NotFound()
+    if opportunity.status != v.OPEN:
+        raise OpportunityNotOpen()
+    return opportunity
+
+
+def update_pipeline(
+    actor,
+    opportunity_id: UUID,
+    *,
+    stage: str | None = None,
+    estimated_value=None,
+    clear_estimated_value: bool = False,
+    expected_stage: str,
+    context: RequestContext | None = None,
+) -> Opportunity:
+    if stage is not None and stage not in v.STAGES:
+        raise DomainError(code="invalid_value", fields={"stage": ["invalid_choice"]})
+    if estimated_value is not None and estimated_value < 0:
+        raise DomainError(code="invalid_value", fields={"estimated_value": ["invalid_amount"]})
+    with transaction.atomic():
+        opportunity = _pipeline_open(actor, opportunity_id)
+        if opportunity.stage != expected_stage:
+            raise FollowUpChanged()
+        before_stage, before_value = opportunity.stage, opportunity.estimated_value
+        if stage is not None:
+            opportunity.stage = stage
+        if clear_estimated_value:
+            opportunity.estimated_value = None
+        elif estimated_value is not None:
+            opportunity.estimated_value = estimated_value
+        opportunity.save(update_fields=["stage", "estimated_value", "updated_at"])
+        audit.record(
+            "leads.opportunity_pipeline_updated",
+            actor=actor,
+            target=opportunity,
+            context=context,
+            metadata={
+                "stage_before": before_stage,
+                "stage": opportunity.stage,
+                "estimated_value_before": None if before_value is None else str(before_value),
+                "estimated_value": None
+                if opportunity.estimated_value is None
+                else str(opportunity.estimated_value),
+            },
+        )
+    return opportunity
+
+
+def close_lost(
+    actor,
+    opportunity_id: UUID,
+    *,
+    reason: str,
+    note: str = "",
+    context: RequestContext | None = None,
+) -> Opportunity:
+    if reason not in v.LOST_REASONS:
+        raise DomainError(code="invalid_value", fields={"reason": ["invalid_choice"]})
+    note = (note or "").strip()
+    if reason == "other" and not note:
+        raise DomainError(code="reason_required", fields={"note": ["reason_required"]})
+    if len(note) > v.CLOSE_NOTE_MAX_LENGTH:
+        raise DomainError(code="too_long", fields={"note": [str(v.CLOSE_NOTE_MAX_LENGTH)]})
+    with transaction.atomic():
+        opportunity = _pipeline_open(actor, opportunity_id)
+        opportunity.status = v.LOST
+        opportunity.lost_reason = reason
+        opportunity.close_note = note
+        opportunity.closed_at = max(timezone.now(), opportunity.created_at)
+        opportunity.closed_by_id = actor.pk
+        opportunity.save(
+            update_fields=[
+                "status",
+                "lost_reason",
+                "close_note",
+                "closed_at",
+                "closed_by",
+                "updated_at",
+            ]
+        )
+        audit.record(
+            "leads.opportunity_lost",
+            actor=actor,
+            target=opportunity,
+            context=context,
+            metadata={"reason": reason, "note": note},
+        )
+    return opportunity
+
+
+def mark_won(opportunity_id: UUID, *, sale_key: str, actor, context: RequestContext | None = None):
+    """Close an open opportunity as won by a native order. Called inside the order's transaction:
+    the order and the outcome are saved together or not at all. An already closed opportunity is
+    left unchanged (returns None)."""
+    opportunity = Opportunity.objects.select_for_update().filter(pk=opportunity_id).first()
+    if opportunity is None or opportunity.status != v.OPEN:
+        return None
+    opportunity.status = v.WON
+    opportunity.outcome_reference = sale_key
+    opportunity.closed_at = max(timezone.now(), opportunity.created_at)
+    opportunity.closed_by_id = actor.pk
+    opportunity.save(
+        update_fields=["status", "outcome_reference", "closed_at", "closed_by", "updated_at"]
+    )
+    audit.record(
+        "leads.opportunity_won",
+        actor=actor,
+        target=opportunity,
+        context=context,
+        metadata={"sale_key": sale_key},
+    )
+    return opportunity
+
+
+def advance_stage(opportunity_id: UUID, stage: str) -> None:
+    """Move an open opportunity forward to `stage` (never backwards); used when a quotation is
+    prepared from it. Inside the caller's transaction."""
+    rank = {s: i for i, s in enumerate(v.STAGES)}
+    opportunity = Opportunity.objects.select_for_update().filter(pk=opportunity_id).first()
+    if opportunity is None or opportunity.status != v.OPEN:
+        return
+    if rank[stage] > rank.get(opportunity.stage, 0):
+        opportunity.stage = stage
+        opportunity.save(update_fields=["stage", "updated_at"])
+
+
+def transfer_open_opportunities(
+    actor, *, from_user_id, to_user_id, reason: str, context=None
+) -> dict:
+    """Move every open opportunity (with its follow-up) of one employee to another (work handover,
+    B041 §7). An opportunity with an open follow-up whose customer already has an open follow-up
+    of the new owner stays where it is and is reported (one open follow-up per employee and
+    customer). Runs inside the caller's transaction."""
+    from apps.accounts.selectors import active_users_with_permission
+
+    if not active_users_with_permission("calls", "handle_calls").filter(pk=to_user_id).exists():
+        raise OwnerNotEligible(fields={"to_user_id": ["owner_not_eligible"]})
+    moved, skipped = [], []
+    candidates = list(
+        Opportunity.objects.select_for_update()
+        .filter(owner_id=from_user_id, status=v.OPEN)
+        .order_by("created_at", "id")
+    )
+    for opportunity in candidates:
+        open_due = (
+            opportunity.follow_up_due_at is not None and opportunity.follow_up_done_at is None
+        )
+        if open_due and opportunity.customer_id is not None:
+            _lock_follow_ups(to_user_id, opportunity.customer_id)
+            if selectors.open_follow_up_of_customer(to_user_id, opportunity.customer_id):
+                skipped.append(str(opportunity.pk))
+                continue
+        opportunity.owner_id = to_user_id
+        opportunity.save(update_fields=["owner", "updated_at"])
+        moved.append(str(opportunity.pk))
+    audit.record(
+        "leads.opportunities_transferred",
+        actor=actor,
+        target_type="accounts.user",
+        target_id=str(from_user_id),
+        context=context,
+        metadata={
+            "to_user_id": str(to_user_id),
+            "moved": len(moved),
+            "skipped": len(skipped),
+            "reason": reason,
+        },
+    )
+    return {"moved": moved, "skipped": skipped}

@@ -777,7 +777,10 @@ def export_sales_report(filters: dict, *, fmt: str, lang: str, actor, context=No
             {
                 **r,
                 "source": words.value(
-                    "source", "historical_import" if r["source"] == "historical" else r["source"]
+                    "source",
+                    {"historical": "historical_import", "direct": "engagement_center"}.get(
+                        r["source"], r["source"]
+                    ),
                 ),
             }
             for r in report["by_source"]

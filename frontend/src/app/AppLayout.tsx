@@ -26,6 +26,10 @@ import {
   X,
   CalendarClock,
   Users,
+  ShoppingCart,
+  FileText,
+  CalendarCheck,
+  LifeBuoy,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -38,6 +42,7 @@ import { logout, SESSION_QUERY_KEY, setPreferredLanguage, useSession } from "../
 import { ChannelProvider } from "../features/crm/channel";
 import { DrillProvider } from "../pages/crm/DashboardDrill";
 import { RequireAuth } from "./guards";
+import { CASE_READERS, SALES_DOCUMENT_READERS } from "../features/orders/components";
 
 /**
  * Signed-in shell (visual only: destinations, permissions and behaviour are unchanged).
@@ -62,6 +67,10 @@ const SECTIONS: [prefix: string, labelKey: string][] = [
   ["/crm/reports", "crm.nav.reports"],
   ["/crm/quotes", "crm.nav.quotes"],
   ["/crm/opportunities", "crm.nav.opportunities"],
+  ["/crm/orders", "orders.nav.orders"],
+  ["/crm/quotations", "orders.nav.quotations"],
+  ["/crm/reservations", "orders.nav.reservations"],
+  ["/crm/cases", "orders.nav.cases"],
   ["/crm/review", "crm.nav.review"],
   ["/crm", "crm.nav.dashboard"],
   ["/operations/calls", "nav.callHistory"],
@@ -172,6 +181,8 @@ function Shell() {
     "business.view_sales",
     "business.view_reports",
   ].some(can);
+  const salesDesk = SALES_DOCUMENT_READERS.some(can);
+  const casesDesk = CASE_READERS.some(can);
   const section = SECTIONS.find(([prefix]) => pathname.startsWith(prefix));
   const Separator = i18n.dir() === "rtl" ? ChevronLeft : ChevronRight;
   const roleLabel = t(`roles.${user.role ?? "none"}`);
@@ -271,7 +282,7 @@ function Shell() {
               {t("nav.callHistory")}
             </NavItem>
           )}
-          {can("business.view_customers") && (
+          {(can("business.view_customers") || salesDesk || casesDesk) && (
             <p className="px-3 pt-4 pb-1 text-[0.6875rem] font-semibold tracking-wider text-sidebar-muted/80 uppercase">
               {t("crm.nav.section")}
             </p>
@@ -314,6 +325,24 @@ function Shell() {
                 {t("crm.nav.opportunities")}
               </NavItem>
             </>
+          )}
+          {salesDesk && (
+            <>
+              <NavItem to="/crm/orders" icon={ShoppingCart}>
+                {t("orders.nav.orders")}
+              </NavItem>
+              <NavItem to="/crm/quotations" icon={FileText}>
+                {t("orders.nav.quotations")}
+              </NavItem>
+              <NavItem to="/crm/reservations" icon={CalendarCheck}>
+                {t("orders.nav.reservations")}
+              </NavItem>
+            </>
+          )}
+          {casesDesk && (
+            <NavItem to="/crm/cases" icon={LifeBuoy}>
+              {t("orders.nav.cases")}
+            </NavItem>
           )}
           {can("business.view_reports") && (
             <NavItem to="/crm/reports" icon={LineChart}>
