@@ -22,7 +22,7 @@ from uuid import UUID
 
 from django.db import connection
 
-from apps.business import channel_accounts, finance, financial_actions
+from apps.business import channel_accounts, collection_verification, finance, financial_actions
 from apps.core.errors import DomainError, NotFound
 from apps.crm import vocabulary as cv
 
@@ -152,7 +152,18 @@ def sale_filter(
     return " AND ".join(clauses), params
 
 
-FACTS = finance.facts_sql()
+class _Facts:
+    """`{FACTS}` in a query: the financial facts subquery, built when the query is built so the
+    staff verification part follows migration business.0006 (finance.verifications_ready)."""
+
+    def __format__(self, spec: str) -> str:
+        return finance.facts_sql()
+
+    def __str__(self) -> str:
+        return finance.facts_sql()
+
+
+FACTS = _Facts()
 
 
 def current_line(line: str = "l", sale: str = "s") -> str:
@@ -691,6 +702,17 @@ def sales(
         where += " AND s.financial_class = 'confirmed' AND s.collected_amount > 0"
     elif collection == "refund_review":
         where += " AND s.financial_class = 'returned' AND s.collected_amount > 0 AND NOT s.has_refund_record"
+    # Staff cash verification drill-downs (D-A): each matches its figure in finance._FIGURES.
+    elif collection == "staff_verified":
+        where += " AND s.financial_class = 'confirmed' AND s.collection_basis = 'staff_verified'"
+    elif collection == "partially_verified":
+        where += (
+            " AND s.financial_class = 'confirmed' AND s.verification_status = 'partially_verified'"
+        )
+    elif collection == "staff_verified_orders":
+        where += " AND s.staff_verified_amount > 0"
+    elif collection == "verified_not_recorded":
+        where += " AND s.verified_not_recorded_amount > 0"
     if suspected_test is not None:
         where += " AND s.is_suspected_test = %(suspected_test)s"
         params["suspected_test"] = bool(suspected_test)
@@ -737,6 +759,8 @@ def sales(
                    s.financial_class, s.collected_amount, s.receivable_amount, s.is_register_record,
                    s.is_historical_return_entry, s.is_order,
                    s.verified_collected_amount, s.collection_basis, s.has_refund_record,
+                   s.staff_verified_amount, s.verification_status, s.unverified_amount,
+                   s.verified_not_recorded_amount,
                    s.is_suspected_test, s.is_qualifying_purchase, s.payment_method, s.is_test,
                    s.shipping_amount, s.removed_at_source, {source_review_sql()} AS source_review,
                    count(*) OVER () AS _total
@@ -754,6 +778,11 @@ SALE_AMOUNT_FIELDS = (
     "net_amount",
     "collected_amount",
     "verified_collected_amount",
+    "gateway_verified_amount",
+    "staff_verified_amount",
+    "verification_target",
+    "unverified_amount",
+    "verified_not_recorded_amount",
     "receivable_amount",
     "shipping_amount",
 )
@@ -818,7 +847,9 @@ def sale_detail(sale_key: str, *, with_contact: bool) -> dict:
         "events": events,
         "contact": contact,
         "identity_review": sale_identity_review(sale),
-        "financial": financial_actions.financial_summary(sale, payments),
+        "financial": financial_actions.financial_summary(
+            sale, payments, collection_verification.records_of(sale_key)
+        ),
         "history": historical_record(sale),
     }
 

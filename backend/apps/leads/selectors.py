@@ -122,3 +122,19 @@ def team_follow_ups(
 
 def opportunity_with_owner(opportunity_id: UUID) -> Opportunity:
     return Opportunity.objects.select_related("owner").get(pk=opportunity_id)
+
+
+def opportunities_with_owner(opportunity_ids) -> dict:
+    """Opportunities by id (as text) with their owner loaded (quotation assignment, D-C)."""
+    ids = [i for i in opportunity_ids if i]
+    if not ids:
+        return {}
+    rows = Opportunity.objects.select_related("owner").filter(pk__in=ids)
+    return {str(o.pk): o for o in rows}
+
+
+def channel_opportunity_owned_by(channel_code: str, channel_reference: str, owner_id) -> bool:
+    """Whether the opportunity of one sales-channel record is owned by an employee."""
+    return Opportunity.objects.filter(
+        channel_id=channel_code, channel_reference=channel_reference, owner_id=owner_id
+    ).exists()

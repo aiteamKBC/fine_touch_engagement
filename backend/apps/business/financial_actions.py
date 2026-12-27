@@ -14,6 +14,13 @@ Actions (Super Admin permission `business.confirm_payments`):
 - confirm_collection: money was received for a delivered order with an amount outstanding.
 - confirm_manual_refund: money collected by hand was paid back. Electronic payments are refunded
   through the payment gateway only, never from the CRM.
+
+Refund protection (owner decision D-D, 2026-12-27): a manual (cash) refund needs a verified cash
+collection (staff verification, D-A) and never exceeds the verified cash less the refunds already
+confirmed; online payments are refunded through the gateway and their refunds are recognised
+automatically from the website's refund records. Collection actions apply to cash-on-delivery
+orders only: online payments are verified by gateway evidence, never confirmed by staff. Staff cash
+verification itself is recorded in the CRM (apps.business.collection_verification), not here.
 """
 
 from __future__ import annotations
@@ -49,6 +56,8 @@ NOT_COMPLETED = "not_completed"
 NOTHING_OUTSTANDING = "nothing_outstanding"
 PAYMENT_EVIDENCE_MISSING = "payment_evidence_missing"
 NOTHING_TO_REFUND = "nothing_to_refund"
+COLLECTION_NOT_VERIFIED = "collection_not_verified"
+REFUND_THROUGH_GATEWAY = "online_refund_through_gateway"
 INTEGRATION_UNAVAILABLE = "website_integration_unavailable"
 
 
@@ -99,10 +108,14 @@ def _money(value: Decimal | None) -> str | None:
     return None if value is None else str(value.quantize(Decimal("0.01")))
 
 
-def financial_summary(sale: dict, payments: list[dict]) -> dict:
-    """The drawer's financial section: amounts, evidence basis, refund status and the eligibility
-    and availability of each action (eligibility only; the caller removes the actions for users
-    without the permission)."""
+def financial_summary(
+    sale: dict, payments: list[dict], verification_records: list[dict] | None = None
+) -> dict:
+    """The drawer's financial section: amounts, evidence basis, verification, refund status and
+    the eligibility and availability of each action (eligibility only; the caller removes the
+    actions and the verification controls for users without the permission)."""
+    from apps.business import collection_verification as cvs
+
     website = sale.get("source_system") in WEBSITE_CHANNELS
     net = _dec(sale.get("net_amount"))
     collected = _dec(sale.get("collected_amount"))
@@ -129,10 +142,12 @@ def financial_summary(sale: dict, payments: list[dict]) -> dict:
     else:
         outstanding = None
 
-    # Money collected by hand (not through the gateway) that can still be paid back manually.
+    # D-D: cash that can still be paid back by hand = verified cash less confirmed refunds.
+    staff_verified = _dec(sale.get("staff_verified_amount")) or Decimal(0)
+    cash = cvs.is_cash_on_delivery(sale)
     manual_refundable: Decimal | None = None
-    if collected is not None:
-        manual_refundable = max(collected - verified - refunded, Decimal(0))
+    if website and cash:
+        manual_refundable = max(staff_verified - refunded, Decimal(0))
 
     if refunds_without_amount:
         refund_status = "amount_missing"
@@ -154,8 +169,10 @@ def financial_summary(sale: dict, payments: list[dict]) -> dict:
         CONFIRM_DELIVERY_AND_COLLECTION: _eligible_delivery(
             website, method, financial_class, outstanding
         ),
-        CONFIRM_COLLECTION: _eligible_collection(website, financial_class, outstanding),
-        CONFIRM_MANUAL_REFUND: _eligible_refund(website, manual_refundable),
+        CONFIRM_COLLECTION: _eligible_collection(website, method, financial_class, outstanding),
+        CONFIRM_MANUAL_REFUND: _eligible_refund(
+            website, cash, staff_verified, manual_refundable, recorded=(collected or 0) > 0
+        ),
     }
     port = channel_port(sale.get("channel_code")) if website else None
     actions = {}
@@ -181,6 +198,11 @@ def financial_summary(sale: dict, payments: list[dict]) -> dict:
         and sale.get("payment_status") == "paid"
         and collected is None,
         "verified_collected_amount": _money(verified) if website else None,
+        "gateway_verified_amount": _money(_dec(sale.get("gateway_verified_amount"))),
+        "staff_verified_amount": _money(_dec(sale.get("staff_verified_amount"))),
+        "verification_status": sale.get("verification_status"),
+        "unverified_amount": _money(_dec(sale.get("unverified_amount"))),
+        "verified_not_recorded_amount": _money(_dec(sale.get("verified_not_recorded_amount"))),
         "collection_basis": sale.get("collection_basis"),
         "outstanding_amount": _money(outstanding),
         "refunded_amount": _money(refunded),
@@ -192,6 +214,25 @@ def financial_summary(sale: dict, payments: list[dict]) -> dict:
         "collection_methods": list(COLLECTION_METHODS),
         "refund_methods": list(REFUND_METHODS),
         "actions": actions,
+        "collection_verification": _verification_block(sale, verification_records),
+    }
+
+
+def _verification_block(sale: dict, records: list[dict] | None) -> dict:
+    """Staff cash verification (D-A): eligibility and the permanent history of the order."""
+    from apps.business import collection_verification as cvs
+
+    ready = cvs.available()
+    eligible, reason, remaining = cvs.eligibility(sale, ready=ready)
+    return {
+        "available": ready,
+        "applies": sale.get("source_system") in WEBSITE_CHANNELS and cvs.is_cash_on_delivery(sale),
+        "eligible": eligible,
+        "reason": reason,
+        "max_amount": _money(remaining) if eligible else None,
+        "expected_verified_amount": _money(_dec(sale.get("staff_verified_amount")) or Decimal(0)),
+        "records": records or [],
+        "can_verify": False,  # set by the view for authorised staff
     }
 
 
@@ -209,9 +250,11 @@ def _eligible_delivery(website, method, financial_class, outstanding):
     return True, None, outstanding
 
 
-def _eligible_collection(website, financial_class, outstanding):
+def _eligible_collection(website, method, financial_class, outstanding):
     if not website:
         return False, NOT_WEBSITE_ORDER, None
+    if method not in CASH_ON_DELIVERY:
+        return False, NOT_CASH_ON_DELIVERY, None  # online payments: gateway evidence only
     if financial_class != finance.CONFIRMED:
         return False, NOT_COMPLETED, None
     if outstanding is None:
@@ -221,12 +264,16 @@ def _eligible_collection(website, financial_class, outstanding):
     return True, None, outstanding
 
 
-def _eligible_refund(website, manual_refundable):
+def _eligible_refund(website, cash, staff_verified, manual_refundable, *, recorded=False):
     if not website:
         return False, NOT_WEBSITE_ORDER, None
-    if manual_refundable is None:
-        return False, PAYMENT_EVIDENCE_MISSING, None
-    if manual_refundable <= 0:
+    if not cash:
+        return False, REFUND_THROUGH_GATEWAY, None
+    if staff_verified <= 0:
+        # Waiting for verification only when the website records money for the order; an order
+        # with nothing collected and nothing verified simply has nothing to refund.
+        return False, COLLECTION_NOT_VERIFIED if recorded else NOTHING_TO_REFUND, None
+    if manual_refundable is None or manual_refundable <= 0:
         return False, NOTHING_TO_REFUND, None
     return True, None, manual_refundable
 

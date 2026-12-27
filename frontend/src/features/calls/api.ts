@@ -420,6 +420,8 @@ export const followUpSchema = z.object({
   follow_up_done_at: z.string().nullable(),
   overdue: z.boolean(),
   created_at: z.string(),
+  /** A website quotation request assigned to the employee (D-C), which they may open. */
+  quote_key: z.string().nullable().optional().default(null),
 });
 export type FollowUp = z.infer<typeof followUpSchema>;
 export const FOLLOW_UPS_QUERY_KEY = ["calls", "follow-ups"] as const;

@@ -42,6 +42,7 @@ import { AccessError } from "../../features/crm/access";
 import { RecordLink } from "../../features/crm/drill";
 import { BackLink } from "./CustomersPages";
 import { unrecognised } from "../../lib/labels";
+import { QuoteAssignmentCard } from "./QuoteAssignment";
 
 const PAGE_SIZE = 25;
 
@@ -87,6 +88,7 @@ export function QuotesPage() {
                     <th>{t("crm.columns.product")}</th>
                     <th>{t("crm.products.quantity")}</th>
                     <th>{t("crm.columns.status")}</th>
+                    <th>{t("crm.quoteAssignment.assignedTo")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -130,14 +132,17 @@ export function QuotesPage() {
                         <Num value={row.quantity} />
                       </td>
                       <td>
-                        {row.awaiting_assignment ? (
-                          <Badge tone="amber">{t("crm.quotes.awaiting")}</Badge>
+                        <Badge>
+                          {t(`crm.activityStatus.${(row.source_status ?? "").toLowerCase()}`, {
+                            defaultValue: unrecognised(t, row.source_status),
+                          })}
+                        </Badge>
+                      </td>
+                      <td data-testid="quote-assigned-to">
+                        {row.assignment ? (
+                          row.assignment.owner.full_name
                         ) : (
-                          <Badge>
-                            {t(`crm.activityStatus.${(row.source_status ?? "").toLowerCase()}`, {
-                              defaultValue: unrecognised(t, row.source_status),
-                            })}
-                          </Badge>
+                          <Badge tone="amber">{t("crm.quotes.awaiting")}</Badge>
                         )}
                       </td>
                     </tr>
@@ -338,7 +343,21 @@ export function QuoteDetailView({
                 )}
               </Alert>
             )}
+            {!page && (
+              <QuoteAssignmentCard
+                quoteKey={quoteKey}
+                assignment={data.assignment}
+                canAssign={data.can_assign}
+              />
+            )}
           </div>
+          {page && (
+            <QuoteAssignmentCard
+              quoteKey={quoteKey}
+              assignment={data.assignment}
+              canAssign={data.can_assign}
+            />
+          )}
           {detail && (
             <Card title={t("crm.quotes.contact")}>
               <dl className="space-y-3 text-sm">
@@ -644,5 +663,59 @@ function OpportunityHistory({ data }: { data: OpportunityDetail }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** A quotation request assigned to the signed-in employee, opened from their follow-up list
+ * (D-C): what was requested, without links to screens their role cannot open. */
+export function AssignedQuoteDetails({ quoteKey }: { quoteKey: string }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const name = useBilingual();
+  const query = useQuery({
+    queryKey: ["crm", "quote", quoteKey],
+    queryFn: () => fetchQuote(quoteKey),
+  });
+  const data = query.data;
+  const detail = data?.detail;
+  return (
+    <div
+      className="mt-2 space-y-2 rounded-card border border-line p-3 text-sm"
+      data-testid="assigned-quote"
+    >
+      <AccessError error={query.error} />
+      {query.isPending && <Spinner />}
+      {data && (
+        <>
+          <p className="font-medium text-fg">
+            {t("crm.quotes.request", { reference: data.source_reference || "—" })}
+          </p>
+          <dl className="ui-dl">
+            <Item label={t("crm.columns.date")}>
+              {data.requested_at ? formatDateTime(data.requested_at, lang) : "—"}
+            </Item>
+            <Item label={t("crm.columns.product")}>
+              {data.product_key
+                ? name(data.product_name_ar, data.product_name_en)
+                : t("crm.quotes.general")}
+            </Item>
+            <Item label={t("crm.products.quantity")}>
+              <Num value={data.quantity} />
+            </Item>
+            {detail?.organization && (
+              <Item label={t("crm.customers.organization")}>{detail.organization}</Item>
+            )}
+            {detail?.contact_email && (
+              <Item label={t("crm.columns.email")}>
+                <Ltr>{detail.contact_email}</Ltr>
+              </Item>
+            )}
+          </dl>
+          {detail?.message && <p className="whitespace-pre-line">{detail.message}</p>}
+          {hasEntries(detail?.request_details) && <JsonList value={detail?.request_details} />}
+          <p className="ui-hint">{t("crm.quoteAssignment.pricingOnWebsite")}</p>
+        </>
+      )}
+    </div>
   );
 }

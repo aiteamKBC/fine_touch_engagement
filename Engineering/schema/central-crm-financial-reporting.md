@@ -57,6 +57,44 @@ Owner prompt "Implement Payment & Collection Workflow and Business Dashboard Imp
 
 A return is never proof of a refund; only a refund record with an amount reduces net collections. Delivery never implies collection. Nothing is inferred from an order total.
 
+## 3b. Staff cash collection verification (2026-12-27)
+Owner prompt "Approved Business Actions — Final Implementation Scope"; B040 §15c P7 (exception to P5) and P9.
+
+**Table `business_collection_verification`** (migration `business.0006`, prepared, **not applied**):
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | uuid (v7) | primary key |
+| `sale_key` | varchar(220) | the order (`unified.sale.sale_key`); indexed where not voided |
+| `channel_code` | varchar(40) | website channel |
+| `amount` | numeric(12,2) | > 0 |
+| `currency` | varchar(3) | from the order |
+| `collected_at` | timestamptz | not in the future (5-minute tolerance), not before the order |
+| `collected_by_id` | FK user, null | the responsible employee; or |
+| `collector_name` | varchar(200) | a named collection agent (one of the two is required) |
+| `reference` | varchar(200) | required, not blank |
+| `note` | varchar(500) | optional |
+| `recorded_by_id`, `recorded_at` | FK user, timestamptz | who confirmed it, when |
+| `request_key` | uuid | unique per `recorded_by` (duplicate submissions return the first record) |
+| `replaces_id` | FK self, null | unique: a record is replaced at most once |
+| `voided_at`, `voided_by_id`, `void_reason` | | set together, once, with a non-blank reason |
+
+Append-only: the guard trigger refuses deletes and changes to every column except the void fields (set once). Confirmations for one order are serialised with a transaction-level advisory lock on the order key, and the screen's `expected_verified_amount` must still match.
+
+| Figure | Definition |
+|---|---|
+| `gateway_verified_amount` | Gateway-verified money of the order (Kent WNL `PAID`) |
+| `staff_verified_amount` | Sum of active (not voided) staff verifications, capped at the order amount less gateway-verified money, so later gateway evidence never double counts |
+| `verified_collected_amount` | gateway + capped staff |
+| `verification_status` (website orders with money due or recorded) | `verified` (verified ≥ target, and when verified exceeds the target, also ≥ the order amount), `partially_verified` (below the target, or cash verified beyond the website record but short of the order amount), `unverified`; null otherwise. The completed-collections split coalesces the gateway and staff columns to 0 so historical ledger rows never enter a verified share (correction 2026-12-27, final release verification) |
+| `unverified_amount` | target − verified, never negative |
+| `verified_not_recorded_amount` | verified beyond what the website records (the website should be updated) |
+| `collection_basis = staff_verified` | not gateway-verified, but verified ≥ recorded collected |
+| `completed_collected_staff_verified_value` | Σ over completed sales of min(verified, collected) − min(gateway, collected) |
+| `completed_collected_partially_verified` | completed sales with verification status `partially_verified` |
+
+Recorded totals (`collected_amount`, gross and net collections, sales counts) never change: verification only moves money between the recorded-unverified and verified splits. A cash refund needs verified cash and is limited to verified cash less confirmed refunds (P9).
+
 ## 4. Completeness flags (`incomplete`)
 Every figure set carries `incomplete`, a map from metric to reasons. The UI labels each flagged figure as "Incomplete" and gives the reasons.
 
@@ -94,3 +132,4 @@ No source value or historical record is changed: the rules are read-only SQL ove
 |---|---|
 | 2026-12-16 | Created: Option A, B039 historical rule, separate collections/refunds/receivables, completeness flags, suspected-test impact, Kent WNL payment amount resolution |
 | 2026-12-17 | §3a evidence basis and workflow figures; Kent WNL `PAID` attempts count as gateway-verified collections (previously no state was verified); flag `includes_unverified_records` |
+| 2026-12-27 | §3b staff cash collection verification (table `business_collection_verification`, basis `staff_verified`, verification status and the new figures); `completed_collected_verified_value` now counts gateway evidence only |

@@ -25,6 +25,17 @@ Approved rules (Engineering/BRDs/B040 §15, TDR T028 §16, API_CONTRACTS §6.1):
   row: its confirmation mechanism cannot be verified). Recorded collections stay in the recorded
   figures; the verified share is reported separately and never mixed into the same number
   without its basis.
+- Staff cash verification (owner decision D-A, 2026-12-27; exception to B040 §15c P5): a Super
+  Admin may confirm that cash of a cash-on-delivery website order was physically collected
+  (`business_collection_verification`, active rows only). It never changes a recorded amount and
+  never creates a payment or a sale: it only raises the order's verified amount. Per order, the
+  staff part is capped at the order amount less the gateway-verified part, so later gateway
+  evidence can never be counted twice. `staff_verified`: recorded money covered by gateway plus
+  staff verification with a staff share. `verification_status` (website orders): `unverified`,
+  `partially_verified` or `verified` against the amount the website claims as received
+  (`verification_target`); `verified_not_recorded_amount`: cash verified in the CRM beyond what
+  the website records (the website record needs updating). Online payments are never verified by
+  staff: only gateway evidence (P2) verifies them, automatically.
 - Completed-sales collections (`completed_collected_*`) count only money of confirmed sales;
   money of returned or cancelled orders stays in gross/net collections only.
 - Refunds: confirmed only with a successful refund record and an amount. Returns recorded in the
@@ -79,9 +90,48 @@ KENT_WNL_COLLECTED_ATTEMPT_STATES: tuple[str, ...] = ("PAID",)
 
 # Evidence basis of a collection.
 GATEWAY_VERIFIED = "gateway_verified"
+STAFF_VERIFIED = "staff_verified"
 HISTORICAL_LEDGER = "historical_ledger"
 RECORDED_UNVERIFIED = "recorded_unverified"
-COLLECTION_BASES = (GATEWAY_VERIFIED, HISTORICAL_LEDGER, RECORDED_UNVERIFIED)
+COLLECTION_BASES = (GATEWAY_VERIFIED, STAFF_VERIFIED, HISTORICAL_LEDGER, RECORDED_UNVERIFIED)
+
+# Verification status of a website order's collection (D-A).
+UNVERIFIED = "unverified"
+PARTIALLY_VERIFIED = "partially_verified"
+VERIFIED = "verified"
+VERIFICATION_STATUSES = (UNVERIFIED, PARTIALLY_VERIFIED, VERIFIED)
+
+VERIFICATION_TABLE = "business_collection_verification"
+_verifications_ready = False
+
+
+def verifications_ready() -> bool:
+    """Whether the staff verification table exists (migration business.0006 applied); remembered
+    once true. Until then every figure is computed exactly as before, without staff verification.
+    A failure to check (no database, offline tests) counts as not ready."""
+    global _verifications_ready
+    if not _verifications_ready:
+        try:
+            from django.db import connection
+
+            with connection.cursor() as cursor:
+                cursor.execute(f"SELECT to_regclass('public.{VERIFICATION_TABLE}') IS NOT NULL")
+                _verifications_ready = bool(cursor.fetchone()[0])
+        except Exception:  # noqa: BLE001 - no database: staff verification is not active
+            return False
+    return _verifications_ready
+
+
+def _staff_sql(verifications: bool | None) -> str:
+    """Active staff verifications summed per sale (no rows until the table exists)."""
+    if verifications is None:
+        verifications = verifications_ready()
+    if not verifications:
+        return "SELECT NULL::text AS sale_key, NULL::numeric AS amount WHERE false"
+    return f"""SELECT v.sale_key, sum(v.amount) AS amount
+                 FROM public.{VERIFICATION_TABLE} v
+                WHERE v.voided_at IS NULL GROUP BY v.sale_key"""
+
 
 # Financial classes of a sale (`financial_class`).
 CONFIRMED = "confirmed"
@@ -151,8 +201,13 @@ _SUSPECTED = """
        AND r.source_system = 'kent_wnl' AND r.reference_type = 'order_contact'"""
 
 
-def facts_sql() -> str:
+def facts_sql(verifications: bool | None = None) -> str:
     """unified.sale plus the derived financial columns, as a parenthesised subquery.
+
+    `verifications`: include staff cash verifications (None: when their table exists). Added
+    verification columns (website sales; NULL for historical sales): gateway_verified_amount,
+    staff_verified_amount (capped, D-A), verification_target, verification_status,
+    unverified_amount, verified_not_recorded_amount.
 
     Added columns: is_register_record, financial_class, collected_amount (NULL = not verifiable),
     verified_collected_amount (website sales: gateway-verified part; NULL for historical sales),
@@ -181,6 +236,7 @@ def facts_sql() -> str:
      WHERE p.kind = 'refund'
        AND m.unified_value IS DISTINCT FROM 'failed'
   ), suspected AS ({_SUSPECTED}
+  ), staff AS ({_staff_sql(verifications)}
   ), base AS (
     SELECT s.*,
            (h.source_layout = '{REGISTER_LAYOUT}') IS TRUE AS is_register_record,
@@ -207,7 +263,20 @@ def facts_sql() -> str:
              WHEN s.payment_status IN ('unpaid', 'failed') THEN 0
            END AS collected_amount,
            CASE WHEN s.source_system <> '{HISTORICAL}' THEN coalesce(c.verified_amount, 0) END
-             AS verified_collected_amount,
+             AS gateway_verified_amount,
+           CASE WHEN s.source_system <> '{HISTORICAL}' THEN
+             least(coalesce(sv.amount, 0), greatest(coalesce(s.net_amount, 0) - coalesce(c.verified_amount, 0), 0))
+           END AS staff_verified_amount,
+           CASE WHEN s.source_system <> '{HISTORICAL}' THEN
+             coalesce(c.verified_amount, 0)
+             + least(coalesce(sv.amount, 0), greatest(coalesce(s.net_amount, 0) - coalesce(c.verified_amount, 0), 0))
+           END AS verified_collected_amount,
+           CASE WHEN s.source_system <> '{HISTORICAL}' THEN
+             CASE WHEN c.without_amount > 0 THEN s.net_amount
+                  WHEN c.amount IS NOT NULL THEN c.amount
+                  WHEN s.payment_status = 'paid' THEN s.net_amount
+                  ELSE 0 END
+           END AS verification_target,
            (r.sale_key IS NOT NULL) AS has_refund_record,
            (st.sale_key IS NOT NULL) AS is_suspected_test
       FROM unified.sale s
@@ -216,6 +285,7 @@ def facts_sql() -> str:
       LEFT JOIN collected c ON c.sale_key = s.sale_key
       LEFT JOIN refunds r ON r.sale_key = s.sale_key
       LEFT JOIN suspected st ON st.sale_key = s.sale_key
+      LEFT JOIN staff sv ON sv.sale_key = s.sale_key
   )
   SELECT b.*,
          (b.financial_class = '{CONFIRMED}' AND b.customer_id IS NOT NULL
@@ -233,9 +303,27 @@ def facts_sql() -> str:
          CASE
            WHEN b.collected_amount IS NULL OR b.collected_amount <= 0 THEN NULL
            WHEN b.source_system = '{HISTORICAL}' THEN '{HISTORICAL_LEDGER}'
-           WHEN b.verified_collected_amount >= b.collected_amount THEN '{GATEWAY_VERIFIED}'
+           WHEN b.gateway_verified_amount >= b.collected_amount THEN '{GATEWAY_VERIFIED}'
+           WHEN b.verified_collected_amount >= b.collected_amount THEN '{STAFF_VERIFIED}'
            ELSE '{RECORDED_UNVERIFIED}'
-         END AS collection_basis
+         END AS collection_basis,
+         CASE
+           WHEN b.source_system = '{HISTORICAL}' THEN NULL
+           WHEN b.verified_collected_amount = 0 AND coalesce(b.verification_target, 0) <= 0 THEN NULL
+           WHEN b.verified_collected_amount = 0 THEN '{UNVERIFIED}'
+           WHEN b.verification_target IS NULL OR b.verified_collected_amount < b.verification_target
+             THEN '{PARTIALLY_VERIFIED}'
+           -- Cash verified beyond the website record but short of the order amount: a partial
+           -- collection, never "verified" (D-A).
+           WHEN b.verified_collected_amount > b.verification_target
+                AND b.verified_collected_amount < coalesce(b.net_amount, 0) THEN '{PARTIALLY_VERIFIED}'
+           ELSE '{VERIFIED}'
+         END AS verification_status,
+         CASE WHEN b.source_system <> '{HISTORICAL}' AND b.verification_target IS NOT NULL THEN
+           greatest(b.verification_target - b.verified_collected_amount, 0) END AS unverified_amount,
+         CASE WHEN b.source_system <> '{HISTORICAL}' THEN
+           greatest(b.verified_collected_amount - coalesce(b.verification_target, 0), 0)
+         END AS verified_not_recorded_amount
     FROM base b
 )"""
 
@@ -258,12 +346,19 @@ _FIGURES = """
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount > 0))::int AS completed_collected,
   coalesce(sum({a}.collected_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount > 0), 0) AS completed_collected_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'gateway_verified'))::int AS completed_collected_verified,
-  coalesce(sum({a}.verified_collected_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount > 0), 0) AS completed_collected_verified_value,
+  coalesce(sum(least(coalesce({a}.gateway_verified_amount, 0), {a}.collected_amount)) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount > 0), 0) AS completed_collected_verified_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'staff_verified'))::int AS completed_collected_staff_verified,
+  coalesce(sum(least(coalesce({a}.verified_collected_amount, 0), {a}.collected_amount) - least(coalesce({a}.gateway_verified_amount, 0), {a}.collected_amount)) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount > 0), 0) AS completed_collected_staff_verified_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.verification_status = 'partially_verified'))::int AS completed_collected_partially_verified,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_ledger'))::int AS completed_collected_ledger,
   coalesce(sum({a}.collected_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_ledger'), 0) AS completed_collected_ledger_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'recorded_unverified'))::int AS completed_collected_unverified,
   coalesce(sum({a}.collected_amount - coalesce({a}.verified_collected_amount, 0)) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'recorded_unverified'), 0) AS completed_collected_unverified_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount IS NULL))::int AS completed_collected_unknown,
+  (count(*) FILTER (WHERE {a}.staff_verified_amount > 0))::int AS staff_verified_orders,
+  coalesce(sum({a}.staff_verified_amount) FILTER (WHERE {a}.staff_verified_amount > 0), 0) AS staff_verified_orders_value,
+  (count(*) FILTER (WHERE {a}.verified_not_recorded_amount > 0))::int AS verified_not_recorded,
+  coalesce(sum({a}.verified_not_recorded_amount) FILTER (WHERE {a}.verified_not_recorded_amount > 0), 0) AS verified_not_recorded_value,
   (count(*) FILTER (WHERE {a}.collected_amount > 0))::int AS collected_records,
   coalesce(sum({a}.collected_amount) FILTER (WHERE {a}.collected_amount > 0), 0) AS collected_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'unclassified'))::int AS unclassified,
@@ -350,7 +445,7 @@ def _verified_attempt_rows_sql() -> str:
        AND t.status = 'active'"""
 
 
-def payment_facts_sql() -> str:
+def payment_facts_sql(verifications: bool | None = None) -> str:
     """Payment records plus `collected`, `refund_confirmed`, `verification` (evidence basis of a
     collection) and `needs_verification`, as a parenthesised subquery.
 
@@ -358,8 +453,27 @@ def payment_facts_sql() -> str:
     collection figures and the payment lists behind them, so a drill-down lists exactly the
     records a figure adds up. `needs_verification`: website money recorded as received without
     verification evidence (a Kent Fine Touch payment row counted as collected, or a Kent WNL
-    order marked paid without a verified gateway confirmation; that row has no paid amount)."""
+    order marked paid without a verified gateway confirmation; that row has no paid amount).
+
+    Staff cash verification (D-A) is decided per order, never per row: when the order's facts say
+    its recorded money is covered (`collection_basis = staff_verified`, or `verification_status =
+    verified` for a Kent WNL order marked paid without an amount), its collected rows are
+    `staff_verified` and no longer need verification. A partly verified order keeps its rows
+    unverified (its verified share is reported by the sale figures)."""
+    if verifications is None:
+        verifications = verifications_ready()
     derived = DERIVED_PAYMENT.replace("p.", "x.")
+    if verifications:
+        order_join = f"""
+      LEFT JOIN (SELECT f.sale_key, f.collection_basis, f.verification_status
+                   FROM {facts_sql(True)} f
+                  WHERE f.sale_key IN (SELECT v.sale_key FROM public.{VERIFICATION_TABLE} v
+                                        WHERE v.voided_at IS NULL)) o ON o.sale_key = x.sale_key"""
+        staff_row = f"o.collection_basis = '{STAFF_VERIFIED}'"
+        staff_order = f"o.verification_status = '{VERIFIED}'"
+    else:
+        order_join = ""
+        staff_row = staff_order = "false"
     return f"""(
   WITH pay AS (
     SELECT {_PAYMENT_COLUMNS}, false AS gateway_verified FROM unified.payment{_verified_attempt_rows_sql()}
@@ -379,11 +493,13 @@ def payment_facts_sql() -> str:
          CASE WHEN NOT x.collected THEN NULL
               WHEN x.gateway_verified THEN '{GATEWAY_VERIFIED}'
               WHEN x.source_system = '{HISTORICAL}' THEN '{HISTORICAL_LEDGER}'
+              WHEN ({staff_row}) IS TRUE THEN '{STAFF_VERIFIED}'
               ELSE '{RECORDED_UNVERIFIED}' END AS verification,
-         ((x.collected AND NOT x.gateway_verified AND x.source_system <> '{HISTORICAL}')
-          OR ({derived} AND x.payment_status = 'paid' AND NOT EXISTS (
+         ((x.collected AND NOT x.gateway_verified AND x.source_system <> '{HISTORICAL}'
+           AND ({staff_row}) IS NOT TRUE)
+          OR ({derived} AND x.payment_status = 'paid' AND ({staff_order}) IS NOT TRUE AND NOT EXISTS (
                 SELECT 1 FROM pay v WHERE v.sale_key = x.sale_key AND v.gateway_verified))) AS needs_verification
-    FROM facts x
+    FROM facts x{order_join}
 )"""
 
 
@@ -402,6 +518,8 @@ SELECT coalesce(sum(p.amount) FILTER (WHERE p.collected), 0) AS gross_collection
          AS historical_returns_value,
        (count(*) FILTER (WHERE p.collected AND p.verification = '{GATEWAY_VERIFIED}'))::int AS gross_verified,
        coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{GATEWAY_VERIFIED}'), 0) AS gross_verified_value,
+       (count(*) FILTER (WHERE p.collected AND p.verification = '{STAFF_VERIFIED}'))::int AS gross_staff_verified,
+       coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{STAFF_VERIFIED}'), 0) AS gross_staff_verified_value,
        (count(*) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_LEDGER}'))::int AS gross_ledger,
        coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_LEDGER}'), 0) AS gross_ledger_value,
        (count(*) FILTER (WHERE p.collected AND p.verification = '{RECORDED_UNVERIFIED}'))::int AS gross_unverified,

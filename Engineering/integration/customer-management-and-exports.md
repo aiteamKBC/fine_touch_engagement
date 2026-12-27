@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| **Status** | 🟢 Implemented 2026-12-18 in the local working tree (not committed, not deployed). Migration `business.0005_customer_note` is **prepared, not applied**. |
+| **Status** | 🟢 Implemented 2026-12-18 in the local working tree (not committed, not deployed). Migration `business.0005_customer_note` was **applied in production 2026-12-26** (status correction 2026-12-27: read-only check of `django_migrations`, applied 2026-12-26 09:14 UTC). |
 | **Source** | Owner prompt "Proceed with the following explicitly approved remaining improvements" (2026-12-18): exports, complete customer management, remaining usability improvements. |
 | **Governing documents** | B040 (with B036, B038), T028 (revision 2026-12-18), T025 (revision 2026-12-18), T020 (audit), T003 (layers). |
 | **Not included (owner instruction)** | Customer ownership, customer merging, new roles, pricing management, automatic opportunity creation or assignment, new opportunity workflows. |
@@ -64,7 +64,7 @@ The workbooks were also opened in Microsoft Excel 16 (hidden, read-only):
 | Internal notes | `GET/POST crm/customers/{id}/notes/`, `POST …/notes/{note_id}/withdraw/` | Read: view_customers. Add: manage_customers (up to 2,000 characters; `request_key` makes a repeated submission return the first note).<br>Notes are **append-only** (database trigger): text, customer, author and time never change, and rows are never deleted.<br>The author may withdraw their own note, and data reviewers may withdraw any; the reason is optional and audited.<br>Never sent to a website. The audit trail records the note id and length, never the text.<br>Until `business.0005` is applied every call answers 409 `notes_unavailable`, and the screen says notes are not available yet. |
 | Record history | `GET crm/customers/{id}/history/` (view_customers) | From the append-only sources, newest first and paged:<br>- `crm.customer_event`, with **field names only, never values**;<br>- `crm.lifecycle_transition`, with the stage from and to, and the reason;<br>- staff decisions from the audit trail (archive or restore with its reason, notes added or withdrawn).<br>Employee names are shown; synchronisation and imports show as "the system". |
 
-**Table `business_customer_note`** (`business.0005_customer_note`, prepared, not applied):
+**Table `business_customer_note`** (`business.0005_customer_note`, applied in production 2026-12-26):
 
 | Column | Type | Rule |
 |---|---|---|

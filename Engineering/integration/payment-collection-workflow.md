@@ -22,6 +22,7 @@
 |---|---|---|
 | `gateway_verified` | The payment gateway confirmed it | A Kent WNL `payment_attempt` in state `PAID`: the gateway's transaction callback after signature verification. Approved as verified confirmation by the owner prompt of 2026-12-17. Only the latest `PAID` attempt per order counts (`DISTINCT ON`), so a repeated callback is never counted twice. |
 | `historical_ledger` | Imported historical sale | B039 ledger rows |
+| `staff_verified` | A Super Admin confirmed the cash was collected (cash on delivery only; added 2026-12-27, §4a) | Active rows of `business_collection_verification`, capped at the order amount less gateway-verified money |
 | `recorded_unverified` | The website recorded money as received, with no verification evidence | Every Kent Fine Touch payment row (no gateway evidence is assumed). Also a Kent WNL order flagged paid without a `PAID` attempt: this one has no amount and is counted separately (`paid_without_verified_amount`). |
 
 These states never count as collected: pending, failed, expired and authorisation-only attempts, any non-`PAID` attempt state, and an order total. A Kent WNL order-derived row is the amount **due** (`amount_basis = order_total_due`), never a collection.
@@ -52,7 +53,7 @@ These states never count as collected: pending, failed, expired and authorisatio
   - Manual refund: money collected by hand that has not been fully refunded.
 - **Website connection not available (both websites today):**
   - `channel_port()` returns none.
-  - The order screen shows the eligible actions as "Available once the website connection is in place", with no button and no form.
+  - The order screen shows the eligible actions as "Not available in the CRM: the website records this confirmation, and the order updates once it does" (Arabic: "غير متاح في النظام: يُسجِّل الموقع هذا التأكيد، ويُحدَّث الطلب بعد تسجيله."), with no button and no form. (2026-12-26: replaced the earlier label "Recorded on the website", which could be read as "already recorded"; owner prompt "CRM Business Actions Audit & Financial Operations Completion".)
   - The API answers 503 `website_integration_unavailable`.
   - Nothing is queued, stored, audited or counted, and no mirror row or figure changes.
 - **Once a website API exists:**
@@ -60,6 +61,29 @@ These states never count as collected: pending, failed, expired and authorisatio
   - The audit event `business.financial_action` is recorded with the website's reference.
   - The screen says only that the website accepted the confirmation. The figures change when the website's own record arrives through synchronisation.
 - **Interface:** the form has a review-then-confirm step, unsaved-change protection, and one idempotency key per form (a retry reuses it). It never shows a success message unless the website accepted.
+
+## 4a. Cash collection verification (D-A, 2026-12-27)
+Owner prompt "Approved Business Actions — Final Implementation Scope"; B040 §15c P7, an explicit exception to P5. API: API_CONTRACTS §6.3a.
+
+- **Where:** Sales → open an order → *Payment and collection* → *Cash collection verification* → **Confirm cash collection** (Super Admin with `business.confirm_payments`). The same section shows the permanent history, each entry with **Correct**.
+- **Eligible:** website cash-on-delivery orders that are in progress, completed or returned, with an order amount, while some of it is not yet verified. Online payments are never confirmed by staff (reason shown: verified automatically by the payment gateway).
+- **Form:** amount (prefilled with what is not yet verified; partial amounts allowed), date and time in Cairo time, the responsible employee or a named collection agent, a reference and an optional note → **Review** (states the amount, date and reference, and that the website's records do not change) → **Confirm**.
+- **Protection:** one request key per form (a repeated submission returns the first record); over-collection refused; a concurrent confirmation on the same order is refused (`verification_changed`) and the order refreshes; field errors return to the form.
+- **Correction:** a required reason; optionally the corrected collection in the same step. The wrong record stays, marked corrected, with who, when and why. Both are audited.
+- **Effect:** the order moves from *Not verified* to *Partially verified* or *Verified*; the dashboard, sales, order and payment details, drill-downs and exports show the verified, staff-verified, unverified and outstanding amounts. No sale or payment is created; recorded totals and the website's records are unchanged. When staff verify more cash than the website records, the order and the dashboard action list say so (*Verified cash not recorded on the website*).
+- **Before the migration** (`business.0006`, prepared, not applied): the section explains that verification is not yet available and every figure is computed as before.
+
+## 4b. Refund protection (D-D, 2026-12-27)
+- Collection, delivery, return and refund remain separate events; a refund is never inferred from a returned or cancelled order.
+- **Confirm manual refund** requires a verified cash collection and is limited to verified cash less confirmed refunds; otherwise the order explains *Available only after the cash collection of this order is verified*. An order with nothing collected has nothing to refund.
+- Electronic refunds are recognised from gateway evidence only (`online_refund_through_gateway`), never entered by staff.
+- The action still goes to the website financial API (§4) and stays **unavailable** while no website API exists: nothing is simulated, queued or recorded.
+
+## 4c. Quotation assignment (D-C, 2026-12-27)
+- **Where:** Quotations → open a request → *Assignment* → **Assign** / **Reassign** (Super Admin with quotation access and operations supervision). The list shows an *Assigned to* column.
+- The employee (active, handles calls) and a follow-up time (Cairo time) are chosen; reassignment carries the owner the screen showed, so a request moved meanwhile is refused, not overwritten. One open follow-up per employee and customer.
+- The assigned employee finds the request in **Agent workspace → Follow-ups**, marked *Quotation request*, and opens it with **View request** (read-only; prices and the website status stay with the website).
+- Every assignment and reassignment is audited. Quotation data is unchanged.
 
 ## 5. Dashboard sections
 **A. Sales and collections**
@@ -135,6 +159,7 @@ The CRM sends one command per action and needs a synchronous answer. The require
 When an API is delivered, a new adapter is written behind `FinancialChannelPort` (provider code in an adapter, AGENTS.md §3). That adapter needs a TDR entry and owner approval before it is connected.
 
 ## 7. What is not done here (out of scope or blocked)
+- 2026-12-27: D-B (returns module) deferred; website financial APIs still missing (collection, refund and delivery confirmations to the websites stay unavailable); Kent Fine Touch has no gateway evidence, so its online payments, if any, stay unverified until it provides some.
 - **Blocked on the website teams (§6):** writing anything to the websites, and enabling the actions.
 - **Recorded as applied 2026-12-17** (documented until 2026-12-18 as prepared, not applied): migration `business.0003_confirm_payments_permission`, which grants `business.confirm_payments` to Super Admins. The actions stay unavailable until each website delivers its financial API.
 - **Out of scope:** bank settlement, courier systems, a CRM ledger, profit, multi-level approvals, new gateways, deposits, website changes.

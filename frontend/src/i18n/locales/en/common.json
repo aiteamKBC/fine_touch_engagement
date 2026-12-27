@@ -113,7 +113,7 @@
     "invalid_phone": "Enter a valid phone number.",
     "phone_belongs_to_another_customer": "This phone number belongs to another customer.",
     "email_on_other_customer": "This email address belongs to another customer.",
-    "idempotency_conflict": "This request was already submitted with different details. Reload the page and try again.",
+    "idempotency_conflict": "This form was already used for another record. Close it and start again.",
     "version_conflict": "The customer was changed by someone else. Reload the page and try again.",
     "customer_not_found": "The customer does not exist.",
     "customer_not_active": "This customer is not active.",
@@ -156,7 +156,17 @@
     "notes_unavailable": "Customer notes are not available yet.",
     "note_not_own": "You can withdraw only your own notes.",
     "contact_point_removed": "This contact has already been removed.",
-    "contact_point_not_found": "This contact does not exist."
+    "contact_point_not_found": "This contact does not exist.",
+    "verification_unavailable": "Collection verification is not available yet.",
+    "verification_not_eligible": "This order cannot receive a collection verification.",
+    "verification_changed": "Another collection verification was recorded for this order meanwhile. The order has been refreshed; review it and try again.",
+    "verification_already_corrected": "This verification has already been corrected.",
+    "invalid_collection_verification": "Check the highlighted fields.",
+    "quote_already_assigned": "This quotation request was assigned by someone else meanwhile. It has been refreshed; review it and try again.",
+    "quote_not_assignable": "Only website quotation requests can be assigned.",
+    "opportunity_closed": "This quotation request is already closed.",
+    "not_quote_request": "This record is not a quotation request.",
+    "too_long": "Some text is too long."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -521,6 +531,14 @@
       "filters": "Filters",
       "note_id": "Note",
       "length": "Length"
+    },
+    "events": {
+      "business": {
+        "collection_verified": "Cash collection verified",
+        "collection_verification_corrected": "Cash collection verification corrected",
+        "quote_assigned": "Quotation request assigned",
+        "quote_reassigned": "Quotation request reassigned"
+      }
     }
   },
   "brand": {
@@ -938,7 +956,10 @@
     "done": "Done",
     "reschedule": "Reschedule",
     "newDate": "New date",
-    "save": "Save"
+    "save": "Save",
+    "quoteRequest": "Quotation request",
+    "viewRequest": "View request",
+    "hideRequest": "Hide request"
   },
   "performance": {
     "title": "Performance",
@@ -1265,7 +1286,9 @@
       "receivablesUnverified": "Amount due cannot be verified: {{count}}",
       "undatedRecords": "Records without a sale date",
       "undatedDetail": "The date was not recorded. It is never estimated.",
-      "undatedExcluded": "Not included in the selected period because the date was not recorded."
+      "undatedExcluded": "Not included in the selected period because the date was not recorded.",
+      "verifiedNotRecorded": "Verified cash not recorded on the website",
+      "verifiedNotRecordedDetail": "Staff verified more cash than the website records for these orders. Update the payment on the website."
     },
     "figures": {
       "orders": "Orders",
@@ -1617,7 +1640,7 @@
     },
     "quotes": {
       "subtitle": "Quotation requests received through the sales channels.",
-      "assignmentNote": "Requests remain visible here for review until an assignment rule for staff is approved.",
+      "assignmentNote": "Assign each request to an employee who follows it up; it then appears in their follow-up list. Prices and the request's status stay with the website.",
       "show": "Show",
       "businessOnly": "Business requests",
       "includeTests": "Including test records",
@@ -1853,7 +1876,8 @@
     "collectionBasis": {
       "gateway_verified": "Verified by payment gateway",
       "historical_ledger": "Historical record",
-      "recorded_unverified": "Not verified"
+      "recorded_unverified": "Not verified",
+      "staff_verified": "Cash collection verified by staff"
     },
     "refundStatus": {
       "none": "No refund",
@@ -1889,7 +1913,7 @@
       "confirm_collection": "Confirm collection",
       "confirm_manual_refund": "Confirm manual refund",
       "unavailable": {
-        "website_integration_unavailable": "Recorded on the website",
+        "website_integration_unavailable": "Not available in the CRM: the website records this confirmation, and the order updates once it does.",
         "generic": "Not available at the moment"
       },
       "amountReceived": "Amount received",
@@ -1922,6 +1946,9 @@
         "invalid": "Enter a valid value.",
         "max_digits": "The amount is too large.",
         "max_decimal_places": "Use at most two decimal places."
+      },
+      "reason": {
+        "collection_not_verified": "Available only after the cash collection of this order is verified. A refund can never exceed the verified cash less the refunds already confirmed."
       }
     },
     "customer360": {
@@ -2208,6 +2235,90 @@
           "customer_note_added": "Note added",
           "customer_note_withdrawn": "Note withdrawn"
         }
+      }
+    },
+    "verificationStatus": {
+      "unverified": "Not verified",
+      "partially_verified": "Partially verified",
+      "verified": "Verified"
+    },
+    "verification": {
+      "title": "Cash collection verification",
+      "explain": "Confirms that the cash of this cash-on-delivery order was physically received. It is kept in the CRM as a permanent record; the website's order and payment records do not change.",
+      "confirm": "Confirm cash collection",
+      "status": "Collection verification",
+      "byStaff": "Verified by staff:",
+      "unverified": "Not yet verified:",
+      "notRecordedOnWebsite": "Cash verified in the CRM that the website does not record yet. Update the payment on the website:",
+      "partiallyVerifiedOrders": "Partially verified orders: {{count}}",
+      "history": "Verification history",
+      "voided": "Corrected",
+      "correct": "Correct",
+      "collectedAt": "Collected on",
+      "collectedAtCairo": "Collection date and time (Cairo time)",
+      "collectedBy": "Collected by",
+      "collectionAgent": "Collection agent (not an employee)",
+      "collectorName": "Collection agent's name",
+      "reference": "Confirmation reference",
+      "recordedBy": "Recorded by",
+      "note": "Note",
+      "noteOptional": "Note (optional)",
+      "voidReason": "Correction reason",
+      "amount": "Amount collected",
+      "maxHint": "Not yet verified for this order:",
+      "confirmText": "Confirm that cash was collected on {{date}} (reference {{reference}}) for",
+      "websiteUnchanged": "The website's order and payment records will not change. This confirmation cannot be deleted; it can only be corrected with a reason.",
+      "saved": "The cash collection was verified. The figures have been updated.",
+      "correctionReason": "Reason for the correction",
+      "replaceWithCorrected": "Record the corrected collection now",
+      "confirmReplace": "Mark the earlier verification as corrected and record the corrected collection of",
+      "confirmVoid": "Mark this verification as corrected without a replacement. Its amount will no longer count as verified.",
+      "corrected": "The verification was corrected. The figures have been updated.",
+      "reason": {
+        "verification_unavailable": "Collection verification is not available yet.",
+        "not_website_order": "Only website orders can be verified here.",
+        "online_payment_verified_automatically": "Online payments are verified only by payment gateway evidence, never by staff. Without that evidence the payment stays not verified.",
+        "order_not_eligible": "Cancelled or unclassified orders cannot receive a collection verification.",
+        "order_amount_missing": "The order amount is not recorded, so the collection cannot be verified.",
+        "fully_verified": "The full order amount is already verified."
+      },
+      "errors": {
+        "exceeds_unverified_amount": "The amount exceeds what is not yet verified for this order.",
+        "collector_required": "Choose the employee or enter the collection agent's name.",
+        "employee_not_eligible": "Choose an active employee.",
+        "before_order": "The collection cannot be before the order.",
+        "in_future": "The collection time cannot be in the future.",
+        "required": "This field is required.",
+        "must_be_positive": "Enter an amount greater than zero.",
+        "reason_required": "Enter the reason for the correction.",
+        "too_long": "This text is too long.",
+        "max_length": "This text is too long."
+      }
+    },
+    "quoteAssignment": {
+      "title": "Assignment",
+      "assignedTo": "Assigned to",
+      "followUp": "Follow-up",
+      "followUpDone": "Completed",
+      "noFollowUp": "No follow-up scheduled",
+      "assign": "Assign",
+      "reassign": "Reassign",
+      "employee": "Employee",
+      "due": "Follow-up date and time (Cairo time)",
+      "hint": "The request appears in the employee's follow-up list. Prices and the request's status stay with the website.",
+      "confirmAssign": "Assign request",
+      "confirmReassign": "Reassign request",
+      "saved": "The request was assigned.",
+      "pricingOnWebsite": "Prices and the request's status are managed on the website.",
+      "errors": {
+        "owner_not_eligible": "Choose an active employee who handles calls.",
+        "follow_up_in_past": "Choose a date and time in the future.",
+        "follow_up_too_far": "Choose a date within the next 12 months.",
+        "follow_up_exists": "This employee already has an open follow-up for this customer.",
+        "required": "This field is required.",
+        "invalid": "Enter a valid value.",
+        "too_long": "This text is too long.",
+        "max_length": "This text is too long."
       }
     }
   },
