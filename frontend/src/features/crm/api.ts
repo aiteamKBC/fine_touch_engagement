@@ -120,6 +120,11 @@ export const figuresSchema = z.looseObject({
   website_order_value: amount,
   historical_sales: count,
   historical_sales_value: amount,
+  /** Orders created by employees in the Engagement Center (direct sales). */
+  direct_orders: count,
+  direct_order_value: amount,
+  direct_confirmed_sales: count,
+  direct_confirmed_sales_value: amount,
   incomplete,
 });
 export const paymentFiguresSchema = z.looseObject({
@@ -1339,6 +1344,11 @@ export const opportunityDetailSchema = opportunityRowSchema.extend({
   owner_name: text,
   created_by_name: text,
   origin_call_id: nullableUuid,
+  /** Pipeline fields (sales desk); absent from older responses. */
+  stage: text,
+  estimated_value: amount,
+  lost_reason: text,
+  close_note: text,
   quote_requests: z.array(
     z.object({
       quote_key: z.string(),

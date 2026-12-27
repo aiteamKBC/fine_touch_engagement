@@ -207,3 +207,48 @@ class CollectionVerification(models.Model):
 
     def __str__(self) -> str:
         return f"collection verification {self.pk}"
+
+
+ACQUISITION_CHANNELS = (
+    "phone",
+    "whatsapp",
+    "facebook",
+    "instagram",
+    "showroom",
+    "website_assisted",
+    "corporate",
+    "other",
+    "website",
+    "referral",
+    "returning",
+)  # = apps.orders.vocabulary.ACQUISITION_CHANNELS (kept literal: no import cycle)
+
+
+class CustomerProfile(models.Model):
+    """Engagement Center facts about a customer that are not part of the shared `crm` contract
+    (B041 §4, 2026-12-27): how the customer first reached the company. One row per customer,
+    written by staff, audited; never sent to a website."""
+
+    customer = models.OneToOneField(
+        "crm.Customer", on_delete=models.PROTECT, primary_key=True, related_name="+"
+    )
+    acquisition_channel = models.CharField(max_length=20, blank=True, default="")
+    acquisition_note = models.CharField(max_length=NOTE_REASON_MAX_LENGTH, blank=True, default="")
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    updated_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "business_customer_profile"
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(acquisition_channel="")
+                | Q(acquisition_channel__in=ACQUISITION_CHANNELS),
+                name="business_profile_acquisition_valid",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"profile {self.pk}"

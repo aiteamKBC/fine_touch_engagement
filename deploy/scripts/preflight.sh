@@ -41,5 +41,7 @@ from config.celery import app
 app.loader.import_default_modules()
 assert "calls.run_maintenance" in app.tasks
 print("calls.run_maintenance registered; queue:", app.conf.task_default_queue)
+assert "orders.expire_due" in app.tasks  # native sales daily expiry (B041 R-1)
+print("orders.expire_due registered; beat entry:", app.conf.beat_schedule["orders-expire"]["schedule"])
 PY
 echo "Preflight OK"

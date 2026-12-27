@@ -1,6 +1,6 @@
 # Schema Index — Entity Inventory, Master ERD and Traceability
 
-Part of the database documentation. Conventions and governance: [../database.md](../database.md). Last updated: 2026-12-13.
+Part of the database documentation. Conventions and governance: [../database.md](../database.md). Last updated: 2026-12-27.
 
 **Status:** 🟢 Implemented · 🔵 Approved requirement (business need approved; table design still a proposal) · 🟡 Proposed · 🔴 Blocked.
 Only 🟢 tables exist (foundation, Phase 2 and Phase 3A, applied to the Fine Touch Neon database on 2026-12-12; the shared CRM in schema `crm`, applied on 2026-12-13, B035/T022; guest-checkout identity, lifecycle history, opportunities and call outcomes, applied on 2026-12-13, B036/T023). **No other table may be created until its governing BRD/TDR and its schema design are approved** in a later batch.
@@ -15,6 +15,7 @@ Only 🟢 tables exist (foundation, Phase 2 and Phase 3A, applied to the Fine To
 | [sales-history.md](./sales-history.md) | Historical sales records and their import (schema `sales_history`) | ImportBatch, SourceFile, SourceRow, Sale, ReconciliationLine; SaleCorrection | 🟢 Implemented and imported 2026-12-15 (B039/T027); SaleCorrection 🟡 prepared 2026-12-18, not applied |
 | [central-crm-master-model.md](./central-crm-master-model.md) | Multi-channel central CRM (Master ERD): channel registry, mirrors `src_kent_wnl`/`src_kent_fine_touch`, `sync`, `unified` views with `channel_code`, `crm` contract 2.2.0 | SourceSystem, IdentityReview, MasterProduct, ChannelProductLink, ChannelStatusMap, ConfirmedTestRecord, Sync*, mirrors, unified views | 🟢 Implemented 2026-12-15 (B040/T028); mirrors empty |
 | [customers.md](./customers.md) | Shared customer master (schema `crm`), lifecycle and lead management | Customer, ContactPoint, Address, ExternalReference, IdempotencyRecord, CustomerEvent, LifecycleTransition, Opportunity | 🟢 Phase 4A (B035/T022, B036/T023) |
+| [native-sales.md](./native-sales.md) | Native Engagement Center sales (`orders_*`, `business_customer_profile`, opportunity pipeline) | Quotation, Reservation, Order, OrderEvent, Payment, Refund, ServiceCase, CaseActivity, CustomerProfile | 🟡 prepared 2026-12-27, not applied (B041/T029) |
 | [telephony-calls.md](./telephony-calls.md) | Queues, numbers, calls, callbacks | Queue, QueueMembership, PhoneNumber, Disposition, Call, CallEvent, CallLeg, CallbackTask | 🟢 Call, CallEvent (Phase 3A, simulated); rest Phase 3 pilot |
 | [presence.md](./presence.md) | Agent presence | AgentPresence, PresenceEvent | 🟢 Phase 3A |
 | [recordings-ai.md](./recordings-ai.md) | Recordings, transcription, AI analysis | Recording, Transcript, TranscriptSegment, CallAnalysis | Blocked |

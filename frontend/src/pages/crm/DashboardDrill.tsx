@@ -438,8 +438,8 @@ function SalesDrill({
                     <DateText value={row.sale_date} />
                   </td>
                   <td>
-                    {row.channel_code ? (
-                      <ChannelBadge code={row.channel_code} />
+                    {row.channel_code || row.source_system === "engagement_center" ? (
+                      <ChannelBadge code={row.channel_code} source={row.source_system} />
                     ) : (
                       <span className="text-fg-muted">{t("crm.source.historical")}</span>
                     )}
@@ -572,9 +572,9 @@ function PaymentsDrill({
                     <RecordLink to={{ kind: "sale", key: row.sale_key }}>
                       {row.sale_reference || t("crm.drill.openRecord")}
                     </RecordLink>
-                    {row.channel_code ? (
+                    {row.channel_code || row.source_system === "engagement_center" ? (
                       <p className="mt-1">
-                        <ChannelBadge code={row.channel_code} />
+                        <ChannelBadge code={row.channel_code} source={row.source_system} />
                       </p>
                     ) : (
                       <p className="text-xs text-fg-muted">{t("crm.source.historical")}</p>

@@ -60,6 +60,8 @@ import {
   ProfileTabs,
 } from "./Customer360";
 import { DrillProvider } from "./DashboardDrill";
+import { AcquisitionSource, CustomerSalesDesk } from "./CustomerSalesDesk";
+import { CASE_READERS, SALES_DOCUMENT_READERS, useHasAny } from "../../features/orders/components";
 import { WebsiteAccounts } from "../../features/crm/WebsiteAccounts";
 import { unrecognised } from "../../lib/labels";
 import { ExportButtons } from "../../features/crm/ExportButtons";
@@ -475,6 +477,8 @@ export function CustomerDetailView({
 }) {
   const { t } = useTranslation();
   const can = useCan();
+  const hasAny = useHasAny();
+  const showSalesDesk = hasAny([...SALES_DOCUMENT_READERS, ...CASE_READERS]);
   const page = layout === "page";
   const showSales = can(PERM.sales);
   const { channel, channelName } = useChannel();
@@ -493,6 +497,7 @@ export function CustomerDetailView({
   const tabs: { key: CustomerTab; label: string }[] = [
     { key: "overview", label: t("crm.customer360.tabs.overview") },
     { key: "orders", label: t("crm.customer360.tabs.orders") },
+    ...(showSalesDesk ? [{ key: "salesDesk" as const, label: t("orders.customer.tab") }] : []),
     ...(showSales ? [{ key: "payments" as const, label: t("crm.customer360.tabs.payments") }] : []),
     { key: "contacts", label: t("crm.customer360.tabs.contacts") },
     { key: "notes", label: t("crm.customer360.tabs.notes") },
@@ -511,11 +516,21 @@ export function CustomerDetailView({
     switch (key) {
       case "overview":
         return (
-          <CustomerOverview
-            data={data}
-            showSales={showSales}
-            canEdit={can(PERM.manageCustomers) && data.customer.status === "active"}
-          />
+          <div className="space-y-6">
+            <CustomerOverview
+              data={data}
+              showSales={showSales}
+              canEdit={can(PERM.manageCustomers) && data.customer.status === "active"}
+            />
+            <AcquisitionSource
+              customerId={customerId}
+              canEdit={can(PERM.manageCustomers) && data.customer.status === "active"}
+            />
+          </div>
+        );
+      case "salesDesk":
+        return (
+          <CustomerSalesDesk customerId={customerId} active={data.customer.status === "active"} />
         );
       case "orders":
         return <CustomerOrders customerId={customerId} showSales={showSales} />;

@@ -484,4 +484,8 @@ class OpportunityServiceTests(SimpleTestCase):
         self.assertIn(leads_v.WON, leads_v.STATUSES)
         import inspect
 
-        self.assertNotIn("WON", inspect.getsource(leads_services))
+        # `won` is set only from a native order of the Engagement Center, the authoritative order
+        # system for direct sales (B041, BD-10 default): mark_won is the only place.
+        source = inspect.getsource(leads_services)
+        self.assertEqual(source.count("v.WON"), 1)
+        self.assertIn("v.WON", inspect.getsource(leads_services.mark_won))

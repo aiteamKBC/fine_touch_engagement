@@ -33,6 +33,19 @@ import {
   TestRecordsPage,
 } from "../pages/crm/ReviewPages";
 import { PaymentsPage, ReportsPage, SaleDetailPage, SalesPage } from "../pages/crm/SalesPages";
+import { OrderCreatePage, OrderDetailPage, OrdersPage } from "../pages/crm/OrdersPages";
+import {
+  QuotationCreatePage,
+  QuotationDetailPage,
+  QuotationsPage,
+} from "../pages/crm/QuotationsPages";
+import {
+  ReservationCreatePage,
+  ReservationDetailPage,
+  ReservationsPage,
+} from "../pages/crm/ReservationsPages";
+import { CaseCreatePage, CaseDetailPage, CasesPage } from "../pages/crm/CasesPages";
+import { CASE_READERS, ORDER_PERM, SALES_DOCUMENT_READERS } from "../features/orders/components";
 import { AppLayout } from "./AppLayout";
 import { HomeRedirect, RequireAuth } from "./guards";
 import { RootLayout } from "./RootLayout";
@@ -54,6 +67,14 @@ const CRM_REVIEW = "business.review_data";
 const guarded = (path: string, permission: string, element: ReactNode): RouteObject => ({
   path,
   element: <RequireAuth permission={permission}>{element}</RequireAuth>,
+});
+const guardedAny = (
+  path: string,
+  permissions: readonly string[],
+  element: ReactNode,
+): RouteObject => ({
+  path,
+  element: <RequireAuth anyPermission={permissions}>{element}</RequireAuth>,
 });
 
 /**
@@ -127,6 +148,23 @@ export const routes: RouteObject[] = [
           guarded("quotes", CRM_QUOTES, <QuotesPage />),
           guarded("quotes/:quoteKey", CRM_QUOTES, <QuoteDetailPage />),
           guarded("opportunities", CRM_QUOTES, <OpportunitiesPage />),
+          // Sales desk: documents created by employees (read: any sales desk permission).
+          guardedAny("orders", SALES_DOCUMENT_READERS, <OrdersPage />),
+          guarded("orders/new", ORDER_PERM.manage, <OrderCreatePage />),
+          guardedAny("orders/:orderId", SALES_DOCUMENT_READERS, <OrderDetailPage />),
+          guardedAny("quotations", SALES_DOCUMENT_READERS, <QuotationsPage />),
+          guarded("quotations/new", ORDER_PERM.manage, <QuotationCreatePage />),
+          guardedAny("quotations/:quotationId", SALES_DOCUMENT_READERS, <QuotationDetailPage />),
+          guardedAny("reservations", SALES_DOCUMENT_READERS, <ReservationsPage />),
+          guarded("reservations/new", ORDER_PERM.manage, <ReservationCreatePage />),
+          guardedAny(
+            "reservations/:reservationId",
+            SALES_DOCUMENT_READERS,
+            <ReservationDetailPage />,
+          ),
+          guardedAny("cases", CASE_READERS, <CasesPage />),
+          guarded("cases/new", ORDER_PERM.manageCases, <CaseCreatePage />),
+          guardedAny("cases/:caseId", CASE_READERS, <CaseDetailPage />),
           guarded("review/identities", CRM_REVIEW, <IdentityReviewPage />),
           guarded("review/products", CRM_REVIEW, <ProductReviewPage />),
           guarded("review/test-records", CRM_REVIEW, <TestRecordsPage />),

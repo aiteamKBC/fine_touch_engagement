@@ -21,7 +21,9 @@ import { fetchChannels, type Channel } from "./api";
 export const ALL_CHANNELS = "all";
 export const ALL_WEBSITES = "websites";
 export const HISTORICAL_ONLY = "historical";
-const SCOPES = [ALL_CHANNELS, ALL_WEBSITES, HISTORICAL_ONLY];
+/** Orders created by employees in the Engagement Center (no website channel). */
+export const DIRECT_ONLY = "direct";
+const SCOPES = [ALL_CHANNELS, ALL_WEBSITES, DIRECT_ONLY, HISTORICAL_ONLY];
 const STORAGE_KEY = "ftec.crm.channel";
 
 interface ChannelState {
@@ -81,6 +83,7 @@ export function ChannelProvider({
     (code: string | null | undefined) => {
       if (!code || code === HISTORICAL_ONLY) return t("crm.source.historical");
       if (code === ALL_WEBSITES) return t("crm.channel.websites");
+      if (code === DIRECT_ONLY) return t("crm.channel.direct");
       if (code === ALL_CHANNELS) return t("crm.channel.all");
       const found = channels.find((c) => c.code === code);
       if (!found) return t(`crm.source.${code}`, { defaultValue: code });
@@ -103,13 +106,20 @@ export function useChannel(): ChannelState {
 }
 
 /**
- * Segmented control: All sources, All websites, Kent WNL, Kent Fine Touch, Historical data. A
+ * Segmented control: All sources, All websites, Kent WNL, Kent Fine Touch, Direct sales,
+ * Historical data. A
  * radio group: arrow keys move the selection (U-21), Home/End jump to the ends.
  */
 export function ChannelSelector() {
   const { t } = useTranslation();
   const { channel, setChannel, channels, channelName } = useChannel();
-  const options = [ALL_CHANNELS, ALL_WEBSITES, ...channels.map((c) => c.code), HISTORICAL_ONLY];
+  const options = [
+    ALL_CHANNELS,
+    ALL_WEBSITES,
+    ...channels.map((c) => c.code),
+    DIRECT_ONLY,
+    HISTORICAL_ONLY,
+  ];
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const rtl = document.documentElement.dir === "rtl";
     const step =

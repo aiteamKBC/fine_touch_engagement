@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ORDER_PERM, useHasAny } from "../../features/orders/components";
 import { Link } from "react-router";
 
 import {
@@ -125,6 +126,9 @@ function Workspace() {
   // Call requests answer with the call itself: show it at once, then refresh in the background.
   const updates = useCallUpdates<Workspace>(WORKSPACE_QUERY_KEY, withCallInWorkspace);
   const live = useLiveUpdates();
+  const hasAny = useHasAny();
+  const canOrder = hasAny([ORDER_PERM.manage]);
+  const canCase = hasAny([ORDER_PERM.manageCases]);
   // The last ended call whose outcome the agent may still record (until hidden or replaced).
   const [dismissed, setDismissed] = useState<string | null>(null);
 
@@ -149,7 +153,21 @@ function Workspace() {
       <PageHeader
         title={t("nav.agent")}
         description={t("workspace.subtitle")}
-        actions={<PresenceBadge state={data.presence.state} />}
+        actions={
+          <>
+            {canOrder && (
+              <Link to="/crm/orders/new" className="ui-btn-secondary" data-testid="agent-new-order">
+                {t("orders.orders.new")}
+              </Link>
+            )}
+            {canCase && (
+              <Link to="/crm/cases/new" className="ui-btn-secondary" data-testid="agent-new-case">
+                {t("orders.cases.new")}
+              </Link>
+            )}
+            <PresenceBadge state={data.presence.state} />
+          </>
+        }
       />
       <ConnectionIndicators data={data} live={live} />
       {data.simulation && <SimulationNotice />}

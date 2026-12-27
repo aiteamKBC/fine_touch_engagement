@@ -309,7 +309,7 @@ describe("global sales channel selector", () => {
     );
   });
 
-  it("offers the five source scopes and sends a scope as the channel value", async () => {
+  it("offers the six source scopes and sends a scope as the channel value", async () => {
     const user = userEvent.setup();
     const urls = mockApi(agent, customersApi);
     renderApp("/crm/customers");
@@ -319,7 +319,14 @@ describe("global sales channel selector", () => {
       within(selector)
         .getAllByRole("radio")
         .map((radio) => radio.textContent),
-    ).toEqual(["All sources", "All websites", "Kent WNL", "Kent Fine Touch", "Historical sales"]);
+    ).toEqual([
+      "All sources",
+      "All websites",
+      "Kent WNL",
+      "Kent Fine Touch",
+      "Direct sales",
+      "Historical sales",
+    ]);
     await user.click(within(selector).getByRole("radio", { name: "All websites" }));
     await waitFor(() =>
       expect(requestsTo(urls, "/api/v1/crm/customers/").at(-1)?.searchParams.get("channel")).toBe(

@@ -52,6 +52,7 @@ import { FinancialClassBadge, FinancialNotes, Incomplete } from "../../features/
 import { formatDateTime, formatMoney, monthRange } from "../../lib/format";
 import { DrillProvider } from "./DashboardDrill";
 import { unrecognised } from "../../lib/labels";
+import { SalesOperationsSection } from "./SalesOperations";
 
 export function DashboardPage() {
   return (
@@ -107,6 +108,7 @@ function DashboardContent() {
       <AccessError error={query.error} />
       {query.isPending && <Spinner />}
       {data && <DashboardBody data={data} range={range} channel={channel} />}
+      <SalesOperationsSection range={range} />
     </div>
   );
 }
@@ -343,6 +345,26 @@ function DashboardBody({
               source: "historical",
               orders_only: true,
             })}
+            openLabel={viewRecords}
+          />
+        )}
+        {totals.direct_orders > 0 && (
+          <MetricCard
+            testId="figure-direct-sales"
+            icon={ShoppingBag}
+            label={t("crm.channel.direct")}
+            value={<Num value={totals.direct_orders} />}
+            detail={
+              <>
+                <Money value={totals.direct_order_value} currency={currency} />
+                {" · "}
+                {t("orders.report.confirmedSalesCount", {
+                  count: totals.direct_confirmed_sales,
+                })}{" "}
+                <Money value={totals.direct_confirmed_sales_value} currency={currency} />
+              </>
+            }
+            onOpen={sales(t("crm.channel.direct"), { channel: "direct", orders_only: true })}
             openLabel={viewRecords}
           />
         )}

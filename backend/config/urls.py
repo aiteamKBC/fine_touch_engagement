@@ -10,5 +10,6 @@ urlpatterns = [
     path("api/v1/", include("apps.recordings.api.urls")),
     path("api/v1/", include("apps.quality.api.urls")),
     path("api/v1/", include("apps.business.api.urls")),
+    path("api/v1/", include("apps.orders.api.urls")),
     path("api/v1/", include("apps.channel_sync.api.urls")),
 ]

@@ -10,10 +10,13 @@ import { homePathFor, useSession, type Role } from "../features/auth/api";
 
 export function RequireAuth({
   permission,
+  anyPermission,
   role,
   children,
 }: {
   permission?: string;
+  /** Any one of these permissions is enough (screens shared by several permissions). */
+  anyPermission?: readonly string[];
   /** For rules about the role itself (system status: Super Admin only). */
   role?: Role;
   children: ReactNode;
@@ -29,7 +32,11 @@ export function RequireAuth({
     // The requested page (with its filters) is reopened after sign-in (U-02).
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   }
-  if ((permission && !user.permissions.includes(permission)) || (role && user.role !== role)) {
+  if (
+    (permission && !user.permissions.includes(permission)) ||
+    (anyPermission && !anyPermission.some((p) => user.permissions.includes(p))) ||
+    (role && user.role !== role)
+  ) {
     return <Navigate to={homePathFor(user)} replace />;
   }
   return <>{children}</>;

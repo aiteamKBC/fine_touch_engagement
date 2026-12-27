@@ -467,3 +467,70 @@ Owner prompt "Master Implementation, Remediation & Operational Readiness", 2026-
 - **Session activity header.** Requests may send `X-FTEC-Activity: idle` (the interface does so for automatic refreshes after 60 s without user input). Such requests are authorised as usual but do not extend the idle timeout (SECURITY §3).
 
 Tests: `backend/apps/business/tests/test_remediation_offline.py`, `backend/apps/business/tests/test_final_remediation_offline.py`, `backend/apps/calls/tests/test_operations_remediation_offline.py`, `frontend/src/features/crm/FinalRemediation.test.tsx`, `frontend/src/pages/CrmDashboard.test.tsx`, `backend/apps/sales_history/tests/test_offline.py`, `frontend/src/features/crm/HistoricalCorrection.test.tsx`, `frontend/src/pages/Crm.test.tsx`. Read-only checks: session scratch scripts (not committed).
+
+## 8. Native sales: quotations, reservations, orders, payments, refunds and service cases (🟡 implemented locally 2026-12-27, not deployed; [B041](../BRDs/B041-native-engagement-center-sales-quotations-orders-payments-and-service.md), [T029](../TDR/T029-native-sales-documents-ledger-and-unified-integration.md))
+
+Module `apps.orders`; every route sits under `/api/v1/`. The endpoints need the migrations of [schema/native-sales.md](./schema/native-sales.md): without them they fail with `server_error`, and the unified figures are unaffected. **Deploy the code and the migrations together.**
+
+**Common rules:**
+- **Error envelope.** Errors use the standard envelope of §1.
+- **Creating documents.** A create call needs a `request_key` (UUID). Repeating the same key returns the original record; repeating it with a different body returns `409 idempotency_conflict`.
+- **Changing documents.** A change sends `expected_version` (the current version). A stale version returns `409 record_changed`.
+- **Agent visibility.** Agents see only the documents they are responsible for or created. Any other document returns `404`.
+- **Assigning another employee.** Assigning someone else as responsible needs `orders.supervise_work`.
+- **Money.** Amounts are decimal strings in EGP.
+
+**Permissions** (content type `orders`):
+
+| Permission | Agent | Super Admin |
+|---|---|---|
+| `view_orders` | — (sees own documents) | ✓ |
+| `manage_orders` | ✓ | ✓ |
+| `override_price` | — | ✓ |
+| `apply_discount` | — | ✓ |
+| `cancel_orders` | — | ✓ |
+| `record_payments` | ✓ | ✓ |
+| `verify_payments` | — | ✓ |
+| `manage_refunds` | — | ✓ |
+| `manage_cases` | ✓ | ✓ |
+| `supervise_work` | — | ✓ |
+
+| Method and path | Permission | Notes |
+|---|---|---|
+| `GET crm/sales-desk/vocabulary/` | read orders or cases | Statuses, transitions, channels, methods, case categories and limits. `permissions.apply_discount` is true only when the user holds `apply_discount` **and** the discount ceiling is above 0 |
+| `GET crm/sales-desk/staff/` | read orders or cases | Employees who can be assigned |
+| `GET, POST crm/quotations/` | read / `manage_orders` | List filters: status, customer, responsible, q, page. Create: `customer_id`, `opportunity_id`, `sales_channel`, `responsible_id`, `valid_until`, `discount_amount`, `delivery_charge`, `notes`, `lines[]` (`product_key`, `variant_key`, `title`, `description`, `quantity`, `unit_price`, `discount_amount`), `request_key` |
+| `GET, PATCH crm/quotations/<id>/` | read / `manage_orders` | Edits are allowed only while the quotation is a draft |
+| `POST crm/quotations/<id>/transition/` | `manage_orders` | `{status: sent\|accepted\|rejected\|cancelled, reason, expected_version}`. Accepting after `valid_until` returns `409 quotation_expired` |
+| `POST crm/quotations/<id>/revise/` | `manage_orders` | Creates `<root>-R<n>` and marks the previous version superseded |
+| `POST crm/quotations/<id>/convert/` | `manage_orders` | Accepted quotation → order, exactly once (`409 already_converted`). Marks the opportunity won |
+| `POST crm/quotations/<id>/reassign/`, `crm/reservations/<id>/reassign/`, `crm/orders/<id>/reassign/` | `supervise_work` | `{responsible_id, expected_version, reason}` |
+| `GET, POST crm/reservations/`; `GET crm/reservations/<id>/` | read / `manage_orders` | The hold lasts at most 90 days. Website stock is never reserved |
+| `POST crm/reservations/<id>/transition/`, `…/convert/` | `manage_orders` | Statuses: inquiry, requested, confirmed, expired, converted, cancelled |
+| `GET, POST crm/orders/` | read / `manage_orders` | A price different from the catalogue, or a custom line, needs `override_price`. Any discount needs `apply_discount`. Discounts plus agreed prices below the catalogue price may remove at most `FTEC_ORDERS_DISCOUNT_LIMIT_PERCENT` of the list value (default 0), otherwise `400 discount_limit_exceeded` (same rule for quotations and reservations). The list includes `paid_sum` and `verified_sum` |
+| `GET, PATCH crm/orders/<id>/` | read / `manage_orders` | Lines are editable only while the order is `confirmed`. A total below the collected amount returns `409 total_below_collected`. The detail includes lines, events, payments, refunds and balances (collected, verified, outstanding, refundable) |
+| `POST crm/orders/<id>/status/` | `manage_orders` (cancel: `cancel_orders`) | `{status, reason, expected_version}`. A reason is required for cancelled, delivery failed and delivery postponed |
+| `GET crm/orders/by-sale/engagement_center:<uuid>/` | read | Resolves a unified sale key to the native order |
+| `POST crm/orders/<id>/payments/` | `record_payments` | `{amount, method, received_at, reference, note, request_key}`. Overpayment or a cancelled order returns `409 payment_not_allowed` |
+| `POST crm/order-payments/<id>/verify/` | `verify_payments` | The verifier must not be the recorder |
+| `POST crm/order-payments/<id>/void/` | `verify_payments` | `{reason}`, optionally with a corrected replacement. History is kept |
+| `POST crm/orders/<id>/refunds/` | `record_payments` | Request capped at active collections less open refunds |
+| `POST crm/order-refunds/<id>/transition/` | `manage_refunds` | `{status: initiated\|completed\|cancelled, reference, reason}`. Completion is capped at verified money less completed refunds |
+| `GET, POST crm/cases/`; `GET, PATCH crm/cases/<id>/` | read / `manage_cases` | Linked to a customer and an optional order or `sale_key` |
+| `POST crm/cases/<id>/status/`, `crm/cases/<id>/notes/` | `manage_cases` | A resolution is required for resolved and closed |
+| `GET crm/customers/<id>/documents/` | read orders or cases | The customer's quotations, reservations, orders and cases (scoped) |
+| `GET, PUT crm/customers/<id>/profile/` | `business.view_customers` / `business.manage_customers` | Acquisition channel and note |
+| `POST crm/opportunities/<id>/pipeline/` | `manage_orders` | `{expected_stage, stage, estimated_value, clear_estimated_value}` |
+| `POST crm/opportunities/<id>/lose/` | `manage_orders` | `{reason, note}`; the reason comes from the fixed list |
+| `GET crm/work/<user_id>/` | `supervise_work` | The employee's open-work counts |
+| `POST crm/work/transfer/` | `supervise_work` | `{from_user_id, to_user_id, kinds[], reason}`. One transaction, audited |
+| `POST crm/work/expire-due/` | `supervise_work` | Expires overdue quotations and reservations (also `manage.py orders_expire` and the daily Celery Beat task `orders.expire_due`, 00:15 Cairo) |
+| `GET crm/reports/sales-operations/` | `business.view_reports` | Sales by employee and channel, direct totals, pipeline, operations and acquisition; follows the period and channel filters |
+
+**Changes to existing endpoints:**
+- `channel` accepts `direct` everywhere the channel selector applies.
+- The dashboard figures add `direct_orders`, `direct_order_value`, `direct_confirmed_sales` and `direct_confirmed_sales_value`.
+- `website_orders` excludes native orders.
+- Timeline entry types add `quotation`, `reservation` and `service_case`.
+
+Tests: `backend/apps/orders/tests/test_native_sales_offline.py`. Database-backed tests (`test_native_sales_db.py`) are **BLOCKED**.

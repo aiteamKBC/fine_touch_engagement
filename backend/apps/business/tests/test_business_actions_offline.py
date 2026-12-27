@@ -75,8 +75,11 @@ def cod_sale(**extra):
 class StaffVerificationSqlTests(SimpleTestCase):
     def test_without_the_table_every_figure_is_computed_as_before(self):
         facts = squash(finance.facts_sql(False))
+        # Without the D-A table only verified native payments (B041) form the staff part; they are
+        # read from unified.payment, so the query works before and after unified.0005.
         self.assertIn(
-            "staff AS (SELECT NULL::text AS sale_key, NULL::numeric AS amount WHERE false", facts
+            "staff AS (SELECT p.sale_key, sum(p.amount) AS amount FROM unified.payment p WHERE p.source_system = 'engagement_center' AND p.kind = 'payment' AND p.source_status = 'verified' GROUP BY p.sale_key",
+            facts,
         )
         self.assertNotIn("business_collection_verification", facts)
         self.assertNotIn("business_collection_verification", finance.payment_facts_sql(False))
@@ -141,10 +144,14 @@ class StaffVerificationSqlTests(SimpleTestCase):
 
     def test_payment_rows_follow_the_order_verification(self):
         sql = squash(finance.payment_facts_sql(True))
+        native = "(x.source_system = 'engagement_center' AND x.source_status = 'verified')"
         self.assertIn(
-            "WHEN (o.collection_basis = 'staff_verified') IS TRUE THEN 'staff_verified'", sql
+            f"WHEN (({native} OR o.collection_basis = 'staff_verified')) IS TRUE THEN 'staff_verified'",
+            sql,
         )
-        self.assertIn("AND (o.collection_basis = 'staff_verified') IS NOT TRUE)", sql)
+        self.assertIn(
+            f"AND (({native} OR o.collection_basis = 'staff_verified')) IS NOT TRUE)", sql
+        )
         self.assertIn("AND (o.verification_status = 'verified') IS NOT TRUE AND NOT EXISTS", sql)
         # a staff verification never adds a payment row
         self.assertIn("FROM unified.payment UNION ALL SELECT 'kent_wnl:attempt:'", sql)

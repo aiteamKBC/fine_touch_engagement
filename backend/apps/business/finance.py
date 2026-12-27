@@ -36,6 +36,12 @@ Approved rules (Engineering/BRDs/B040 §15, TDR T028 §16, API_CONTRACTS §6.1):
   (`verification_target`); `verified_not_recorded_amount`: cash verified in the CRM beyond what
   the website records (the website record needs updating). Online payments are never verified by
   staff: only gateway evidence (P2) verifies them, automatically.
+- Native sales (B041/T029, owner prompt "Complete Business Capability Implementation",
+  2026-12-27): orders created in the Engagement Center reach the unified views with
+  `source_system = 'engagement_center'` and no channel (scope `direct`). They follow the same
+  rules: delivered/completed are confirmed sales, collections come only from the native payment
+  ledger (never from order creation), and a native collection verified by a second employee
+  joins the staff-verified share. `website_orders` excludes them; `direct_*` figures report them.
 - Completed-sales collections (`completed_collected_*`) count only money of confirmed sales;
   money of returned or cancelled orders stays in gross/net collections only.
 - Refunds: confirmed only with a successful refund record and an amount. Returns recorded in the
@@ -79,6 +85,12 @@ from decimal import ROUND_HALF_UP, Decimal
 
 HISTORICAL = "historical_import"
 REGISTER_LAYOUT = "customer_register"
+# Native Engagement Center sales (B041 / T029, unified.0005): source of native orders and their
+# payment ledger. A native payment is verified when a second authorised employee confirmed it
+# (`verified`); it then counts as staff-verified money, exactly like a D-A cash verification.
+NATIVE = "engagement_center"
+NATIVE_VERIFIED = "verified"
+NATIVE_VERIFIED_ROW = "(x.source_system = 'engagement_center' AND x.source_status = 'verified')"
 
 # Kent WNL `payment_attempt.state` values proven to mean money received. `PAID` is written only by
 # the website's Paymob transaction callback after HMAC verification, integration, amount, currency
@@ -122,15 +134,28 @@ def verifications_ready() -> bool:
     return _verifications_ready
 
 
+def _native_staff_sql() -> str:
+    """Verified native payments summed per native order (read from unified.payment, so the query
+    works before and after migration unified.0005: before it, there are simply no rows)."""
+    return f"""SELECT p.sale_key, sum(p.amount) AS amount
+                 FROM unified.payment p
+                WHERE p.source_system = '{NATIVE}' AND p.kind = 'payment'
+                  AND p.source_status = '{NATIVE_VERIFIED}'
+                GROUP BY p.sale_key"""
+
+
 def _staff_sql(verifications: bool | None) -> str:
-    """Active staff verifications summed per sale (no rows until the table exists)."""
+    """Active staff verifications summed per sale: D-A cash verifications of website orders (no
+    rows until their table exists) and verified native payments (B041)."""
     if verifications is None:
         verifications = verifications_ready()
     if not verifications:
-        return "SELECT NULL::text AS sale_key, NULL::numeric AS amount WHERE false"
+        return _native_staff_sql()
     return f"""SELECT v.sale_key, sum(v.amount) AS amount
                  FROM public.{VERIFICATION_TABLE} v
-                WHERE v.voided_at IS NULL GROUP BY v.sale_key"""
+                WHERE v.voided_at IS NULL GROUP BY v.sale_key
+               UNION ALL
+               {_native_staff_sql()}"""
 
 
 # Financial classes of a sale (`financial_class`).
@@ -393,8 +418,12 @@ _FIGURES = """
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.is_qualifying_purchase), 0) AS qualifying_purchases_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.customer_id IS NULL AND NOT {a}.is_suspected_test))::int AS confirmed_unidentified,
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.customer_id IS NULL AND NOT {a}.is_suspected_test), 0) AS confirmed_unidentified_value,
-  (count(*) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system <> 'historical_import'))::int AS website_orders,
-  coalesce(sum({a}.net_amount) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system <> 'historical_import'), 0) AS website_order_value,
+  (count(*) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system NOT IN ('historical_import', 'engagement_center')))::int AS website_orders,
+  coalesce(sum({a}.net_amount) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system NOT IN ('historical_import', 'engagement_center')), 0) AS website_order_value,
+  (count(*) FILTER (WHERE {a}.source_system = 'engagement_center'))::int AS direct_orders,
+  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.source_system = 'engagement_center'), 0) AS direct_order_value,
+  (count(*) FILTER (WHERE {a}.source_system = 'engagement_center' AND {a}.financial_class = 'confirmed'))::int AS direct_confirmed_sales,
+  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.source_system = 'engagement_center' AND {a}.financial_class = 'confirmed'), 0) AS direct_confirmed_sales_value,
   (count(*) FILTER (WHERE {a}.is_order AND {a}.source_system = 'historical_import'))::int AS historical_sales,
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.is_order AND {a}.source_system = 'historical_import'), 0) AS historical_sales_value,
   (count(*) FILTER (WHERE {a}.sale_date IS NULL))::int AS undated_records"""
@@ -469,11 +498,12 @@ def payment_facts_sql(verifications: bool | None = None) -> str:
                    FROM {facts_sql(True)} f
                   WHERE f.sale_key IN (SELECT v.sale_key FROM public.{VERIFICATION_TABLE} v
                                         WHERE v.voided_at IS NULL)) o ON o.sale_key = x.sale_key"""
-        staff_row = f"o.collection_basis = '{STAFF_VERIFIED}'"
+        staff_row = f"({NATIVE_VERIFIED_ROW} OR o.collection_basis = '{STAFF_VERIFIED}')"
         staff_order = f"o.verification_status = '{VERIFIED}'"
     else:
         order_join = ""
-        staff_row = staff_order = "false"
+        staff_row = NATIVE_VERIFIED_ROW
+        staff_order = "false"
     return f"""(
   WITH pay AS (
     SELECT {_PAYMENT_COLUMNS}, false AS gateway_verified FROM unified.payment{_verified_attempt_rows_sql()}

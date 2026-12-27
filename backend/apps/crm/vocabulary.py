@@ -166,6 +166,8 @@ MATCH_LIMIT = 20
 # purchase lifecycle function. crm.0008 is recorded as applied to the central CRM on 2026-12-17
 # (django_migrations; the live crm.contract_version() returns 2.4.0, checked read-only on
 # 2026-12-18), so the deployed contract is 2.4.0.
+# 2.5.0 (crm.0009, prepared 2026-12-27, not applied): native Engagement Center sales accepted as
+# lifecycle evidence. This constant stays the deployed contract until crm.0009 is applied.
 CONTRACT_VERSION = "2.4.0"
 
 # Lifecycle history reason recorded for a newly created customer.
