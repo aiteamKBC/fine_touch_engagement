@@ -207,7 +207,23 @@
     "invalid_quantity": "Enter a quantity of at least 1.",
     "too_many": "There are too many items.",
     "not_this_customer": "The selected record belongs to another customer.",
-    "order_cancelled": "This order is cancelled."
+    "order_cancelled": "This order is cancelled.",
+    "same_customer": "Choose a different customer record.",
+    "source_already_merged": "The duplicate record was already combined into another customer.",
+    "target_already_merged": "This customer was already combined into another customer.",
+    "source_not_active": "The duplicate record is archived or not active.",
+    "target_not_active": "This customer is archived or not active.",
+    "merge_not_installed": "Combining records is not available yet.",
+    "record_already_linked": "This record was already added to a customer.",
+    "test_classification_retired": "Records are no longer confirmed as tests. Ask a Super Admin to remove acceptance-test records from the figures.",
+    "merge_not_found": "The combined record was not found.",
+    "merge_already_reversed": "These records were already separated.",
+    "merge_not_current": "The records changed after they were combined.",
+    "unmerge_not_installed": "Separating records is not available yet.",
+    "contact_in_use": "A phone number now belongs to another customer.",
+    "preview_changed": "The records changed since the preview. Review them again.",
+    "settlement_preview_changed": "The sales changed since the preview. Review them again.",
+    "cleanup_not_installed": "This action is not available yet."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -468,7 +484,13 @@
         "customer_restored": "Customer restored",
         "customer_note_added": "Customer note added",
         "customer_note_withdrawn": "Customer note withdrawn",
-        "customer_acquisition_updated": "Customer acquisition source updated"
+        "customer_acquisition_updated": "Customer acquisition source updated",
+        "customer_merged": "Customer records combined",
+        "customer_merge_reversed": "Combined customer records separated",
+        "uat_records_cleaned": "Acceptance-test records removed from figures",
+        "uat_records_restored": "Acceptance-test records restored to figures",
+        "historical_settlement_applied": "Historical sales settled as paid",
+        "historical_settlement_voided": "Historical settlement withdrawn"
       },
       "channel_sync": {
         "paused": "Data updates paused",
@@ -1622,7 +1644,8 @@
       "evidenceText": {
         "gateway_verified": "Confirmed by the payment gateway.",
         "historical_ledger": "Recorded in the historical sales records.",
-        "recorded_unverified": "Recorded on the website; not verified."
+        "recorded_unverified": "Recorded on the website; not verified.",
+        "historical_settlement": "Treated as paid for the historical baseline by owner approval. The original payment status is kept; no payment transaction or receipt was recorded."
       },
       "noEvidence": "No collection evidence for this record.",
       "refundConfirmed": "Confirmed refund",
@@ -1648,7 +1671,7 @@
       "byStatus": "By status",
       "byMethod": "By payment method",
       "period": "Period",
-      "excludedTests": "{{count}} confirmed test records are excluded.",
+      "excludedTests": "{{count}} acceptance-test records are removed from the figures.",
       "drillHint": "Select a figure to see the orders behind it.",
       "undated": "Records without a sale date: {{count}}.",
       "undatedExcluded": "Records without a sale date, not included in the selected period: {{count}}."
@@ -1735,7 +1758,7 @@
       "assignmentNote": "Assign each request to an employee who follows it up; it then appears in their follow-up list. Prices and the request's status stay with the website.",
       "show": "Show",
       "businessOnly": "Business requests",
-      "includeTests": "Including test records",
+      "includeTests": "Including acceptance-test records removed from figures",
       "awaiting": "Awaiting assignment",
       "unmatched": "Not matched to a customer",
       "general": "General request",
@@ -1797,7 +1820,7 @@
       "products": "Product matching",
       "productsHint": "Products that appear to be the same item on both sales channels. Confirm only when they are the same product.",
       "testRecords": "Test records",
-      "testRecordsHint": "Records confirmed as tests are kept but excluded from reports. A confirmation can be withdrawn.",
+      "testRecordsHint": "Earlier test confirmations. They no longer remove records from reports and can be withdrawn.",
       "historical": "Historical rows on hold",
       "historicalHint": "Rows from the historical sales records that were held because a detail was missing or inconsistent. They are not included in reports.",
       "record": "Record",
@@ -1819,7 +1842,10 @@
       "sharedContact": "Shared: {{kinds}}",
       "dismissReason": "Why is this identity being dismissed?",
       "markTestReason": "Why is this a test record?",
-      "confirmDismiss": "Confirm"
+      "confirmDismiss": "Confirm",
+      "linkedTo": "Already added to customer:",
+      "clearTestFlag": "Not a test record",
+      "clearTestFlagReason": "Why is this not a test record?"
     },
     "reviewReason": {
       "name_conflict_for_phone": "Phone registered under a different name",
@@ -1880,7 +1906,7 @@
       "testRecords": "No records have been confirmed as tests.",
       "activity": "No activity recorded."
     },
-    "testRecord": "Test record",
+    "testRecord": "Removed from figures (acceptance test)",
     "common": {
       "yes": "Yes",
       "no": "No"
@@ -1969,7 +1995,8 @@
       "gateway_verified": "Verified by payment gateway",
       "historical_ledger": "Historical record",
       "recorded_unverified": "Not verified",
-      "staff_verified": "Cash collection verified by staff"
+      "staff_verified": "Cash collection verified by staff",
+      "historical_settlement": "Historical settlement (owner approved)"
     },
     "refundStatus": {
       "none": "No refund",
@@ -2318,7 +2345,9 @@
         "created": "Customer registered",
         "historical_purchase": "Historical purchase",
         "channel_purchase": "Website purchase",
-        "call_wants_to_order": "Call: wants to order"
+        "call_wants_to_order": "Call: wants to order",
+        "customer_merge": "Customer records combined",
+        "merge_reversal": "Combined records separated"
       },
       "staff": {
         "business": {
@@ -2411,6 +2440,107 @@
         "invalid": "Enter a valid value.",
         "too_long": "This text is too long.",
         "max_length": "This text is too long."
+      }
+    },
+    "merge": {
+      "mergedNotice": "This customer record was combined with another record. Its contact details, orders and history are now shown on the kept customer.",
+      "history": "Combined records",
+      "receivedFrom": "Combined from",
+      "mergedInto": "Combined into",
+      "open": "Combine duplicate",
+      "title": "Combine a duplicate customer record",
+      "hint": "Choose the duplicate record. Its contact details, addresses and website links move to this customer; its orders, payments and history stay unchanged and are shown here. A Super Admin can separate the records again if they were combined by mistake.",
+      "search": "Search by name, phone or email",
+      "noResults": "No matching customers.",
+      "reason": "Reason for combining",
+      "reasonHint": "At least {{min}} characters. The reason is kept in the customer history.",
+      "confirm": "Combine records",
+      "confirmTitle": "Combine customer records?",
+      "confirmMessage": "{{merged}} will be combined into {{kept}}. The duplicate record is kept for reference but can no longer be used.",
+      "done": "The records were combined.",
+      "duplicate": "Duplicate record",
+      "kept": "Kept customer",
+      "field": "Detail",
+      "phone": "Phone",
+      "email": "Email",
+      "stage": "Customer stage",
+      "resultingStage": "Customer stage after combining:",
+      "keepsHistory": "Orders, payments, quotations and history are never deleted or changed.",
+      "blocker": {
+        "same_customer": "Choose a different customer record.",
+        "source_already_merged": "The duplicate record was already combined into another customer.",
+        "target_already_merged": "This customer was already combined into another customer.",
+        "source_not_active": "The duplicate record is archived or not active.",
+        "target_not_active": "This customer is archived or not active.",
+        "merge_not_installed": "Combining records is not available yet.",
+        "other": "These records cannot be combined."
+      },
+      "warning": {
+        "different_customer_type": "The two records are of different customer types. Check that they are the same customer.",
+        "both_have_website_accounts": "Both records have website accounts. Both links are kept on this customer.",
+        "open_identity_reviews": "The duplicate record has customer matching decisions waiting.",
+        "other": "Check the records before combining."
+      },
+      "relationship": {
+        "contact_points": "Contact details",
+        "addresses": "Addresses",
+        "website_links": "Website links",
+        "website_sales": "Website orders",
+        "historical_sales": "Historical sales",
+        "native_orders": "Orders",
+        "native_payments": "Payments",
+        "quotations": "Quotations",
+        "reservations": "Reservations",
+        "service_cases": "Service cases",
+        "opportunities": "Opportunities",
+        "open_follow_ups": "Open follow-ups",
+        "call_outcomes": "Call outcomes",
+        "notes": "Internal notes",
+        "interactions": "Conversations",
+        "open_identity_reviews": "Matching decisions waiting"
+      },
+      "reversal": {
+        "open": "Separate records",
+        "hint": "Separating restores the duplicate record as an active customer and returns the contact details, addresses and website links it had. Its orders, payments and history follow it again. Nothing is deleted and the action is recorded.",
+        "restored": "Returned",
+        "notRestored": "Not returned",
+        "recordsReturn": "Orders, payments, quotations and history recorded under the duplicate record are shown on it again.",
+        "confirm": "Separate records",
+        "confirmTitle": "Separate the combined records?",
+        "confirmMessage": "{{restored}} will become an active customer again, separate from {{kept}}.",
+        "done": "The records were separated.",
+        "reversedOn": "Separated on {{date}}",
+        "blocker": {
+          "merge_already_reversed": "These records were already separated.",
+          "merge_not_current": "The records were changed after they were combined, so they cannot be separated here.",
+          "target_not_active": "The kept customer is archived or not active.",
+          "unmerge_not_installed": "Separating records is not available yet.",
+          "contact_in_use": "A phone number of the duplicate record now belongs to another customer."
+        },
+        "warning": {
+          "copies_removed_since_merge": "Some contact details or links were removed after combining and will not be returned.",
+          "links_added_after_merge": "Records linked to the kept customer after combining stay with the kept customer.",
+          "stage_kept": "The kept customer's stage changed after combining, so it is not changed back."
+        }
+      }
+    },
+    "interactions": {
+      "title": "Conversations",
+      "channel": {
+        "phone": "Phone",
+        "whatsapp": "WhatsApp",
+        "facebook_messenger": "Facebook Messenger",
+        "facebook_comment": "Facebook comment",
+        "instagram": "Instagram",
+        "website_chat": "Website chat",
+        "email": "Email",
+        "sms": "SMS",
+        "in_person": "In person",
+        "other": "Other"
+      },
+      "direction": {
+        "inbound": "Received",
+        "outbound": "Sent"
       }
     }
   },

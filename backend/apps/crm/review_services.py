@@ -21,6 +21,7 @@ from apps.crm.models import (
     ChannelProductLink,
     ConfirmedTestRecord,
     Customer,
+    ExternalReference,
     IdentityReview,
     MasterProduct,
     SourceSystem,
@@ -76,6 +77,95 @@ def open_identity_review(
         )
 
 
+def open_or_update_review(
+    *,
+    source_system: str,
+    reference_type: str,
+    external_id: str,
+    reason: str,
+    candidates: list[str] | None = None,
+    evidence: dict | None = None,
+) -> IdentityReview:
+    """A genuine identity conflict for staff. When the identity already has an open review whose
+    reason the final B042 rules retired (a suspected-test flag, or a phone owner with a
+    differently spelled name), that review becomes the conflict review: its reason, candidates
+    and evidence are replaced, so one open review per identity still holds."""
+    with transaction.atomic():
+        existing = (
+            IdentityReview.objects.select_for_update()
+            .filter(
+                source_system_id=source_system,
+                reference_type=reference_type,
+                external_id=external_id,
+                status=v.REVIEW_OPEN,
+                reason__in=v.SUPERSEDED_REVIEW_REASONS,
+            )
+            .first()
+        )
+        if existing is None:
+            return open_identity_review(
+                source_system=source_system,
+                reference_type=reference_type,
+                external_id=external_id,
+                reason=reason,
+                candidates=candidates,
+                evidence=evidence,
+            )
+        if reason not in v.REVIEW_REASONS or reason in v.SUPERSEDED_REVIEW_REASONS:
+            raise DomainError(code="invalid_review")
+        existing.reason = reason
+        existing.candidates = [str(c) for c in (candidates or [])]
+        existing.evidence = evidence or {}
+        existing.save()
+        return existing
+
+
+def close_superseded_review(
+    *, source_system: str, reference_type: str, external_id: str, customer_id, status: str
+) -> bool:
+    """Close an open review whose reason the final B042 rules retired, once the system has linked
+    the record (`linked`) or created its customer (`created`) under the normal identity rules.
+    Resolved by the system; the review row is kept. True when one was closed."""
+    if status not in ("linked", "created"):
+        raise DomainError(code="invalid_review")
+    with transaction.atomic():
+        review = (
+            IdentityReview.objects.select_for_update()
+            .filter(
+                source_system_id=source_system,
+                reference_type=reference_type,
+                external_id=external_id,
+                status=v.REVIEW_OPEN,
+                reason__in=v.SUPERSEDED_REVIEW_REASONS,
+            )
+            .first()
+        )
+        if review is None:
+            return False
+        review.status = status
+        review.customer_id = customer_id
+        review.resolved_by_reference = actor_reference(None)
+        review.resolved_at = timezone.now()
+        review.save()
+        return True
+
+
+def is_linked(review: IdentityReview) -> bool:
+    return ExternalReference.objects.filter(
+        system=review.source_system_id,
+        reference_type=review.reference_type,
+        external_id=review.external_id,
+        status=v.ACTIVE,
+    ).exists()
+
+
+def refuse_if_linked(review: IdentityReview) -> None:
+    """A record already captured and linked (for example a former suspected-test flag) is never
+    linked or created again: the open review is only closed (B042 §1)."""
+    if is_linked(review):
+        raise Conflict(code="record_already_linked")
+
+
 def _lock_open_review(review_id: UUID) -> IdentityReview:
     review = IdentityReview.objects.select_for_update().filter(pk=review_id).first()
     if review is None:
@@ -91,6 +181,14 @@ def resolve_review_link(
     """Staff confirm that the channel identity is this existing CRM customer."""
     with transaction.atomic():
         review = _lock_open_review(review_id)
+        refuse_if_linked(review)
+        # A candidate merged since the review was opened is represented by the survivor.
+        merged_into = (
+            Customer.objects.filter(pk=customer_id, status=v.MERGED)
+            .values_list("merged_into_id", flat=True)
+            .first()
+        )
+        customer_id = merged_into or customer_id
         if not Customer.objects.filter(pk=customer_id, status=v.ACTIVE).exists():
             raise DomainError(code="customer_not_active", fields={"customer_id": ["inactive"]})
         crm_services.link_external_reference(
@@ -259,33 +357,15 @@ def suggest_link(
     )
 
 
-# --- confirmed test records (D7) ---------------------------------------------------------------
+# --- confirmed test records (D7, retired for new marks by B042, 2026-12-28) ----------------------
 def mark_test_record(
     *, channel: str, entity: str, source_pk: str, reason: str, actor
 ) -> ConfirmedTestRecord:
-    _sales_channel(channel)
-    if entity not in v.TEST_RECORD_ENTITIES:
-        raise DomainError(code="invalid_entity", fields={"entity": ["invalid"]})
-    source_pk = (source_pk or "").strip()
-    if not source_pk:
-        raise DomainError(code="source_pk_required", fields={"source_pk": ["required"]})
-    with transaction.atomic():
-        existing = (
-            ConfirmedTestRecord.objects.select_for_update()
-            .filter(
-                channel_id=channel, entity=entity, source_pk=source_pk, status=v.TEST_MARK_ACTIVE
-            )
-            .first()
-        )
-        if existing:
-            return existing
-        return ConfirmedTestRecord.objects.create(
-            channel_id=channel,
-            entity=entity,
-            source_pk=source_pk,
-            reason=(reason or "")[:300],
-            marked_by_reference=actor_reference(actor),
-        )
+    """Retired (final B042 owner decision, 2026-12-28): records are never classified as tests,
+    automatically or by a review decision, and a test mark no longer excludes anything. UAT
+    records are removed from business figures only through the controlled Super Admin UAT
+    cleanup (`apps.business.uat_cleanup`). Existing marks stay readable and can be withdrawn."""
+    raise DomainError(code="test_classification_retired")
 
 
 def withdraw_test_mark(mark_id: UUID, *, actor) -> ConfirmedTestRecord:

@@ -928,6 +928,12 @@ function BasisSplit({
       totals.completed_collected_ledger,
     ],
     [
+      "settlement",
+      "historical_settlement",
+      totals.completed_collected_settlement_value,
+      totals.completed_collected_settlement,
+    ],
+    [
       "unverified",
       "recorded_unverified",
       totals.completed_collected_unverified_value,
@@ -966,6 +972,7 @@ function GrossSplit({ totals }: { totals: Dashboard["totals"] }) {
     ["gateway_verified", totals.gross_verified_value, totals.gross_verified],
     ["staff_verified", totals.gross_staff_verified_value, totals.gross_staff_verified],
     ["historical_ledger", totals.gross_ledger_value, totals.gross_ledger],
+    ["historical_settlement", totals.gross_settlement_value, totals.gross_settlement],
     ["recorded_unverified", totals.gross_unverified_value, totals.gross_unverified],
   ];
   const shown = parts.filter(([, , count]) => count > 0);

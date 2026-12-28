@@ -32,10 +32,12 @@ from apps.business import (
     exports,
     finance,
     financial_actions,
+    merge,
     notes,
     quote_assignment,
     selectors,
     services,
+    uat_cleanup,
 )
 from apps.business import permissions as p
 from apps.business.api import serializers as s
@@ -511,6 +513,118 @@ class CustomersView(APIView):
         return _ok(
             {"customer_id": registration.customer_id, "created": registration.created},
             status.HTTP_201_CREATED if registration.created else status.HTTP_200_OK,
+        )
+
+
+class CustomerMergePreviewView(APIView):
+    """Read-only preview of merging customer `merge` into this customer (B042 §5): both
+    customers, every affected relationship, the resulting stage, blockers and warnings.
+    Super Admin only (`business.merge_customers`)."""
+
+    permission_classes = [p.CanMergeCustomers]
+
+    def get(self, request, customer_id: UUID):
+        q = _query(s.MergePreviewQuery, request)
+        return _ok(merge.preview(q["merge"], customer_id))
+
+
+class CustomerMergeView(APIView):
+    """Merge customer `merge` into this customer (B042 §5). Needs the versions shown in the
+    preview and a reason; the merged customer is kept (status merged), never deleted."""
+
+    permission_classes = [p.CanMergeCustomers]
+
+    def post(self, request, customer_id: UUID):
+        data = _body(s.MergeRequest, request)
+        result = merge.merge(
+            data["merge"],
+            customer_id,
+            source_version=data["merge_version"],
+            target_version=data["keep_version"],
+            reason=data["reason"],
+            actor=request.user,
+            context=RequestContext.from_request(request),
+        )
+        return _ok(result)
+
+
+class MergeReversalPreviewView(APIView):
+    """Read-only preview of reversing an incorrect merge (final B042 owner decision): the merge,
+    both customers, what is restored and what blocks it. Super Admin only."""
+
+    permission_classes = [p.CanMergeCustomers]
+
+    def get(self, request, merge_id: UUID):
+        return _ok(merge.reversal_preview(merge_id))
+
+
+class MergeReversalView(APIView):
+    """Reverse an incorrect merge (versions from the preview and a reason; audited; nothing is
+    deleted). Super Admin only."""
+
+    permission_classes = [p.CanMergeCustomers]
+
+    def post(self, request, merge_id: UUID):
+        data = _body(s.MergeReversalRequest, request)
+        return _ok(
+            merge.reverse(
+                merge_id,
+                source_version=data["source_version"],
+                target_version=data["target_version"],
+                reason=data["reason"],
+                actor=request.user,
+                context=RequestContext.from_request(request),
+            )
+        )
+
+
+class UatCleanupView(APIView):
+    """UAT cleanup batches (GET) and the controlled removal of explicitly selected UAT records
+    from the business figures (POST: records, reason, confirmation token from the preview).
+    Super Admin only (`business.uat_cleanup`); nothing is deleted."""
+
+    permission_classes = [p.CanCleanUpUat]
+
+    def get(self, request):
+        return _ok({"results": uat_cleanup.batches()})
+
+    def post(self, request):
+        data = _body(s.UatCleanupRequest, request)
+        return _ok(
+            uat_cleanup.apply(
+                data["records"],
+                reason=data["reason"],
+                confirmation_token=data["confirmation_token"],
+                actor=request.user,
+                context=RequestContext.from_request(request),
+            )
+        )
+
+
+class UatCleanupPreviewView(APIView):
+    """Read-only: dependency checks, warnings, exact impact and the confirmation token."""
+
+    permission_classes = [p.CanCleanUpUat]
+
+    def post(self, request):
+        data = _body(s.UatCleanupPreview, request)
+        return _ok(uat_cleanup.preview(data["records"]))
+
+
+class UatCleanupRestoreView(APIView):
+    """Bring one cleanup batch back into the business figures (reason required; audited)."""
+
+    permission_classes = [p.CanCleanUpUat]
+
+    def post(self, request, batch_id: UUID):
+        data = _body(s.UatRestoreRequest, request)
+        return _ok(
+            uat_cleanup.restore(
+                batch_id,
+                reason=data["reason"],
+                actor=request.user,
+                context=RequestContext.from_request(request),
+            )
         )
 
 

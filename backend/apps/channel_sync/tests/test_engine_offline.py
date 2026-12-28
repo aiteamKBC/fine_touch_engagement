@@ -223,11 +223,10 @@ class IdentityHelperTests(SimpleTestCase):
         self.assertFalse(identity.names_conflict("Ahmed", "أحمد"))  # different scripts: unknown
         self.assertFalse(identity.names_conflict("", "Mona"))
 
-    def test_test_signs(self):
-        self.assertTrue(identity.has_test_signs("Test Customer"))
-        self.assertTrue(identity.has_test_signs("x", "demo@example.com"))
-        self.assertTrue(identity.has_test_signs("تجربة"))
-        self.assertFalse(identity.has_test_signs("Contest Winner", "latest@example.com"))
+    def test_no_test_classification_helper_remains(self):
+        """B042 final decision: nothing classifies a record as a test automatically."""
+        self.assertFalse(hasattr(identity, "has_test_signs"))
+        self.assertFalse(hasattr(identity, "test_suspicion"))
 
 
 def _identity(**extra):
@@ -235,7 +234,7 @@ def _identity(**extra):
         "channel": "kent_fine_touch",
         "reference_type": "account",
         "external_id": "acc-1",
-        "test_entity": "account",
+        "entity": "account",
         "name": "Sample Person",
         "phone_raw": "01012345678",
         "email_raw": "",
@@ -245,7 +244,8 @@ def _identity(**extra):
 
 
 class IdentityDecisionTests(SimpleTestCase):
-    """D3: link on a single phone owner whose name does not conflict; otherwise review."""
+    """D3 as revised by B042 (2026-12-28): link on a single active phone owner (a differently
+    spelled name is evidence only); genuine conflicts go to review; no test classification."""
 
     OWNER = UUID("0190c0de-0000-7000-8000-0000000000aa")
 
@@ -264,13 +264,20 @@ class IdentityDecisionTests(SimpleTestCase):
     def _customer(self, name="Sample Person", status="active"):
         return SimpleNamespace(status=status, full_name=name, organization_name="")
 
-    def test_test_records_always_go_to_review(self):
-        for ident in (_identity(name="test user"), _identity(local_origin=True)):
-            with self.subTest(ident=ident):
-                decision = self._decide(ident, phone_owners=[self.OWNER], customer=self._customer())
-                self.assertEqual(
-                    (decision.action, decision.reason), ("review", "suspected_test_record")
-                )
+    def test_test_like_records_are_ordinary_records(self):
+        """B042 §1: test words in names or e-mails change nothing."""
+        ident = _identity(name="test user", email_raw="demo@example.com")
+        decision = self._decide(ident, phone_owners=[self.OWNER], customer=self._customer())
+        self.assertEqual((decision.action, decision.customer_id), ("link", self.OWNER))
+        self.assertEqual(self._decide(_identity(name="test user")).action, "create")
+
+    def test_differently_spelled_name_links_to_the_phone_owner(self):
+        """B042 final decision: a name difference never creates a duplicate customer."""
+        decision = self._decide(
+            _identity(name="Sample Person"), [self.OWNER], customer=self._customer("Mona Samir")
+        )
+        self.assertEqual((decision.action, decision.customer_id), ("link", self.OWNER))
+        self.assertIn("name_differs", decision.evidence)
 
     def test_single_owner_with_compatible_name_is_linked(self):
         decision = self._decide(_identity(), [self.OWNER], customer=self._customer("sample"))
@@ -281,10 +288,6 @@ class IdentityDecisionTests(SimpleTestCase):
 
     def test_uncertain_cases_are_never_merged(self):
         cases = (
-            (
-                "name_conflict_for_phone",
-                dict(phone_owners=[self.OWNER], customer=self._customer("Mona Samir")),
-            ),
             ("multiple_candidates", dict(phone_owners=[self.OWNER, UUID(int=2)])),
             (
                 "conflicting_evidence",

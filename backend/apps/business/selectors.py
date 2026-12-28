@@ -119,8 +119,26 @@ def _like(q: str | None) -> str | None:
     return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+# Arabic letter variants folded for name search (same folding as identity matching).
+ARABIC_FOLD_FROM = "أإآٱىةـ"
+ARABIC_FOLD_TO = "اااايه"
+
+
+def fold_arabic(text: str | None) -> str:
+    """Name search folding: alef forms → ا, ى → ي, ة → ه, tatweel removed, lower case."""
+    table = str.maketrans(ARABIC_FOLD_FROM[:-1], ARABIC_FOLD_TO, "ـ")
+    return (text or "").translate(table).lower()
+
+
+def fold_sql(expression: str) -> str:
+    """The same folding in SQL (translate drops tatweel: it has no counterpart)."""
+    return f"lower(translate({expression}, '{ARABIC_FOLD_FROM}', '{ARABIC_FOLD_TO}'))"
+
+
 def _phone_digits(q: str | None) -> str | None:
-    digits = "".join(ch for ch in (q or "") if ch.isdigit())
+    """Digits of a phone search, Arabic-Indic digits included (٠١٠… finds 010…)."""
+    digits = "".join(ch for ch in (q or "").translate(_ARABIC_DIGITS) if ch.isdigit())
     return digits if len(digits) >= 6 else None
 
 
@@ -326,14 +344,15 @@ def status_breakdown(where: str, params: dict) -> dict:
 
 
 def buyers_sql(where: str) -> str:
-    """One row per identified customer with qualifying purchases (finance: qualifying purchase)
-    among the sales matching `where` (alias s). Purchases are distinct sale records."""
+    """One row per identified customer with purchases (finance: `is_purchase`, the customer
+    classification of B042 §2, independent of payment evidence) among the sales matching `where`
+    (alias s). Purchases are distinct sale records."""
     return f"""SELECT s.customer_id, count(DISTINCT s.sale_key)::int AS purchases,
                       sum(s.net_amount) AS value,
                       (count(*) FILTER (WHERE s.net_amount IS NULL))::int AS without_amount,
                       min(s.sale_date) AS first_purchase_date, max(s.sale_date) AS last_purchase_date,
                       array_agg(DISTINCT {SOURCE_KEY}) AS sources
-                 FROM {FACTS} s WHERE {where} AND s.is_qualifying_purchase GROUP BY s.customer_id"""
+                 FROM {FACTS} s WHERE {where} AND s.is_purchase GROUP BY s.customer_id"""
 
 
 def directory_scope(channel: str | None, source: str = SOURCE_ALL, alias: str = "d") -> str:
@@ -341,8 +360,11 @@ def directory_scope(channel: str | None, source: str = SOURCE_ALL, alias: str = 
     a channel → customers known to it; websites → known to any channel; historical → customers
     with historical sales records. Parameter `channel`."""
     if channel == HISTORICAL_SCOPE or (not channel and source == SOURCE_HISTORICAL):
+        # unified.sale, not sales_history.sale: historical sales of a merged customer belong to
+        # the surviving customer (B042 §5, unified.0006).
         return (
-            f"EXISTS (SELECT 1 FROM sales_history.sale h WHERE h.customer_id = {alias}.customer_id)"
+            f"EXISTS (SELECT 1 FROM unified.sale hs WHERE hs.customer_id = {alias}.customer_id"
+            f" AND hs.source_system = '{finance.HISTORICAL}')"
         )
     if channel == WEBSITES_SCOPE or (not channel and source == SOURCE_CHANNELS):
         return f"cardinality({alias}.channel_codes) > 0"
@@ -1182,9 +1204,9 @@ def customers(
                               WHERE a.customer_id = d.customer_id AND {account_scope}
                                 AND a.account_status = %(account_status)s)"""
         params["account_status"] = account_status
-    like, digits = _like(q), _phone_digits(q)
+    like, digits = _like(fold_arabic(q)), _phone_digits(q)
     if like:
-        where += """ AND (d.display_name ILIKE %(like)s OR EXISTS (
+        where += f""" AND ({fold_sql("d.display_name")} LIKE %(like)s OR EXISTS (
                         SELECT 1 FROM crm.contact_point cp WHERE cp.customer_id = d.customer_id AND cp.status = 'active'
                            AND (cp.value ILIKE %(like)s OR (%(digits)s::text IS NOT NULL
                                 AND regexp_replace(cp.value, '\\D', '', 'g') LIKE '%%' || %(digits)s::text || '%%'))))"""
@@ -1249,8 +1271,12 @@ def customer_profile(
     is selected; with sales access it adds the customer's collections and refunds."""
     customer = one(
         """SELECT c.id, c.customer_type, c.full_name, c.organization_name, c.preferred_language, c.status,
-                  c.lifecycle_stage, c.lifecycle_changed_at, c.source_system, c.version, c.created_at, c.updated_at
-             FROM crm.customer c WHERE c.id = %(id)s""",
+                  c.lifecycle_stage, c.lifecycle_changed_at, c.source_system, c.version, c.created_at, c.updated_at,
+                  c.merged_into_id,
+                  CASE WHEN m.customer_type = 'business' THEN m.organization_name ELSE m.full_name END
+                    AS merged_into_name
+             FROM crm.customer c LEFT JOIN crm.customer m ON m.id = c.merged_into_id
+            WHERE c.id = %(id)s""",
         {"id": customer_id},
     )
     if customer is None:
@@ -1302,10 +1328,12 @@ def customer_profile(
         hide_amounts(summary)
         for activity in channel_activity:
             activity.pop("confirmed_sales_value", None)
-    from apps.business import lifecycle
+    from apps.business import interactions, lifecycle, merge
 
     result = {
         "customer": customer,
+        "merges": merge.merge_history(customer_id),
+        "interactions": interactions.of_customer(customer_id),
         "contacts": contacts,
         "addresses": addresses,
         "channel_identities": identities,
@@ -1584,7 +1612,7 @@ def quote_requests(
         where += " AND q.product_key = %(product_key)s"
         params["product_key"] = product_key
     if customer_id:
-        where += " AND q.customer_id = %(customer_id)s"
+        where += f" AND {merged_group_sql('q.customer_id')}"
         params["customer_id"] = customer_id
     if open_only:
         where += f" AND {QUOTE_OPEN}"
@@ -1631,11 +1659,20 @@ def quote_detail(quote_key: str) -> dict:
     return quote
 
 
+def merged_group_sql(column: str) -> str:
+    """`column` belongs to %(customer_id)s or to a customer merged into it (B042 §5)."""
+    return (
+        f"({column} = %(customer_id)s OR {column} IN (SELECT mc.id FROM crm.customer mc"
+        " WHERE mc.merged_into_id = %(customer_id)s AND mc.status = 'merged'))"
+    )
+
+
 def opportunities(*, channel, status=None, customer_id=None, page=1, page_size=25) -> dict:
     params: dict = {"channel": channel}
     where = "NOT o.is_test AND (%(channel)s::text IS NULL OR o.channel_code = %(channel)s::text)"
     if customer_id:
-        where += " AND o.customer_id = %(customer_id)s"
+        # Includes the opportunities of customers merged into this one (B042 §5).
+        where += f" AND {merged_group_sql('o.customer_id')}"
         params["customer_id"] = customer_id
     if status:
         where += " AND o.status = %(status)s"
@@ -1701,8 +1738,18 @@ def identity_reviews(*, channel, status="open", page=1, page_size=25) -> dict:
     params = {"channel": channel, "status": status or "open"}
     data = paged(
         """SELECT r.id, r.source_system AS channel_code, r.reference_type, r.external_id, r.reason, r.candidates,
-                  r.evidence, r.status, r.customer_id, r.resolved_at, r.created_at, count(*) OVER () AS _total
+                  r.evidence, r.status, r.customer_id, r.resolved_at, r.created_at,
+                  -- B042 §1: a suspected-test flag on a record already captured and linked; staff
+                  -- confirm it as a test record or clear the flag (never link it again).
+                  e.customer_id AS linked_customer_id,
+                  CASE WHEN lc.customer_type = 'business' THEN lc.organization_name ELSE lc.full_name END
+                    AS linked_customer_name,
+                  count(*) OVER () AS _total
              FROM crm.identity_review r
+             LEFT JOIN crm.external_reference e
+               ON e.system = r.source_system AND e.reference_type = r.reference_type
+              AND e.external_id = r.external_id AND e.status = 'active'
+             LEFT JOIN crm.customer lc ON lc.id = e.customer_id
             WHERE r.status = %(status)s AND (%(channel)s::text IS NULL OR r.source_system = %(channel)s::text)
             ORDER BY r.created_at, r.id""",
         params,

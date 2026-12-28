@@ -1,13 +1,16 @@
-"""Website purchase stages of the customer lifecycle (owner decision 2026-12-16).
+"""Purchase stages of the customer lifecycle (owner decisions 2026-12-16 and 2026-12-28, B042 §2-3).
 
     manage.py channel_lifecycle            evaluate only (read-only; the default)
-    manage.py channel_lifecycle --apply    advance the stages the qualifying purchases support
+    manage.py channel_lifecycle --report   before/after reconciliation report (read-only, JSON)
+    manage.py channel_lifecycle --apply    advance the stages the purchases support
 
-`--apply` writes to customer records: it refuses to run unless the lifecycle is active (migration
-crm.0008 applied and CRM_CHANNEL_LIFECYCLE_ENABLED), and a production run needs owner approval.
+`--apply` writes to customer records: it refuses to run unless the lifecycle is active (migrations
+crm.0008 and crm.0010 applied and CRM_CHANNEL_LIFECYCLE_ENABLED), and a production run needs owner
+approval. It is forward only: no stage is ever lowered, and payment states are never changed.
 Output is counts only (no customer identifiers or personal data).
 """
 
+import json
 from collections import Counter
 
 from django.core.management.base import BaseCommand, CommandError
@@ -21,9 +24,14 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--channel", default=None)
         parser.add_argument("--apply", action="store_true")
+        parser.add_argument("--report", action="store_true")
 
     def handle(self, *args, **opts):
         channel = opts["channel"]
+        if opts["report"]:
+            report = lifecycle.reconciliation_report()
+            self.stdout.write(json.dumps(report, default=str, indent=2, ensure_ascii=False))
+            return
         if not opts["apply"]:
             evaluations = lifecycle.evaluate(channel=channel)
             counts = Counter(item.action for item in evaluations)
@@ -39,7 +47,7 @@ class Command(BaseCommand):
             return
         if not lifecycle.is_active():
             raise CommandError(
-                "Inactive: apply migration crm.0008 and set "
+                "Inactive: apply migrations crm.0008 and crm.0010 and set "
                 "FTEC_CRM_CHANNEL_LIFECYCLE_ENABLED first."
             )
         self.stdout.write(f"applied: {dict(lifecycle.qualify(channel=channel)) or 'nothing to do'}")

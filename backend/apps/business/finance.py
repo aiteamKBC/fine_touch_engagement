@@ -63,20 +63,43 @@ Approved rules (Engineering/BRDs/B040 §15, TDR T028 §16, API_CONTRACTS §6.1):
   Unknown amounts are never counted as zero.
 - Missing amounts, unknown payment states and missing currencies are counted and reported, never
   turned into zero or a default currency. Each figure carries `incomplete`: metric → reasons.
-- Records under an open "suspected test record" review stay in the totals (staff decide; nothing is
-  classified automatically); their share of each figure is shown separately.
+- No automatic test classification (final B042 owner decision, 2026-12-28): every record is an
+  ordinary business record. Open "suspected test record" reviews and staff test marks no longer
+  exclude anything (`is_suspected_test` is kept in the API, always false). Only records a Super
+  Admin explicitly removed through the UAT cleanup are `is_test` (unified.0006) and leave the
+  figures, exactly like before for confirmed test records.
 - Source deletion (retention policy, owner prompt "CRM Customer Retention and Source Deletion
   Protection", 2026-12-18): a sale, order line or payment record removed at the source stays in
   every figure, list and drill-down with its last known values and status, flagged
   `removed_at_source`. Removal is not a cancellation, return, refund or payment reversal and never
   changes a financial class, collection, refund, receivable or lifecycle stage. Removed catalogue
   rows and quotation requests keep their earlier handling (not financial history).
-- Qualifying purchase (owner decision 2026-12-16, B040 §15a): a confirmed sale linked to a CRM
-  customer and not under an open suspected-test review. Buyers, repeat buyers and the website
-  purchase stages of the customer lifecycle are counted from qualifying purchases only, one per
-  sale record (`sale_key`), so a replayed or repeated update can never count a purchase twice.
-  Confirmed sales = qualifying purchases + suspected-test confirmed sales + confirmed sales whose
-  customer is not identified (an exact partition, shown on the dashboard).
+- Qualifying purchase (owner decision 2026-12-16, B040 §15a; test exclusion removed by B042
+  2026-12-28): a confirmed sale linked to a CRM customer, one per sale record (`sale_key`), so a
+  replayed or repeated update can never count a purchase twice. Confirmed sales = qualifying
+  purchases + confirmed sales whose customer is not identified (an exact partition).
+- Purchase (B042 §2, owner decision 2026-12-28): the customer classification — lifecycle stages,
+  buyers and repeat buyers — counts `is_purchase`, which is independent of payment evidence: a
+  completed and confirmed sale linked to a CRM customer, not a register row, not cancelled or
+  returned. Website and native sales: exactly the
+  qualifying purchases (Option A: delivered, whatever the payment status). Historical sales: an
+  invoiced, not returned sale with a positive amount, whether its payment status is paid, unpaid
+  or unknown. Payment never changes here: `financial_class`, collected amounts and every money
+  figure keep their payment rules, so an unknown or unpaid historical payment stays unknown or
+  unpaid and is never counted as collected or verified — unless the owner-approved historical
+  settlement below applies to it.
+- Historical payment settlement (final B042 owner decision, 2026-12-28): the owner approved
+  treating imported historical sales with an unpaid or unknown payment status as paid for the
+  historical business baseline. It applies only through an active row of
+  `business_historical_settlement` (written by the owner-approved `historical_settlement --apply`
+  run; nothing applies before it). A settled sale is a confirmed sale with its imported net amount
+  collected, evidence basis `historical_settlement`: never gateway-verified, never staff- or
+  employee-verified and never the B039 paid ledger, and reported separately. The imported payment
+  status (`source_payment_status`) is unchanged; no payment record, receipt, verification or
+  payment date is created. Eligible: imported historical sales only (never website or native
+  orders, never future transactions), not a register row, not returned, imported status not paid,
+  positive gross and net amounts. One active settlement per sale, and a sale already paid is never
+  eligible, so nothing is counted twice.
 """
 
 from __future__ import annotations
@@ -104,8 +127,15 @@ KENT_WNL_COLLECTED_ATTEMPT_STATES: tuple[str, ...] = ("PAID",)
 GATEWAY_VERIFIED = "gateway_verified"
 STAFF_VERIFIED = "staff_verified"
 HISTORICAL_LEDGER = "historical_ledger"
+HISTORICAL_SETTLEMENT = "historical_settlement"  # owner-approved baseline settlement (B042)
 RECORDED_UNVERIFIED = "recorded_unverified"
-COLLECTION_BASES = (GATEWAY_VERIFIED, STAFF_VERIFIED, HISTORICAL_LEDGER, RECORDED_UNVERIFIED)
+COLLECTION_BASES = (
+    GATEWAY_VERIFIED,
+    STAFF_VERIFIED,
+    HISTORICAL_LEDGER,
+    HISTORICAL_SETTLEMENT,
+    RECORDED_UNVERIFIED,
+)
 
 # Verification status of a website order's collection (D-A).
 UNVERIFIED = "unverified"
@@ -132,6 +162,79 @@ def verifications_ready() -> bool:
         except Exception:  # noqa: BLE001 - no database: staff verification is not active
             return False
     return _verifications_ready
+
+
+SETTLEMENT_TABLE = "business_historical_settlement"
+_settlements_ready = False
+
+# Imported historical sales eligible for the owner-approved settlement (alias s = unified.sale,
+# h = sales_history.sale). One definition for the settlement run, its preview and the facts.
+SETTLEMENT_ELIGIBLE = f"""s.source_system = '{HISTORICAL}'
+       AND h.source_layout IS DISTINCT FROM '{REGISTER_LAYOUT}'
+       AND s.source_payment_status IS DISTINCT FROM 'paid'
+       AND s.source_payment_status IS DISTINCT FROM 'returned'
+       AND s.gross_amount > 0 AND s.net_amount > 0"""
+
+ELIGIBLE_SETTLEMENT_SQL = f"""SELECT s.sale_key, h.id AS sale_id, s.source_payment_status, s.net_amount, s.currency
+  FROM unified.sale s
+  JOIN sales_history.sale h ON s.source_system = '{HISTORICAL}' AND h.id::text = s.source_pk
+ WHERE {SETTLEMENT_ELIGIBLE}"""
+
+
+def settlements_ready() -> bool:
+    """Whether the settlement table exists (migration business.0009 applied); remembered once
+    true. Until then no settlement applies anywhere. No database (offline tests): not ready."""
+    global _settlements_ready
+    if not _settlements_ready:
+        try:
+            from django.db import connection
+
+            with connection.cursor() as cursor:
+                cursor.execute(f"SELECT to_regclass('public.{SETTLEMENT_TABLE}') IS NOT NULL")
+                _settlements_ready = bool(cursor.fetchone()[0])
+        except Exception:  # noqa: BLE001 - no database: no settlement applies
+            return False
+    return _settlements_ready
+
+
+CLEANUP_TABLE = "business_uat_cleanup"
+_cleanup_ready = False
+
+
+def cleanup_ready() -> bool:
+    """Whether the UAT cleanup table exists (business.0009 applied); remembered once true."""
+    global _cleanup_ready
+    if not _cleanup_ready:
+        try:
+            from django.db import connection
+
+            with connection.cursor() as cursor:
+                cursor.execute(f"SELECT to_regclass('public.{CLEANUP_TABLE}') IS NOT NULL")
+                _cleanup_ready = bool(cursor.fetchone()[0])
+        except Exception:  # noqa: BLE001 - no database: nothing is cleaned
+            return False
+    return _cleanup_ready
+
+
+def _attempt_cleaned_sql() -> str:
+    """`is_test` of a verified Kent WNL attempt row: its sale has an active UAT cleanup row (the
+    same rule as unified.0006). False until the cleanup table exists."""
+    if not cleanup_ready():
+        return "false"
+    return f"""EXISTS (SELECT 1 FROM public.{CLEANUP_TABLE} u
+                    WHERE u.record_kind = 'sale' AND u.record_key = 'kent_wnl:' || a.order_id::text
+                      AND u.restored_at IS NULL)"""
+
+
+def _settled_sql(settlements: str | None) -> str:
+    """Settled historical sales (sale_key). `settlements`: None = the active settlement rows when
+    their table exists; "simulate" = every eligible sale (read-only preview of the impact);
+    "none" = no settlement (the figures before it)."""
+    if settlements == "simulate":
+        return f"SELECT e.sale_key FROM ({ELIGIBLE_SETTLEMENT_SQL}) e"
+    if settlements == "none" or (settlements is None and not settlements_ready()):
+        return "SELECT NULL::text AS sale_key WHERE false"
+    return f"SELECT DISTINCT t.sale_key FROM public.{SETTLEMENT_TABLE} t WHERE t.voided_at IS NULL"
 
 
 def _native_staff_sql() -> str:
@@ -211,25 +314,11 @@ def _attempts_sql() -> str:
       FROM ({attempts}) a"""
 
 
-_SUSPECTED = """
-    SELECT 'kent_fine_touch:' || o.id::text AS sale_key
-      FROM src_kent_fine_touch."order" o
-     WHERE EXISTS (SELECT 1 FROM crm.identity_review r
-                    WHERE r.status = 'open' AND r.reason = 'suspected_test_record'
-                      AND r.source_system = 'kent_fine_touch'
-                      AND ((r.reference_type = 'customer_account' AND r.external_id = o.customer_id::text)
-                        OR (r.reference_type = 'order_contact' AND r.external_id = o.id::text)))
-    UNION
-    SELECT 'kent_wnl:' || r.external_id
-      FROM crm.identity_review r
-     WHERE r.status = 'open' AND r.reason = 'suspected_test_record'
-       AND r.source_system = 'kent_wnl' AND r.reference_type = 'order_contact'"""
-
-
-def facts_sql(verifications: bool | None = None) -> str:
+def facts_sql(verifications: bool | None = None, settlements: str | None = None) -> str:
     """unified.sale plus the derived financial columns, as a parenthesised subquery.
 
-    `verifications`: include staff cash verifications (None: when their table exists). Added
+    `verifications`: include staff cash verifications (None: when their table exists).
+    `settlements`: the owner-approved historical settlement (see `_settled_sql`). Added
     verification columns (website sales; NULL for historical sales): gateway_verified_amount,
     staff_verified_amount (capped, D-A), verification_target, verification_status,
     unverified_amount, verified_not_recorded_amount.
@@ -238,7 +327,9 @@ def facts_sql(verifications: bool | None = None) -> str:
     verified_collected_amount (website sales: gateway-verified part; NULL for historical sales),
     receivable_amount (confirmed sales only; NULL = not verifiable), collection_basis (evidence
     basis of the collected amount, NULL when nothing is collected), has_refund_record,
-    is_suspected_test, is_qualifying_purchase, is_historical_return_entry, is_order (a purchase
+    is_suspected_test (always false since B042, kept for the API), is_historical_settlement,
+    is_qualifying_purchase, is_purchase (customer classification, B042 §2),
+    is_historical_return_entry, is_order (a purchase
     order: not a register row and not a historical return entry; C-02).
     """
     return f"""(
@@ -260,7 +351,7 @@ def facts_sql(verifications: bool | None = None) -> str:
        AND m.source_value = lower(p.source_status)
      WHERE p.kind = 'refund'
        AND m.unified_value IS DISTINCT FROM 'failed'
-  ), suspected AS ({_SUSPECTED}
+  ), settled AS ({_settled_sql(settlements)}
   ), staff AS ({_staff_sql(verifications)}
   ), base AS (
     SELECT s.*,
@@ -268,11 +359,12 @@ def facts_sql(verifications: bool | None = None) -> str:
            CASE
              WHEN h.source_layout = '{REGISTER_LAYOUT}' THEN '{REGISTER_RECORD}'
              WHEN s.source_system = '{HISTORICAL}' THEN
-               CASE s.source_payment_status
+               CASE WHEN se.sale_key IS NOT NULL AND {SETTLEMENT_ELIGIBLE} THEN '{CONFIRMED}'
+               ELSE CASE s.source_payment_status
                  WHEN 'returned' THEN '{RETURNED}'
                  WHEN 'paid' THEN CASE WHEN s.gross_amount > 0 THEN '{CONFIRMED}' ELSE '{UNCLASSIFIED}' END
                  WHEN 'not_paid' THEN '{NOT_PAID}'
-                 ELSE '{PAYMENT_UNKNOWN}' END
+                 ELSE '{PAYMENT_UNKNOWN}' END END
              WHEN s.order_status = 'cancelled' THEN '{CANCELLED}'
              WHEN s.order_status = 'returned' THEN '{RETURNED}'
              WHEN s.is_confirmed_sale THEN '{CONFIRMED}'
@@ -282,6 +374,7 @@ def facts_sql(verifications: bool | None = None) -> str:
            CASE
              WHEN s.source_system = '{HISTORICAL}' THEN
                CASE WHEN s.source_payment_status = 'paid' AND s.gross_amount > 0 THEN s.net_amount
+                    WHEN se.sale_key IS NOT NULL AND {SETTLEMENT_ELIGIBLE} THEN s.net_amount
                     WHEN s.source_payment_status = 'not_paid' THEN 0 END
              WHEN c.without_amount > 0 THEN NULL
              WHEN c.amount IS NOT NULL THEN c.amount
@@ -303,18 +396,23 @@ def facts_sql(verifications: bool | None = None) -> str:
                   ELSE 0 END
            END AS verification_target,
            (r.sale_key IS NOT NULL) AS has_refund_record,
-           (st.sale_key IS NOT NULL) AS is_suspected_test
+           false AS is_suspected_test,
+           (se.sale_key IS NOT NULL AND {SETTLEMENT_ELIGIBLE}) IS TRUE AS is_historical_settlement
       FROM unified.sale s
       LEFT JOIN sales_history.sale h
         ON s.source_system = '{HISTORICAL}' AND h.id::text = s.source_pk
       LEFT JOIN collected c ON c.sale_key = s.sale_key
       LEFT JOIN refunds r ON r.sale_key = s.sale_key
-      LEFT JOIN suspected st ON st.sale_key = s.sale_key
+      LEFT JOIN settled se ON se.sale_key = s.sale_key
       LEFT JOIN staff sv ON sv.sale_key = s.sale_key
   )
   SELECT b.*,
-         (b.financial_class = '{CONFIRMED}' AND b.customer_id IS NOT NULL
-          AND NOT b.is_suspected_test) AS is_qualifying_purchase,
+         (b.financial_class = '{CONFIRMED}' AND b.customer_id IS NOT NULL) AS is_qualifying_purchase,
+         (b.customer_id IS NOT NULL AND NOT b.is_register_record
+          AND CASE WHEN b.source_system = '{HISTORICAL}'
+                   THEN b.is_confirmed_sale AND b.source_payment_status IS DISTINCT FROM 'returned'
+                        AND coalesce(b.gross_amount, 0) > 0
+                   ELSE b.financial_class = '{CONFIRMED}' END) AS is_purchase,
          (b.financial_class = '{RETURNED}' AND b.source_system = '{HISTORICAL}') AS is_historical_return_entry,
          (NOT b.is_register_record
           AND NOT (b.financial_class = '{RETURNED}' AND b.source_system = '{HISTORICAL}')) AS is_order,
@@ -327,6 +425,7 @@ def facts_sql(verifications: bool | None = None) -> str:
          END AS receivable_amount,
          CASE
            WHEN b.collected_amount IS NULL OR b.collected_amount <= 0 THEN NULL
+           WHEN b.is_historical_settlement THEN '{HISTORICAL_SETTLEMENT}'
            WHEN b.source_system = '{HISTORICAL}' THEN '{HISTORICAL_LEDGER}'
            WHEN b.gateway_verified_amount >= b.collected_amount THEN '{GATEWAY_VERIFIED}'
            WHEN b.verified_collected_amount >= b.collected_amount THEN '{STAFF_VERIFIED}'
@@ -377,6 +476,8 @@ _FIGURES = """
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.verification_status = 'partially_verified'))::int AS completed_collected_partially_verified,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_ledger'))::int AS completed_collected_ledger,
   coalesce(sum({a}.collected_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_ledger'), 0) AS completed_collected_ledger_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_settlement'))::int AS completed_collected_settlement,
+  coalesce(sum({a}.collected_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_settlement'), 0) AS completed_collected_settlement_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'recorded_unverified'))::int AS completed_collected_unverified,
   coalesce(sum({a}.collected_amount - coalesce({a}.verified_collected_amount, 0)) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'recorded_unverified'), 0) AS completed_collected_unverified_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount IS NULL))::int AS completed_collected_unknown,
@@ -409,15 +510,15 @@ _FIGURES = """
   CASE WHEN count(*) FILTER (WHERE {a}.is_order AND {a}.currency IS NULL) = 0
             AND count(DISTINCT {a}.currency) FILTER (WHERE {a}.is_order) = 1
        THEN min({a}.currency) FILTER (WHERE {a}.is_order) END AS currency,
-  (count(*) FILTER (WHERE {a}.is_order AND {a}.is_suspected_test))::int AS suspected_test_orders,
-  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.is_order AND {a}.is_suspected_test), 0) AS suspected_test_order_value,
-  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.is_suspected_test))::int AS suspected_test_confirmed_sales,
-  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.is_suspected_test), 0) AS suspected_test_confirmed_value,
-  coalesce(sum({a}.receivable_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.is_suspected_test), 0) AS suspected_test_receivables_value,
+  0 AS suspected_test_orders,
+  0 AS suspected_test_order_value,
+  0 AS suspected_test_confirmed_sales,
+  0 AS suspected_test_confirmed_value,
+  0 AS suspected_test_receivables_value,
   (count(*) FILTER (WHERE {a}.is_qualifying_purchase))::int AS qualifying_purchases,
   coalesce(sum({a}.net_amount) FILTER (WHERE {a}.is_qualifying_purchase), 0) AS qualifying_purchases_value,
-  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.customer_id IS NULL AND NOT {a}.is_suspected_test))::int AS confirmed_unidentified,
-  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.customer_id IS NULL AND NOT {a}.is_suspected_test), 0) AS confirmed_unidentified_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.customer_id IS NULL))::int AS confirmed_unidentified,
+  coalesce(sum({a}.net_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.customer_id IS NULL), 0) AS confirmed_unidentified_value,
   (count(*) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system NOT IN ('historical_import', 'engagement_center')))::int AS website_orders,
   coalesce(sum({a}.net_amount) FILTER (WHERE NOT {a}.is_register_record AND {a}.source_system NOT IN ('historical_import', 'engagement_center')), 0) AS website_order_value,
   (count(*) FILTER (WHERE {a}.source_system = 'engagement_center'))::int AS direct_orders,
@@ -466,15 +567,13 @@ def _verified_attempt_rows_sql() -> str:
            'payment', a.state, 'paid', true, a.amount_cents / 100.0, nullif(a.currency, ''), 'PAYMOB',
            nullif(a.transaction_id, ''), coalesce(o.paid_at, a.updated_at),
            (coalesce(o.paid_at, a.updated_at) AT TIME ZONE 'Africa/Cairo')::date,
-           (t.id IS NOT NULL), o.sync_deleted_at, true
+           {_attempt_cleaned_sql()},
+           o.sync_deleted_at, true
       FROM ({attempts}) a
-      LEFT JOIN src_kent_wnl."order" o ON o.id = a.order_id
-      LEFT JOIN crm.confirmed_test_record t
-        ON t.channel_code = 'kent_wnl' AND t.entity = 'order' AND t.source_pk = a.order_id::text
-       AND t.status = 'active'"""
+      LEFT JOIN src_kent_wnl."order" o ON o.id = a.order_id"""
 
 
-def payment_facts_sql(verifications: bool | None = None) -> str:
+def payment_facts_sql(verifications: bool | None = None, settlements: str | None = None) -> str:
     """Payment records plus `collected`, `refund_confirmed`, `verification` (evidence basis of a
     collection) and `needs_verification`, as a parenthesised subquery.
 
@@ -488,7 +587,11 @@ def payment_facts_sql(verifications: bool | None = None) -> str:
     its recorded money is covered (`collection_basis = staff_verified`, or `verification_status =
     verified` for a Kent WNL order marked paid without an amount), its collected rows are
     `staff_verified` and no longer need verification. A partly verified order keeps its rows
-    unverified (its verified share is reported by the sale figures)."""
+    unverified (its verified share is reported by the sale figures).
+
+    Historical settlement (B042): the imported payment row of a settled historical sale (one per
+    sale, dated by the sale date as every historical row) is collected with verification
+    `historical_settlement`; its source status stays as imported."""
     if verifications is None:
         verifications = verifications_ready()
     derived = DERIVED_PAYMENT.replace("p.", "x.")
@@ -507,9 +610,16 @@ def payment_facts_sql(verifications: bool | None = None) -> str:
     return f"""(
   WITH pay AS (
     SELECT {_PAYMENT_COLUMNS}, false AS gateway_verified FROM unified.payment{_verified_attempt_rows_sql()}
+  ), settled AS ({_settled_sql(settlements)}
   ), facts AS (
     SELECT p.*,
-           (p.kind = 'payment' AND p.is_collected AND NOT ({DERIVED_PAYMENT})
+           (p.source_system = '{HISTORICAL}' AND p.kind = 'payment' AND se.sale_key IS NOT NULL
+            AND NOT p.is_collected AND lower(coalesce(p.source_status, '')) NOT IN ('paid', 'returned')
+            AND h.total_amount > 0 AND p.amount > 0) AS settled,
+           (p.kind = 'payment' AND NOT ({DERIVED_PAYMENT})
+            AND (p.is_collected OR (p.source_system = '{HISTORICAL}' AND se.sale_key IS NOT NULL
+                                    AND lower(coalesce(p.source_status, '')) NOT IN ('paid', 'returned')
+                                    AND p.amount > 0))
             AND (p.source_system <> '{HISTORICAL}' OR h.total_amount > 0)) AS collected,
            (p.kind = 'refund' AND p.amount IS NOT NULL AND EXISTS (
               SELECT 1 FROM crm.channel_status_map m
@@ -518,10 +628,12 @@ def payment_facts_sql(verifications: bool | None = None) -> str:
       FROM pay p
       LEFT JOIN sales_history.sale h
         ON p.source_system = '{HISTORICAL}' AND p.sale_key = '{HISTORICAL}:' || h.id::text
+      LEFT JOIN settled se ON se.sale_key = p.sale_key
   )
   SELECT x.*,
          CASE WHEN NOT x.collected THEN NULL
               WHEN x.gateway_verified THEN '{GATEWAY_VERIFIED}'
+              WHEN x.settled THEN '{HISTORICAL_SETTLEMENT}'
               WHEN x.source_system = '{HISTORICAL}' THEN '{HISTORICAL_LEDGER}'
               WHEN ({staff_row}) IS TRUE THEN '{STAFF_VERIFIED}'
               ELSE '{RECORDED_UNVERIFIED}' END AS verification,
@@ -552,6 +664,8 @@ SELECT coalesce(sum(p.amount) FILTER (WHERE p.collected), 0) AS gross_collection
        coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{STAFF_VERIFIED}'), 0) AS gross_staff_verified_value,
        (count(*) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_LEDGER}'))::int AS gross_ledger,
        coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_LEDGER}'), 0) AS gross_ledger_value,
+       (count(*) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_SETTLEMENT}'))::int AS gross_settlement,
+       coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_SETTLEMENT}'), 0) AS gross_settlement_value,
        (count(*) FILTER (WHERE p.collected AND p.verification = '{RECORDED_UNVERIFIED}'))::int AS gross_unverified,
        coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{RECORDED_UNVERIFIED}'), 0) AS gross_unverified_value,
        (count(*) FILTER (WHERE p.needs_verification))::int AS payments_to_verify,

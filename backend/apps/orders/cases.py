@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from apps.audit import services as audit
 from apps.core.errors import DomainError, Forbidden
+from apps.crm.selectors import customer_group
 from apps.orders import common as c
 from apps.orders import permissions as p
 from apps.orders import vocabulary as v
@@ -47,7 +48,10 @@ def create_case(actor, data: dict, *, context=None) -> tuple[ServiceCase, bool]:
     customer = c.active_customer(data.get("customer_id"))
     order = None
     if data.get("order_id"):
-        order = Order.objects.filter(pk=data["order_id"], customer=customer).first()
+        # An order of a customer merged into this one belongs to it too (B042 §5).
+        order = Order.objects.filter(
+            pk=data["order_id"], customer_id__in=customer_group(customer.pk)
+        ).first()
         if order is None:
             raise DomainError(code="invalid_value", fields={"order_id": ["not_this_customer"]})
     sale_key = (data.get("sale_key") or "").strip()

@@ -159,7 +159,9 @@ export function IdentityReviewItem({ review }: { review: IdentityReview }) {
     onSuccess: done,
   });
   const create = useMutation({ mutationFn: () => createFromReview(review.id), onSuccess: done });
-  // Dismissing (or confirming a test record) asks for the reason first (kept in the audit trail).
+  // Dismissing asks for the reason first (kept in the audit trail). Confirming a record as a test
+  // was retired (final B042 decision): acceptance-test records are removed only by the audited
+  // Super Admin cleanup.
   const [dismissing, setDismissing] = useState<{ markTest: boolean; reason: string } | null>(null);
   const dismiss = useMutation({
     mutationFn: (input: { markTest: boolean; reason: string }) =>
@@ -172,6 +174,9 @@ export function IdentityReviewItem({ review }: { review: IdentityReview }) {
   const error = link.error ?? create.error ?? dismiss.error;
   const record = review.record;
   const open = review.status === "open";
+  // Already captured and linked (an earlier possible-test flag): only clearing the flag is offered;
+  // linking or creating again is not.
+  const linked = Boolean(review.linked_customer_id);
   return (
     <li className="rounded-card border border-line p-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -219,14 +224,22 @@ export function IdentityReviewItem({ review }: { review: IdentityReview }) {
           </div>
         </dl>
       )}
-      {review.customer_id && (
+      {open && linked && review.linked_customer_id && (
+        <p className="mt-2 text-sm" data-testid="review-linked">
+          {t("crm.review.linkedTo")}{" "}
+          <RecordLink to={{ kind: "customer", id: review.linked_customer_id }}>
+            {review.linked_customer_name || t("crm.customers.unnamed")}
+          </RecordLink>
+        </p>
+      )}
+      {review.customer_id && !linked && (
         <p className="mt-2 text-sm">
           <RecordLink to={{ kind: "customer", id: review.customer_id }}>
             {t("crm.review.openCustomer")}
           </RecordLink>
         </p>
       )}
-      {open && review.related_customers.length > 0 && (
+      {open && !linked && review.related_customers.length > 0 && (
         <div className="mt-4 space-y-2" data-testid="review-related-customers">
           <Alert tone="warning">
             <p>{t("crm.review.relatedCustomersHint")}</p>
@@ -253,7 +266,7 @@ export function IdentityReviewItem({ review }: { review: IdentityReview }) {
           </ul>
         </div>
       )}
-      {open && review.candidate_customers.length > 0 && (
+      {open && !linked && review.candidate_customers.length > 0 && (
         <div className="mt-4 space-y-2">
           <p className="ui-label">{t("crm.review.candidates")}</p>
           <ul className="space-y-2">
@@ -278,24 +291,19 @@ export function IdentityReviewItem({ review }: { review: IdentityReview }) {
       )}
       {open && (
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button variant="secondary" disabled={busy} onClick={() => create.mutate()}>
-            {t("crm.review.createCustomer")}
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={busy}
-            aria-pressed={dismissing?.markTest === true}
-            onClick={() => setDismissing({ markTest: true, reason: dismissing?.reason ?? "" })}
-          >
-            {t("crm.review.markTest")}
-          </Button>
+          {!linked && (
+            <Button variant="secondary" disabled={busy} onClick={() => create.mutate()}>
+              {t("crm.review.createCustomer")}
+            </Button>
+          )}
           <Button
             variant="secondary"
             disabled={busy}
             aria-pressed={dismissing?.markTest === false}
             onClick={() => setDismissing({ markTest: false, reason: dismissing?.reason ?? "" })}
+            data-testid="review-dismiss"
           >
-            {t("crm.review.dismiss")}
+            {linked ? t("crm.review.clearTestFlag") : t("crm.review.dismiss")}
           </Button>
         </div>
       )}
@@ -311,7 +319,7 @@ export function IdentityReviewItem({ review }: { review: IdentityReview }) {
         >
           <label className="min-w-64 flex-1 space-y-1.5">
             <span className="ui-label">
-              {dismissing.markTest ? t("crm.review.markTestReason") : t("crm.review.dismissReason")}
+              {linked ? t("crm.review.clearTestFlagReason") : t("crm.review.dismissReason")}
             </span>
             <input
               className="ui-input w-full"

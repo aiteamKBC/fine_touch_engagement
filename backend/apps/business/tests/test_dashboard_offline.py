@@ -42,12 +42,15 @@ SALES_WITHOUT_REVIEW = person({p.VIEW_SALES, p.VIEW_REPORTS, p.VIEW_CUSTOMERS})
 
 # --- financial definitions ----------------------------------------------------------------------
 class QualifyingPurchaseTests(SimpleTestCase):
-    def test_definition_excludes_suspected_and_unidentified_and_non_confirmed(self):
+    def test_definition_excludes_unidentified_and_non_confirmed_only(self):
+        """B042 final decision: no test exclusion; a suspected-test review changes nothing."""
         sql = squash(finance.facts_sql())
         self.assertIn(
-            "(b.financial_class = 'confirmed' AND b.customer_id IS NOT NULL AND NOT b.is_suspected_test) AS is_qualifying_purchase",
+            "(b.financial_class = 'confirmed' AND b.customer_id IS NOT NULL) AS is_qualifying_purchase",
             sql,
         )
+        self.assertIn("false AS is_suspected_test", sql)
+        self.assertNotIn("suspected_test_record", sql)
 
     def test_confirmed_sales_are_an_exact_partition(self):
         figures = squash(finance.figures_sql())
@@ -55,13 +58,10 @@ class QualifyingPurchaseTests(SimpleTestCase):
             "FILTER (WHERE s.is_qualifying_purchase))::int AS qualifying_purchases", figures
         )
         self.assertIn(
-            "FILTER (WHERE s.financial_class = 'confirmed' AND s.customer_id IS NULL AND NOT s.is_suspected_test))::int AS confirmed_unidentified",
+            "FILTER (WHERE s.financial_class = 'confirmed' AND s.customer_id IS NULL))::int AS confirmed_unidentified",
             figures,
         )
-        self.assertIn(
-            "FILTER (WHERE s.financial_class = 'confirmed' AND s.is_suspected_test))::int AS suspected_test_confirmed_sales",
-            figures,
-        )
+        self.assertIn("0 AS suspected_test_confirmed_sales", figures)
 
     def test_website_orders_and_historical_sales_are_counted_apart(self):
         figures = squash(finance.figures_sql())
@@ -185,7 +185,8 @@ class CustomerMetricTests(SimpleTestCase):
     def test_buyers_count_distinct_sale_records_of_qualifying_purchases(self):
         sql = squash(selectors.buyers_sql("true"))
         self.assertIn("count(DISTINCT s.sale_key)::int AS purchases", sql)
-        self.assertIn("AND s.is_qualifying_purchase GROUP BY s.customer_id", sql)
+        # B042 §2: a buyer has a purchase, whatever its payment evidence.
+        self.assertIn("AND s.is_purchase GROUP BY s.customer_id", sql)
 
     def test_buyers_follow_channel_and_period_while_contacts_are_all_time(self):
         with mock.patch.object(
@@ -379,11 +380,16 @@ class LifecycleRuleTests(SimpleTestCase):
 
     def test_qualifying_sql_counts_distinct_records_and_excludes_tests(self):
         sql = squash(lifecycle._QUALIFYING)
-        self.assertIn("WHERE s.is_qualifying_purchase AND NOT s.is_test )", sql)
+        self.assertIn("WHERE s.is_purchase AND NOT s.is_test )", sql)
         self.assertNotIn("removed_at_source", sql)  # retention policy 2026-12-18
         self.assertIn("count(DISTINCT q.sale_key)::int AS purchases", sql)
-        # only customers with a qualifying website purchase are processed here
-        self.assertIn("HAVING count(*) FILTER (WHERE q.source_system <> 'historical_import'", sql)
+        # B042 §2: every source counts (historical, websites, direct); a channel run processes
+        # only customers with a purchase on that channel.
+        self.assertNotIn("q.source_system <> 'historical_import' ) > 0", sql)
+        self.assertIn(
+            "HAVING %(channel)s::text IS NULL OR count(*) FILTER (WHERE q.channel_code = %(channel)s::text) > 0",
+            sql,
+        )
 
 
 class LifecycleActivationTests(SimpleTestCase):
@@ -421,6 +427,7 @@ class LifecycleActivationTests(SimpleTestCase):
         with (
             mock.patch.object(lifecycle, "evaluate", side_effect=evaluate),
             mock.patch.object(lifecycle, "operation_installed", return_value=True),
+            mock.patch.object(lifecycle, "evidence_installed", return_value=True),
             mock.patch("apps.crm.services.record_channel_purchase", side_effect=record) as op,
         ):
             first = lifecycle.qualify(channel="kent_fine_touch")

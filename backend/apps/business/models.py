@@ -5,7 +5,8 @@ type. Role grants (business.0002, D13):
 - Agent: view_customers, manage_customers, view_catalogue (restricted, work-related access).
 - Super Admin: every permission below (comprehensive access); `confirm_payments` is granted by
   business.0003 (applied to the central CRM 2026-12-17) and `correct_history` by business.0004
-  (applied to the central CRM 2026-12-18).
+  (applied to the central CRM 2026-12-18); `merge_customers` by business.0008 and `uat_cleanup`
+  by business.0009 (B042, prepared).
 """
 
 import uuid
@@ -33,6 +34,8 @@ PERMISSIONS = (
     ("review_data", "Review identities, product links, test records and held historical rows"),
     ("confirm_payments", "Confirm collections and manual refunds through the website"),
     ("correct_history", "Complete and correct historical sales records"),
+    ("merge_customers", "Merge duplicate customer records"),
+    ("uat_cleanup", "Remove selected acceptance-test records from business figures"),
 )
 
 
@@ -252,3 +255,224 @@ class CustomerProfile(models.Model):
 
     def __str__(self) -> str:
         return f"profile {self.pk}"
+
+
+# --- Interaction history (B042 §6, T030 §6; readiness for communication platforms) -------------
+# Communication channel of one interaction: how the person and the company talked. Separate from
+# the acquisition source (CustomerProfile), the sales channel (where a sale was made) and the
+# lifecycle stage (crm.customer).
+INTERACTION_CHANNELS = (
+    "phone",
+    "whatsapp",
+    "facebook_messenger",
+    "facebook_comment",
+    "instagram",
+    "website_chat",
+    "email",
+    "sms",
+    "in_person",
+    "other",
+)
+INTERACTION_DIRECTIONS = ("inbound", "outbound")
+INTERACTION_SUMMARY_MAX_LENGTH = 1000
+
+
+class CustomerInteraction(models.Model):
+    """One conversation, message thread, comment or call with an identifiable person.
+
+    Append-only (database trigger, business.0008): an interaction is never edited or deleted. The
+    only permitted change is attaching it once to a customer when an interaction recorded under a
+    platform identity is later identified (`customer` NULL → a customer). An interaction belongs
+    to a customer or carries a platform identity (for example a Messenger user ID): anonymous
+    visitors are never recorded. After a customer merge the rows keep their original customer
+    and are read through the surviving customer (B042 §5). No platform adapter writes here yet.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
+    customer = models.ForeignKey(
+        "crm.Customer", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    channel = models.CharField(max_length=30)
+    direction = models.CharField(max_length=10)
+    platform_system = models.CharField(max_length=30, blank=True, default="")
+    platform_identity = models.CharField(max_length=200, blank=True, default="")
+    occurred_at = models.DateTimeField()
+    summary = models.CharField(max_length=INTERACTION_SUMMARY_MAX_LENGTH, blank=True, default="")
+    source_reference = models.CharField(max_length=200, blank=True, default="")
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "business_customer_interaction"
+        default_permissions = ()
+        ordering = ("-occurred_at", "-id")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(channel__in=INTERACTION_CHANNELS),
+                name="business_interaction_channel_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(direction__in=INTERACTION_DIRECTIONS),
+                name="business_interaction_direction_valid",
+            ),
+            models.CheckConstraint(
+                condition=(Q(platform_system="") & Q(platform_identity=""))
+                | (~Q(platform_system="") & ~Q(platform_identity="")),
+                name="business_interaction_platform_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(customer__isnull=False) | ~Q(platform_identity=""),
+                name="business_interaction_identifiable",
+            ),
+            models.UniqueConstraint(
+                fields=["channel", "source_reference"],
+                condition=~Q(source_reference=""),
+                name="business_interaction_source_unique",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["customer", "occurred_at"], name="business_inter_cust_idx"),
+            models.Index(
+                fields=["platform_system", "platform_identity"], name="business_inter_platform_idx"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"interaction {self.pk}"
+
+
+# --- UAT cleanup and historical payment settlement (final B042 owner decisions, 2026-12-28) ----
+UAT_KIND_SALE = "sale"
+UAT_KIND_QUOTE_REQUEST = "quote_request"
+UAT_KIND_CUSTOMER = "customer"
+UAT_KINDS = (UAT_KIND_SALE, UAT_KIND_QUOTE_REQUEST, UAT_KIND_CUSTOMER)
+UAT_REASON_MIN = 10
+UAT_REASON_MAX = 500
+
+
+class UatCleanup(models.Model):
+    """One acceptance-test (UAT) record that a Super Admin explicitly removed from the business
+    figures after testing (B042 §1). Nothing is deleted: the record stays in its source, every
+    list and figure reads it as `is_test` (unified.0006) and the row is the audit evidence.
+
+    Only explicit selections reach this table (`apps.business.uat_cleanup`: dependency checks,
+    impact preview, confirmation token and reason). Append-only (trigger, business.0009): the
+    only permitted change is restoring a row once (`restored_*`), which brings the record back
+    into the figures; a row is never deleted. Historical imported sales are never accepted.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
+    batch_id = models.UUIDField()
+    record_kind = models.CharField(max_length=20)
+    record_key = models.CharField(max_length=200)
+    reason = models.CharField(max_length=UAT_REASON_MAX)
+    impact = models.JSONField(default=dict)
+    cleaned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    cleaned_at = models.DateTimeField(default=timezone.now)
+    restored_at = models.DateTimeField(null=True, blank=True)
+    restored_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    restore_reason = models.CharField(max_length=UAT_REASON_MAX, blank=True, default="")
+
+    class Meta:
+        db_table = "business_uat_cleanup"
+        default_permissions = ()
+        ordering = ("-cleaned_at", "-id")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(record_kind__in=UAT_KINDS), name="business_uat_kind_valid"
+            ),
+            models.CheckConstraint(condition=~Q(record_key=""), name="business_uat_key_present"),
+            models.CheckConstraint(
+                condition=~Q(record_key__startswith="historical_import:"),
+                name="business_uat_not_historical",
+            ),
+            models.CheckConstraint(
+                condition=(Q(restored_at__isnull=True) & Q(restored_by__isnull=True))
+                | (Q(restored_at__isnull=False) & Q(restored_by__isnull=False)),
+                name="business_uat_restore_consistent",
+            ),
+            models.UniqueConstraint(
+                fields=["record_kind", "record_key"],
+                condition=Q(restored_at__isnull=True),
+                name="business_uat_one_active",
+            ),
+        ]
+        indexes = [models.Index(fields=["batch_id"], name="business_uat_batch_idx")]
+
+    def __str__(self) -> str:
+        return f"uat cleanup {self.record_kind}"
+
+
+class HistoricalSettlement(models.Model):
+    """Owner-approved settlement of one imported historical sale whose imported payment status is
+    unpaid or unknown (final B042 owner decision, 2026-12-28): the historical business baseline
+    treats it as paid.
+
+    Evidence basis `historical_settlement`, kept apart from gateway-verified payments, staff- or
+    employee-verified collections and the B039 paid ledger. The imported sale and its payment
+    status are never modified (`original_payment_status` repeats it for the audit); no gateway
+    transaction, receipt, verification or payment date is created. One active row per sale
+    (partial unique index), so a sale can never be settled twice; the amount is the imported net
+    amount. Append-only (trigger, business.0009): the only permitted change is voiding a row
+    once (`voided_*`), which returns the sale to its imported status in every figure.
+    Written only by `manage.py historical_settlement --apply` (owner-approved run).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
+    batch_id = models.UUIDField()
+    sale_id = models.UUIDField()
+    sale_key = models.CharField(max_length=80)
+    original_payment_status = models.CharField(max_length=30, blank=True, default="")
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=3, blank=True, default="")
+    approval_reference = models.CharField(max_length=300)
+    reason = models.CharField(max_length=500)
+    settled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    settled_at = models.DateTimeField(default=timezone.now)
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    void_reason = models.CharField(max_length=500, blank=True, default="")
+
+    class Meta:
+        db_table = "business_historical_settlement"
+        default_permissions = ()
+        ordering = ("-settled_at", "-id")
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="business_hset_amount_positive"),
+            models.CheckConstraint(
+                condition=Q(sale_key__startswith="historical_import:"),
+                name="business_hset_historical_only",
+            ),
+            models.CheckConstraint(
+                condition=~Q(original_payment_status__in=("paid", "returned")),
+                name="business_hset_unpaid_or_unknown",
+            ),
+            models.CheckConstraint(
+                condition=~Q(approval_reference="") & ~Q(reason=""),
+                name="business_hset_approval_present",
+            ),
+            models.CheckConstraint(
+                condition=(Q(voided_at__isnull=True) & Q(voided_by__isnull=True))
+                | (Q(voided_at__isnull=False) & Q(voided_by__isnull=False)),
+                name="business_hset_void_consistent",
+            ),
+            models.UniqueConstraint(
+                fields=["sale_id"],
+                condition=Q(voided_at__isnull=True),
+                name="business_hset_one_active",
+            ),
+        ]
+        indexes = [models.Index(fields=["batch_id"], name="business_hset_batch_idx")]
+
+    def __str__(self) -> str:
+        return "historical settlement"

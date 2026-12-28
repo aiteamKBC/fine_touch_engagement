@@ -69,6 +69,7 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
             "gateway_verified": "Verified by payment gateway",
             "staff_verified": "Cash collection verified by staff",
             "historical_ledger": "Historical record",
+            "historical_settlement": "Historical settlement (owner approved)",
             "recorded_unverified": "Not verified",
         },
         "verificationStatus": {
@@ -148,6 +149,7 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
             "gateway_verified": "متحقق منه عبر بوابة الدفع",
             "staff_verified": "تحصيل نقدي متحقق منه من الموظفين",
             "historical_ledger": "سجل تاريخي",
+            "historical_settlement": "تسوية تاريخية (بموافقة المالك)",
             "recorded_unverified": "غير متحقق منه",
         },
         "verificationStatus": {

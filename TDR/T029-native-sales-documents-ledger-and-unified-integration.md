@@ -105,3 +105,4 @@ T028, T023, T022, T003, T002.
 |---|---|---|---|---|
 | 2026-12-27 | Created and accepted; implemented locally | Websites were the only source of orders and payments (T028, B040 P5) | Native source `engagement_center` with its own documents, ledger and view branches | Owner prompt "Complete Business Capability Implementation" |
 | 2026-12-27 | Discount ceiling and expiry schedule | Unlimited discounts for `apply_discount` holders; expiry run manually only | Ceiling setting (default 0) in `apps.orders.pricing`; Celery Beat entry `orders-expire` (daily 00:15 Cairo, task `orders.expire_due`) on the existing beat | Owner prompt "Final Release Closure" |
+| 2026-12-28 | Customer-scoped reads include merged customers (**T030**) | Native documents were read by `customer_id` | `apps.orders.selectors` and `apps.orders.cases` read `customer_group` (the customer and customers merged into it); `customer_id` on native orders stays immutable | B042 customer merge |

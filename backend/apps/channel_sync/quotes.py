@@ -14,7 +14,7 @@ from django.db import connection, transaction
 from apps.channel_sync.identity import egyptian_phone
 from apps.core.errors import DomainError
 from apps.crm import vocabulary as cv
-from apps.crm.models import ConfirmedTestRecord, ExternalReference
+from apps.crm.models import ExternalReference
 from apps.leads import services as lead_services
 from apps.leads.models import Opportunity
 
@@ -57,9 +57,6 @@ def open_quote_opportunity(quote_id: str, *, owner, actor):
     link = ExternalReference.objects.filter(
         system=CHANNEL, reference_type="quote_contact", external_id=key, status=cv.ACTIVE
     ).first()
-    is_test = ConfirmedTestRecord.objects.filter(
-        channel_id=CHANNEL, entity="quote_request", source_pk=key, status=cv.TEST_MARK_ACTIVE
-    ).exists()
     with transaction.atomic():
         return lead_services.open_channel_opportunity(
             channel_code=CHANNEL,
@@ -70,5 +67,6 @@ def open_quote_opportunity(quote_id: str, *, owner, actor):
             contact_e164=egyptian_phone(phone) or "",
             contact_name=name,
             interest_summary=product[:200],
-            is_test=is_test,
+            # Never classified as a test (B042 §1, final owner decision 2026-12-28).
+            is_test=False,
         )

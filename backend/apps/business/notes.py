@@ -83,7 +83,12 @@ def list_notes(
     _customer(customer_id)
     page_size = max(1, min(page_size, 100))
     page = max(1, page)
-    rows = CustomerNote.objects.filter(customer_id=customer_id, deleted_at__isnull=True)
+    # A merged customer's notes are read under the surviving customer (B042 §5).
+    from apps.crm.selectors import customer_group
+
+    rows = CustomerNote.objects.filter(
+        customer_id__in=customer_group(customer_id), deleted_at__isnull=True
+    )
     count = rows.count()
     notes = rows.select_related("author").order_by("-created_at", "-id")[
         (page - 1) * page_size : page * page_size

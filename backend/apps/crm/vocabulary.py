@@ -54,7 +54,18 @@ KIND_INTERNAL = "internal"
 KIND_IMPORT = "import"
 KIND_SALES_CHANNEL = "sales_channel"
 KIND_INTEGRATION = "integration"  # legacy B035 website-caller code `ecommerce` (0 rows use it)
-SOURCE_KINDS = (KIND_INTERNAL, KIND_IMPORT, KIND_SALES_CHANNEL, KIND_INTEGRATION)
+# Communication platforms (B042 §6, crm.0010): channels through which a person talks to the
+# company. They hold platform identities (`crm.external_reference`, reference type
+# `platform_user`) and never appear in the Global Channel Selector: a communication channel is
+# not a sales channel, an acquisition source or a lifecycle stage.
+KIND_COMMUNICATION = "communication"
+SOURCE_KINDS = (
+    KIND_INTERNAL,
+    KIND_IMPORT,
+    KIND_SALES_CHANNEL,
+    KIND_INTEGRATION,
+    KIND_COMMUNICATION,
+)
 # Registry seed (code, kind, name_ar, name_en, sort_order), written by migration crm.0006.
 SOURCE_REGISTRY = (
     (SOURCE_KENT_WNL, KIND_SALES_CHANNEL, "كنت WNL", "Kent WNL", 10),
@@ -73,10 +84,18 @@ REVIEW_REASONS = (
     "email_on_other_customer",
     "multiple_candidates",
     "conflicting_evidence",
-    # Signs of a test record (e.g. "test" in the name or e-mail): never auto-created (D7, rev.
-    # 2026-12-15); staff confirm it as a test record or resolve it normally.
+    # Former D7 test flag (retired by B042, 2026-12-28: no automatic test classification).
     "suspected_test_record",
 )
+REVIEW_SUSPECTED_TEST = "suspected_test_record"
+REVIEW_NAME_CONFLICT = "name_conflict_for_phone"
+# Reasons retired by the final B042 owner decisions (2026-12-28): no record is classified as a
+# test automatically, and a normalised phone owned by one active customer links the record even
+# when the name is spelled differently. The values stay valid for the existing rows (history);
+# nothing opens a review with them any more, and an open one is reprocessed under the normal
+# identity rules (closed when the record is linked or created, replaced by a genuine conflict
+# otherwise).
+SUPERSEDED_REVIEW_REASONS = (REVIEW_SUSPECTED_TEST, REVIEW_NAME_CONFLICT)
 REVIEW_OPEN = "open"
 REVIEW_STATUSES = (REVIEW_OPEN, "linked", "created", "dismissed")
 REVIEW_REFERENCE_TYPES = (
@@ -85,6 +104,8 @@ REVIEW_REFERENCE_TYPES = (
     "quote_contact",
     "review_contact",
     "contact_message",
+    # A person known only by a communication-platform identity (B042 §6; no adapter yet).
+    "platform_identity",
 )
 
 # Master Product Catalogue (D11, D15). A master product is `proposed` by the matcher and becomes
@@ -168,7 +189,25 @@ MATCH_LIMIT = 20
 # 2026-12-18), so the deployed contract is 2.4.0.
 # 2.5.0 (crm.0009, prepared 2026-12-27, not applied): native Engagement Center sales accepted as
 # lifecycle evidence. This constant stays the deployed contract until crm.0009 is applied.
+# 2.6.0 (crm.0010, prepared 2026-12-28, not applied; B042/T030): customer merge
+# (`crm.merge_customers`, append-only `crm.customer_merge`), historical sales accepted as purchase
+# evidence by `crm.record_channel_purchase`, communication-platform registry rows.
 CONTRACT_VERSION = "2.4.0"
 
 # Lifecycle history reason recorded for a newly created customer.
 LIFECYCLE_REASON_CREATED = "created"
+
+
+# --- Customer merge and communication platforms (B042 / T030, crm.0010) ------------------------
+# Communication-platform registry seed (code, kind, name_ar, name_en, sort_order).
+COMMUNICATION_PLATFORMS = (
+    ("whatsapp", KIND_COMMUNICATION, "واتساب", "WhatsApp", 60),
+    ("facebook", KIND_COMMUNICATION, "فيسبوك", "Facebook", 61),
+    ("instagram", KIND_COMMUNICATION, "إنستغرام", "Instagram", 62),
+    ("website_chat", KIND_COMMUNICATION, "المحادثة على الموقع", "Website chat", 63),
+    ("telephony", KIND_COMMUNICATION, "الهاتف", "Telephone", 64),
+)
+PLATFORM_USER = "platform_user"  # external_reference.reference_type of a platform identity
+MERGE_REASON_MIN = 10
+MERGE_REASON_MAX = 500
+LIFECYCLE_REASON_MERGE = "customer_merge"

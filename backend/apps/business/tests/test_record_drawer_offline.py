@@ -98,7 +98,7 @@ class SalesFilterSqlTests(CaptureMixin, SimpleTestCase):
             selectors.buyers, channel=None, date_from=None, date_to=None, product_key=PRODUCT
         )
         self.assertTrue(all("pl.product_key = %(product_key)s" in sql for sql, _ in seen))
-        self.assertTrue(all("s.is_qualifying_purchase" in sql for sql, _ in seen))
+        self.assertTrue(all("s.is_purchase" in sql for sql, _ in seen))
 
     def test_product_lines_of_one_channel_product(self):
         seen, _ = self.capture(

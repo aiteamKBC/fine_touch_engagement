@@ -33,6 +33,7 @@ const BASIS_TONES: Record<string, "green" | "sky" | "amber"> = {
   gateway_verified: "green",
   staff_verified: "green",
   historical_ledger: "sky",
+  historical_settlement: "sky",
   recorded_unverified: "amber",
 };
 
