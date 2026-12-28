@@ -771,3 +771,91 @@ class ConfirmedTestRecord(models.Model):
 
     def __str__(self) -> str:
         return f"test mark {self.pk}"
+
+
+# --- Contract 2.6.0 (crm.0010; B042 / T030, owner prompt 2026-12-28) --------------------------
+
+
+class CustomerMerge(models.Model):
+    """Append-only record of one customer merge (B042 §5).
+
+    Written only by `crm.merge_customers` in the same transaction as the merge itself. The merged
+    customer (`source_customer`) is never deleted: it keeps its row (status `merged`,
+    `merged_into` = the surviving customer) and every record that refers to it. Its contact
+    points, addresses and external references are copied to the surviving customer and retired on
+    the merged one, so both histories stay intact. Snapshots hold identifiers, stages, versions
+    and counts only, never contact values; `moved` also lists the identifier pairs (original →
+    copy) needed to reverse the merge exactly. A customer is merged at most once at a time (a
+    reversed merge allows a later, separate merge); the row can never be changed or deleted
+    (database trigger).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid7, db_default=UUIDV7, editable=False)
+    source_customer = models.ForeignKey(
+        Customer, on_delete=models.PROTECT, related_name="merge_records"
+    )
+    target_customer = models.ForeignKey(
+        Customer, on_delete=models.PROTECT, related_name="merges_received"
+    )
+    reason = models.CharField(max_length=v.MERGE_REASON_MAX)
+    source_snapshot = models.JSONField(db_default=models.Value({}, models.JSONField()))
+    target_snapshot = models.JSONField(db_default=models.Value({}, models.JSONField()))
+    moved = models.JSONField(db_default=models.Value({}, models.JSONField()))
+    related = models.JSONField(db_default=models.Value({}, models.JSONField()))
+    db_role = models.CharField(max_length=63)
+    actor_reference = models.CharField(max_length=200, db_default="", blank=True)
+    request_id = models.CharField(max_length=100, db_default="", blank=True)
+    merged_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = crm_table("customer_merge")
+        default_permissions = ()
+        ordering = ("-merged_at",)
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(source_customer=F("target_customer")),
+                name="crm_merge_distinct_customers",
+            ),
+            models.CheckConstraint(
+                condition=~Q(reason="") & Q(reason__regex=_TRIMMED),
+                name="crm_merge_reason_present",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["target_customer", "merged_at"], name="crm_merge_target_idx"),
+            models.Index(fields=["source_customer", "merged_at"], name="crm_merge_source_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"merge {self.source_customer_id} → {self.target_customer_id}"
+
+
+class CustomerMergeReversal(models.Model):
+    """Append-only record of the controlled reversal of one incorrect merge (final B042 owner
+    decision, 2026-12-28). Written only by `crm.unmerge_customers`, in the same transaction as the
+    reversal: the merged customer is active again, the copies the merge created are retired on
+    the survivor and added back to it, and `restored` counts what was restored and what could not
+    be (copies removed by staff after the merge). The merge row itself is never changed."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid7, db_default=UUIDV7, editable=False)
+    merge = models.OneToOneField(CustomerMerge, on_delete=models.PROTECT, related_name="reversal")
+    reason = models.CharField(max_length=v.MERGE_REASON_MAX)
+    restored = models.JSONField(db_default=models.Value({}, models.JSONField()))
+    db_role = models.CharField(max_length=63)
+    actor_reference = models.CharField(max_length=200, db_default="", blank=True)
+    request_id = models.CharField(max_length=100, db_default="", blank=True)
+    reversed_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = crm_table("customer_merge_reversal")
+        default_permissions = ()
+        ordering = ("-reversed_at",)
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(reason="") & Q(reason__regex=_TRIMMED),
+                name="crm_unmerge_reason_present",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"reversal of merge {self.merge_id}"

@@ -47,6 +47,13 @@ urlpatterns = [
         r"^crm/customers/(?P<customer_id>[0-9a-f-]{36})/(?P<action>archive|restore)/$",
         v.CustomerLifecycleView.as_view(),
     ),
+    path("crm/customers/<uuid:customer_id>/merge/preview/", v.CustomerMergePreviewView.as_view()),
+    path("crm/customers/<uuid:customer_id>/merge/", v.CustomerMergeView.as_view()),
+    path("crm/merges/<uuid:merge_id>/reversal/preview/", v.MergeReversalPreviewView.as_view()),
+    path("crm/merges/<uuid:merge_id>/reversal/", v.MergeReversalView.as_view()),
+    path("crm/uat-cleanup/", v.UatCleanupView.as_view()),
+    path("crm/uat-cleanup/preview/", v.UatCleanupPreviewView.as_view()),
+    path("crm/uat-cleanup/<uuid:batch_id>/restore/", v.UatCleanupRestoreView.as_view()),
     path("crm/customers/<uuid:customer_id>/notes/", v.CustomerNotesView.as_view()),
     path(
         "crm/customers/<uuid:customer_id>/notes/<uuid:note_id>/withdraw/",

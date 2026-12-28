@@ -1,21 +1,33 @@
 # ruff: noqa: E501
-"""Channel identity → CRM customer resolution (B040 D2/D3; T028; master model §6).
+"""Channel identity → CRM customer resolution (B040 D2/D3; T028; master model §6; final B042
+owner decisions of 2026-12-28).
 
-For every channel identity in the mirrors that has no active CRM link and no review yet:
-- a valid normalised phone owned by exactly one active CRM customer, with no conflicting evidence
-  → link (`crm.external_reference`);
-- a valid phone nobody owns, no e-mail owned by another customer, no test signs → create a CRM
-  customer (provenance = the channel) and link it;
-- everything else → `crm.identity_review` for staff. Nothing is ever merged automatically.
+For every channel identity in the mirrors that has no active CRM link and no open genuine
+conflict review:
+- a valid normalised phone owned by exactly one active CRM customer, and no e-mail owned by a
+  different customer → link (`crm.external_reference`). A differently spelled name never creates
+  a duplicate customer and never holds the record back: the record keeps its own name, the
+  customer keeps theirs (`name_differs` is reported as evidence only);
+- a valid phone nobody owns and no e-mail owned by another customer → create a CRM customer
+  (provenance = the channel) and link it;
+- everything else is a genuine identity conflict → `crm.identity_review` for staff: the e-mail
+  belongs to a different customer, the phone owner is archived, several candidates, or the phone
+  is missing or cannot be normalised. Nothing is ever merged automatically.
 
-"Conflicting evidence" (documented in T028 §5): the identity's e-mail belongs to a different CRM
-customer; the phone owner is not active; or both names are written in the same script and share
-no word. Names in different scripts (Arabic / Latin) are not compared: a transliteration is not
-evidence either way.
+No automatic test classification (B042 §1, final owner decision 2026-12-28): every record is an
+ordinary business record. Names, e-mail addresses, domains, demo/test/example words and
+development-page origins never flag, hold back, reject or exclude a record; staff test marks
+(`crm.confirmed_test_record`, D7) no longer skip a record either. UAT records leave the business
+figures only through the Super Admin UAT cleanup (apps.business.uat_cleanup).
 
-Identities: Kent Fine Touch customer accounts and guest-order contacts; Kent WNL order contacts
-and quotation-request contacts. Reviews and contact messages are never used to create customers.
-Records confirmed as tests (D7) are skipped. Idempotent: re-running finds nothing new.
+Identities: Kent Fine Touch customer accounts and order contacts (guest orders, and orders whose
+customer account no longer exists or was deleted at the source, so existing unlinked orders are
+captured too); Kent WNL order contacts and quotation-request contacts. Orders removed at the
+source are included (retention policy 2026-12-18: they stay in every figure). Reviews and
+contact messages are never used to create customers. Idempotent: re-running finds nothing new.
+An identity with an open review whose reason was retired (`SUPERSEDED_REVIEW_REASONS`) is
+pending again: the next cycle links or creates it and closes the review, or turns the review
+into the genuine conflict it is.
 """
 
 from __future__ import annotations
@@ -38,7 +50,6 @@ from apps.crm import review_services
 from apps.crm import services as crm_services
 from apps.crm import vocabulary as cv
 from apps.crm.models import (
-    ConfirmedTestRecord,
     ContactPoint,
     Customer,
     ExternalReference,
@@ -50,7 +61,6 @@ ACTOR = None  # system actor: the audit trail records "system" and the database 
 
 _EG_MOBILE = re.compile(r"^0?(1[0125]\d{8})$")
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
-_TEST_SIGNS = re.compile(r"(?<![a-z])(test|testing|dummy|demo)(?![a-z])|تجرب|اختبار", re.IGNORECASE)
 _ARABIC = re.compile(r"[؀-ۿ]")
 _LETTERS = re.compile(r"[^\w؀-ۿ]+")
 
@@ -109,55 +119,51 @@ def names_conflict(a: str, b: str) -> bool:
     return not (ta & tb)
 
 
-def has_test_signs(*values: str | None) -> bool:
-    return any(_TEST_SIGNS.search(v or "") for v in values)
-
-
 @dataclass(frozen=True)
 class Identity:
     channel: str
     reference_type: str
     external_id: str
-    test_entity: str  # crm.confirmed_test_record entity of the underlying record
+    entity: str  # underlying channel record (customer_account, order, quote_request)
     name: str
     phone_raw: str
     email_raw: str
-    # Submitted from a local development address (e.g. a quote request whose page was
-    # 127.0.0.1 or localhost): a test sign, never a customer.
-    local_origin: bool = False
 
 
-# Mirror queries (schema/table names are constants). Only live (not tombstoned) rows.
+# Mirror queries (schema/table names are constants). Customer accounts and quotation requests:
+# live rows only. Orders: every order, including orders removed at the source (they stay in the
+# business figures, retention policy 2026-12-18) and Kent Fine Touch orders whose account is gone.
 _QUERIES = (
     (
         cv.SOURCE_KENT_FINE_TOUCH,
         "customer_account",
         "customer_account",
         "SELECT id::text, concat_ws(' ', nullif(btrim(first_name), ''), nullif(btrim(last_name), '')),"
-        " coalesce(phone, ''), coalesce(email, ''), false FROM src_kent_fine_touch.customer"
+        " coalesce(phone, ''), coalesce(email, '') FROM src_kent_fine_touch.customer"
         " WHERE sync_deleted_at IS NULL ORDER BY created_at NULLS LAST, id",
     ),
     (
         cv.SOURCE_KENT_FINE_TOUCH,
         "order_contact",
         "order",
-        "SELECT id::text, coalesce(contact->>'name', ''), coalesce(contact->>'phone', ''),"
-        " coalesce(contact->>'email', ''), false FROM src_kent_fine_touch.\"order\""
-        " WHERE sync_deleted_at IS NULL AND customer_id IS NULL ORDER BY placed_at NULLS LAST, id",
+        "SELECT o.id::text, coalesce(o.contact->>'name', ''), coalesce(o.contact->>'phone', ''),"
+        " coalesce(o.contact->>'email', '') FROM src_kent_fine_touch.\"order\" o"
+        " WHERE o.customer_id IS NULL OR NOT EXISTS (SELECT 1 FROM src_kent_fine_touch.customer a"
+        "   WHERE a.id = o.customer_id AND a.sync_deleted_at IS NULL)"
+        " ORDER BY o.placed_at NULLS LAST, o.id",
     ),
     (
         cv.SOURCE_KENT_WNL,
         "order_contact",
         "order",
-        "SELECT id::text, coalesce(name, ''), coalesce(phone, ''), coalesce(email, ''), false"
-        ' FROM src_kent_wnl."order" WHERE sync_deleted_at IS NULL ORDER BY created_at NULLS LAST, id',
+        "SELECT id::text, coalesce(name, ''), coalesce(phone, ''), coalesce(email, '')"
+        ' FROM src_kent_wnl."order" ORDER BY created_at NULLS LAST, id',
     ),
     (
         cv.SOURCE_KENT_WNL,
         "quote_contact",
         "quote_request",
-        "SELECT id::text, coalesce(name, ''), coalesce(phone, ''), coalesce(email, ''),"
-        r" coalesce(page_url, '') ~* '^https?://(localhost|127\.|0\.0\.0\.0|\[::1\])'"
+        "SELECT id::text, coalesce(name, ''), coalesce(phone, ''), coalesce(email, '')"
         " FROM src_kent_wnl.quote_request WHERE sync_deleted_at IS NULL ORDER BY created_at NULLS LAST, id",
     ),
 )
@@ -169,13 +175,13 @@ def pending_identities(channel: str | None = None) -> list[Identity]:
             "system", "reference_type", "external_id"
         )
     )
+    # A review blocks reprocessing, except an open review whose reason the final B042 rules
+    # retired (former test flag, differently spelled name on a known phone): those identities
+    # are processed again under the normal identity rules.
     reviewed = set(
-        IdentityReview.objects.values_list("source_system_id", "reference_type", "external_id")
-    )
-    tests = set(
-        ConfirmedTestRecord.objects.filter(status=cv.TEST_MARK_ACTIVE).values_list(
-            "channel_id", "entity", "source_pk"
-        )
+        IdentityReview.objects.exclude(
+            status=cv.REVIEW_OPEN, reason__in=cv.SUPERSEDED_REVIEW_REASONS
+        ).values_list("source_system_id", "reference_type", "external_id")
     )
     result: list[Identity] = []
     with connection.cursor() as cur:
@@ -183,13 +189,11 @@ def pending_identities(channel: str | None = None) -> list[Identity]:
             if channel and code != channel:
                 continue
             cur.execute(sql)
-            for ext_id, name, phone, email, local in cur.fetchall():
+            for ext_id, name, phone, email in cur.fetchall():
                 key = (code, ref_type, ext_id)
-                if key in linked or key in reviewed or (code, entity, ext_id) in tests:
+                if key in linked or key in reviewed:
                     continue
-                result.append(
-                    Identity(code, ref_type, ext_id, entity, name or "", phone, email, bool(local))
-                )
+                result.append(Identity(code, ref_type, ext_id, entity, name or "", phone, email))
     return result
 
 
@@ -213,15 +217,13 @@ def _email_owners(email: str | None) -> set:
 
 
 def decide(identity: Identity) -> Decision:
-    """The D3 decision for one identity (reads the CRM only)."""
+    """The D3 decision for one identity (reads the CRM only), as revised by B042 (2026-12-28):
+    phone first; only genuine conflicts go to staff; no test classification."""
     phone = egyptian_phone(identity.phone_raw)
     email = clean_email(identity.email_raw)
     signals = []
     if identity.email_raw.strip() and email is None:
         signals.append("email_invalid")
-    if identity.local_origin or has_test_signs(identity.name, identity.email_raw):
-        sign = "local_origin" if identity.local_origin else "test_signs"
-        return Decision("review", reason="suspected_test_record", evidence=(sign, *signals))
     if phone is None:
         reason = "phone_invalid" if identity.phone_raw.strip() else "phone_missing"
         owners = _email_owners(email)
@@ -263,14 +265,12 @@ def decide(identity: Identity) -> Decision:
             candidates=(owner, *(email_owners - {owner})),
             evidence=("phone_match", "email_on_other_customer"),
         )
+    # One customer per normalised phone (B036): a differently spelled name is not a conflict and
+    # never creates a duplicate customer (final B042 owner decision, 2026-12-28).
+    evidence = ("phone_match",)
     if names_conflict(identity.name, customer.full_name or customer.organization_name):
-        return Decision(
-            "review",
-            reason="name_conflict_for_phone",
-            candidates=(owner,),
-            evidence=("phone_match", "name_differs"),
-        )
-    return Decision("link", customer_id=owner, evidence=("phone_match",))
+        evidence = ("phone_match", "name_differs")
+    return Decision("link", customer_id=owner, evidence=evidence)
 
 
 def _idempotency_key(identity: Identity) -> str:
@@ -300,6 +300,27 @@ def create_customer_for(identity: Identity, *, actor=ACTOR):
     return registration.customer_id
 
 
+def _close_superseded(identity: Identity, customer_id, status: str) -> str:
+    """After a link or creation: close an open review whose reason was retired. Returns the
+    outcome suffix."""
+    closed = review_services.close_superseded_review(
+        source_system=identity.channel,
+        reference_type=identity.reference_type,
+        external_id=identity.external_id,
+        customer_id=customer_id,
+        status=status,
+    )
+    return ":review_closed" if closed else ""
+
+
+def _label(decision: Decision) -> str:
+    if decision.action == "review":
+        return f"review:{decision.reason}"
+    if "name_differs" in decision.evidence:
+        return f"{decision.action}:name_differs"
+    return decision.action
+
+
 def resolve(channel: str | None = None) -> Counter:
     """Resolve every pending identity. Each identity is its own transaction."""
     outcome: Counter = Counter()
@@ -307,6 +328,7 @@ def resolve(channel: str | None = None) -> Counter:
         decision = decide(identity)
         try:
             with transaction.atomic():
+                suffix = ""
                 if decision.action == "link":
                     crm_services.link_external_reference(
                         decision.customer_id,
@@ -316,10 +338,13 @@ def resolve(channel: str | None = None) -> Counter:
                         actor=ACTOR,
                     )
                     save_baseline(identity, decision.customer_id)
+                    suffix = _close_superseded(identity, decision.customer_id, "linked")
                 elif decision.action == "create":
-                    save_baseline(identity, create_customer_for(identity))
+                    customer_id = create_customer_for(identity)
+                    save_baseline(identity, customer_id)
+                    suffix = _close_superseded(identity, customer_id, "created")
                 else:
-                    review_services.open_identity_review(
+                    review_services.open_or_update_review(
                         source_system=identity.channel,
                         reference_type=identity.reference_type,
                         external_id=identity.external_id,
@@ -327,12 +352,10 @@ def resolve(channel: str | None = None) -> Counter:
                         candidates=[str(c) for c in decision.candidates],
                         evidence={"signals": list(decision.evidence)},
                     )
-            outcome[
-                decision.action if decision.action != "review" else f"review:{decision.reason}"
-            ] += 1
+            outcome[_label(decision) + suffix] += 1
         except DomainError as exc:
             # A CRM rule refused the automatic action: hand it to staff instead.
-            review_services.open_identity_review(
+            review_services.open_or_update_review(
                 source_system=identity.channel,
                 reference_type=identity.reference_type,
                 external_id=identity.external_id,
@@ -340,6 +363,24 @@ def resolve(channel: str | None = None) -> Counter:
                 evidence={"signals": [f"crm_rule:{exc.code}"[:60]]},
             )
             outcome["review:conflicting_evidence"] += 1
+    return outcome
+
+
+def preview(channel: str | None = None) -> Counter:
+    """Read-only: what `resolve` would do now (counts per channel, record type and action; no
+    write, no identifiers or personal data). Covers existing unlinked records, not only new ones."""
+    outcome: Counter = Counter()
+    superseded = set(
+        IdentityReview.objects.filter(
+            status=cv.REVIEW_OPEN, reason__in=cv.SUPERSEDED_REVIEW_REASONS
+        ).values_list("source_system_id", "reference_type", "external_id")
+    )
+    for identity in pending_identities(channel):
+        label = _label(decide(identity))
+        key = (identity.channel, identity.reference_type, identity.external_id)
+        if key in superseded:
+            label += ":reprocessed_review"
+        outcome[f"{identity.channel}:{identity.reference_type}:{label}"] += 1
     return outcome
 
 
@@ -351,17 +392,15 @@ def find_identity(channel: str, reference_type: str, external_id: str) -> Identi
             cur.execute(f"SELECT * FROM ({sql}) q WHERE q.id = %s", [external_id])  # noqa: S608
             row = cur.fetchone()
         if row:
-            return Identity(
-                code, ref_type, row[0], entity, row[1] or "", row[2], row[3], bool(row[4])
-            )
+            return Identity(code, ref_type, row[0], entity, row[1] or "", row[2], row[3])
     return None
 
 
 def contact_owners(identity: Identity) -> dict:
     """Read-only review evidence: active CRM customers owning this identity's phone number or
     e-mail address (customer id → shared contact kinds). Same normalisation as `decide`; used to
-    show staff that a record held for review (for example a suspected test record) shares its
-    contact details with an existing customer. Nothing is linked, merged or classified here."""
+    show staff that a record held for review shares its contact details with an existing
+    customer. Nothing is linked, merged or classified here."""
     owners: dict = {}
     phone = egyptian_phone(identity.phone_raw)
     if phone:
@@ -379,6 +418,7 @@ def create_from_review(review_id, *, actor):
     review = IdentityReview.objects.filter(pk=review_id).first()
     if review is None:
         raise DomainError(code="review_not_found")
+    review_services.refuse_if_linked(review)
     identity = find_identity(review.source_system_id, review.reference_type, review.external_id)
     if identity is None:
         raise DomainError(code="channel_record_unavailable")

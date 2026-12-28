@@ -132,7 +132,8 @@ class NormalizationTests(SimpleTestCase):
 class SchemaIsolationTests(SimpleTestCase):
     def test_every_crm_table_is_in_schema_crm(self):
         models = list(django_apps.get_app_config("crm").get_models())
-        self.assertEqual(len(models), 13)  # 7 (contract 2.1.0) + 6 (crm.0006, B040/T028)
+        # 7 (contract 2.1.0) + 6 (crm.0006, B040/T028) + customer_merge (crm.0010, B042)
+        self.assertEqual(len(models), 15)
         for model in models:
             with self.subTest(model=model.__name__):
                 self.assertTrue(model._meta.db_table.startswith('crm"."'))

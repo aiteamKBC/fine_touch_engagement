@@ -348,19 +348,10 @@ describe("identity review dismissal (reason required)", () => {
     });
   });
 
-  it("asks for the reason when confirming a test record", async () => {
-    const sent = mockApi(user(ADMIN_PERMS));
+  it("no longer offers confirming a record as a test", async () => {
+    mockApi(user(ADMIN_PERMS));
     renderApp("/crm/review/identities");
-    await userEvent.click(await screen.findByRole("button", { name: "Confirm as test record" }));
-    const form = await screen.findByTestId("review-dismiss-form");
-    expect(form).toHaveTextContent("Why is this a test record?");
-    await userEvent.type(within(form).getByRole("textbox"), "Staff test order");
-    await userEvent.click(within(form).getByRole("button", { name: "Confirm" }));
-    await waitFor(() =>
-      expect(posts(sent, `/api/v1/crm/review/identities/${REVIEW_ID}/dismiss/`)[0]?.body).toEqual({
-        mark_test: true,
-        reason: "Staff test order",
-      }),
-    );
+    await screen.findByRole("button", { name: "Dismiss" });
+    expect(screen.queryByRole("button", { name: "Confirm as test record" })).toBeNull();
   });
 });

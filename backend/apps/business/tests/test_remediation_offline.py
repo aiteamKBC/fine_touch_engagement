@@ -95,7 +95,9 @@ class SourceScopeTests(SimpleTestCase):
         self.assertIn("s.channel_code IS NOT NULL", where)
 
     def test_directory_scope(self, _channels):
-        self.assertIn("sales_history.sale", selectors.directory_scope("historical"))
+        # Read through unified.sale so a merged customer's history belongs to the survivor.
+        self.assertIn("unified.sale hs", selectors.directory_scope("historical"))
+        self.assertIn("historical_import", selectors.directory_scope("historical"))
         self.assertIn(
             "cardinality(d.channel_codes) > 0",
             selectors.directory_scope(None, selectors.SOURCE_CHANNELS),

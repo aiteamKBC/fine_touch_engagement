@@ -15,9 +15,21 @@ def opportunity_for_call(call_id: UUID) -> Opportunity | None:
     return Opportunity.objects.filter(origin_call_id=call_id).first()
 
 
+def _group(customer_id) -> list:
+    """The customer and the customers merged into it (B042 §5: opportunities and follow-ups keep
+    their original customer and are read under the surviving customer)."""
+    from apps.crm.selectors import customer_group
+
+    return customer_group(customer_id)
+
+
 def opportunities_of_customer(customer_id: UUID, *, limit: int = 50) -> list[Opportunity]:
     limit = max(1, min(limit, 100))
-    return list(Opportunity.objects.filter(customer_id=customer_id).order_by("-created_at")[:limit])
+    return list(
+        Opportunity.objects.filter(customer_id__in=_group(customer_id)).order_by("-created_at")[
+            :limit
+        ]
+    )
 
 
 def own_opportunity(opportunity_id: UUID, owner_id) -> Opportunity | None:
@@ -49,13 +61,13 @@ def follow_ups_count(owner_id, *, customer_id: UUID | None = None) -> int:
 def _follow_ups(owner_id, customer_id):
     rows = _open_follow_ups(owner_id)
     if customer_id is not None:
-        rows = rows.filter(customer_id=customer_id)
+        rows = rows.filter(customer_id__in=_group(customer_id))
     return rows
 
 
 def open_follow_up_of_customer(owner_id, customer_id: UUID) -> Opportunity | None:
     """The agent's earliest open follow-up of a customer, if any."""
-    return _open_follow_ups(owner_id).filter(customer_id=customer_id).first()
+    return _open_follow_ups(owner_id).filter(customer_id__in=_group(customer_id)).first()
 
 
 def open_follow_ups_of_customer(
@@ -63,7 +75,7 @@ def open_follow_ups_of_customer(
 ) -> list[Opportunity]:
     """Every open follow-up of one employee for one customer (normally at most one; older data
     may hold more). `lock` takes row locks inside the caller's transaction."""
-    rows = _open_follow_ups(owner_id).filter(customer_id=customer_id)
+    rows = _open_follow_ups(owner_id).filter(customer_id__in=_group(customer_id))
     if lock:
         rows = rows.select_for_update()
     return list(rows)

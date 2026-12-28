@@ -45,6 +45,8 @@ class CaptureMixin:
             mock.patch.object(selectors, "one", side_effect=record(lambda: {"id": CUSTOMER_ID})),
             mock.patch.object(selectors, "rows", side_effect=record(list)),
             mock.patch("apps.business.lifecycle.lifecycle_check", return_value={}),
+            mock.patch("apps.business.merge.merge_history", return_value=[]),
+            mock.patch("apps.business.interactions.of_customer", return_value=[]),
         ):
             result = fn(*args, **kwargs)
         return seen, result
@@ -78,9 +80,11 @@ class CustomerScopedSqlTests(CaptureMixin, SimpleTestCase):
 
     def test_quotes_and_opportunities_of_one_customer(self):
         seen, _ = self.capture(selectors.quote_requests, channel=None, customer_id=CUSTOMER_ID)
-        self.assertIn("AND q.customer_id = %(customer_id)s", seen[0][0])
+        # B042 §5: the customer's own records and those of customers merged into it.
+        self.assertIn("AND (q.customer_id = %(customer_id)s OR q.customer_id IN", seen[0][0])
         seen, _ = self.capture(selectors.opportunities, channel=None, customer_id=CUSTOMER_ID)
-        self.assertIn("AND o.customer_id = %(customer_id)s", seen[0][0])
+        self.assertIn("AND (o.customer_id = %(customer_id)s OR o.customer_id IN", seen[0][0])
+        self.assertIn("mc.merged_into_id = %(customer_id)s AND mc.status = 'merged'", seen[0][0])
         self.assertIn("o.follow_up_done_at", seen[0][0])
         seen, _ = self.capture(selectors.quote_requests, channel=None)
         self.assertNotIn("customer_id = %(customer_id)s", seen[0][0])

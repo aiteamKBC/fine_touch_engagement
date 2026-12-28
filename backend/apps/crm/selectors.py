@@ -180,3 +180,27 @@ def customer_directory(*, after: UUID | None = None, limit: int = 50, status: st
             "id", "customer_type", "full_name", "organization_name", "status", "created_at"
         )[:limit]
     )
+
+
+# --- Customer merge read-through (B042 §5, T030 §4) --------------------------------------------
+def surviving_customer_id(customer_id) -> UUID | None:
+    """The customer a record now belongs to: the customer itself, or the customer it was merged
+    into (`merged_into` is always one step: crm.merge_customers re-points earlier merges).
+    None when the customer does not exist."""
+    row = Customer.objects.filter(pk=customer_id).values_list("status", "merged_into_id").first()
+    if row is None:
+        return None
+    status, merged_into = row
+    return merged_into if status == v.MERGED and merged_into else customer_id
+
+
+def customer_group(customer_id) -> list:
+    """The customer and every customer merged into it. Records of a merged customer keep their
+    original customer ID (native orders, notes, historical sales, follow-ups, call outcomes are
+    never rewritten); Customer 360 and every per-customer list read the whole group."""
+    merged = list(
+        Customer.objects.filter(merged_into_id=customer_id, status=v.MERGED).values_list(
+            "pk", flat=True
+        )
+    )
+    return [customer_id, *merged]

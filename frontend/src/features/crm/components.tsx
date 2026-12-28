@@ -465,6 +465,7 @@ export const PERM = {
   quotes: "business.view_quotes",
   reports: "business.view_reports",
   review: "business.review_data",
+  mergeCustomers: "business.merge_customers",
 } as const;
 
 export interface PeriodBar {

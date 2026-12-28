@@ -11,6 +11,8 @@ VIEW_REPORTS = "business.view_reports"
 REVIEW_DATA = "business.review_data"
 CONFIRM_PAYMENTS = "business.confirm_payments"
 CORRECT_HISTORY = "business.correct_history"
+MERGE_CUSTOMERS = "business.merge_customers"
+UAT_CLEANUP = "business.uat_cleanup"
 
 CanViewCustomers = require(VIEW_CUSTOMERS)
 CanManageCustomers = require(MANAGE_CUSTOMERS)
@@ -21,3 +23,5 @@ CanViewReports = require(VIEW_REPORTS)
 CanReviewData = require(REVIEW_DATA)
 CanConfirmPayments = require(CONFIRM_PAYMENTS)
 CanCorrectHistory = require(CORRECT_HISTORY)
+CanMergeCustomers = require(MERGE_CUSTOMERS)
+CanCleanUpUat = require(UAT_CLEANUP)

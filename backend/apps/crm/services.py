@@ -111,6 +111,9 @@ def register_customer(
     email_verification: str = "",
     source_system: str = v.SOURCE_ENGAGEMENT_CENTER,
     source_reference: str = "",
+    external_system: str | None = None,
+    external_reference_type: str | None = None,
+    external_id: str | None = None,
     actor=None,
     context: RequestContext | None = None,
 ) -> Registration:
@@ -128,6 +131,16 @@ def register_customer(
             "p_email_verification": email_verification,
             "p_source_system": source_system,
             "p_source_reference": source_reference,
+            # Optional external identity created and linked in the same operation (crm.0002).
+            **(
+                {
+                    "p_external_system": external_system,
+                    "p_external_reference_type": external_reference_type,
+                    "p_external_id": external_id,
+                }
+                if external_system
+                else {}
+            ),
             **_tail(actor, context),
         },
     )
@@ -406,3 +419,97 @@ def record_channel_purchase(
         },
     )
     return row[0]
+
+
+# --- Customer merge and platform identities (B042 / T030; crm.0010, prepared) ------------------
+def merge_customers(
+    source_customer_id: UUID,
+    target_customer_id: UUID,
+    *,
+    source_version: int,
+    target_version: int,
+    reason: str,
+    related: dict | None = None,
+    actor=None,
+    context: RequestContext | None = None,
+) -> UUID:
+    """Merge `source` into `target` (Engagement Center only; needs crm.0010). Contacts,
+    addresses and external references are copied to the target and retired on the source; the
+    source becomes `merged` and is never deleted. Returns the `crm.customer_merge` record ID.
+    `related` is a count summary of the Engagement Center records that now read through to the
+    surviving customer (stored in the append-only merge record)."""
+    row = call_operation(
+        "merge_customers",
+        {
+            "p_source_id": source_customer_id,
+            "p_target_id": target_customer_id,
+            "p_source_version": source_version,
+            "p_target_version": target_version,
+            "p_reason": reason,
+            "p_related": _json(related or {}),
+            **_tail(actor, context),
+        },
+    )
+    return row[0]
+
+
+def unmerge_customers(
+    merge_id: UUID,
+    *,
+    source_version: int,
+    target_version: int,
+    reason: str,
+    actor=None,
+    context: RequestContext | None = None,
+) -> UUID:
+    """Reverse one incorrect merge (Engagement Center only; needs crm.0010): the merged customer
+    becomes active again with its contact points, addresses and external references, the
+    survivor's copies are retired, and the append-only reversal record is written. Returns the
+    `crm.customer_merge_reversal` record ID. Refused when the merge is no longer the current
+    state, a version changed since the preview, or a phone number is held by another customer."""
+    row = call_operation(
+        "unmerge_customers",
+        {
+            "p_merge_id": merge_id,
+            "p_source_version": source_version,
+            "p_target_version": target_version,
+            "p_reason": reason,
+            **_tail(actor, context),
+        },
+    )
+    return row[0]
+
+
+def register_platform_customer(
+    *,
+    platform: str,
+    platform_user_id: str,
+    display_name: str,
+    idempotency_key: str,
+    actor=None,
+    context: RequestContext | None = None,
+) -> Registration:
+    """Readiness for communication platforms (B042 §6; no adapter is implemented): a person known
+    only by a platform identity (for example a Messenger or Instagram user ID) becomes a customer
+    with no phone or e-mail, linked to that identity (`crm.external_reference`, reference type
+    `platform_user`). No contact detail is invented. Repeating the call with the same idempotency
+    key returns the same customer. Matching such a person to an existing customer is a staff
+    decision (identity review or customer merge), never automatic."""
+    codes = {code for code, kind, *_ in v.COMMUNICATION_PLATFORMS}
+    if platform not in codes:
+        raise DomainError(code="unknown_platform", fields={"platform": ["unknown_platform"]})
+    platform_user_id = (platform_user_id or "").strip()
+    name = (display_name or "").strip()[:200]
+    if not platform_user_id or not name:
+        raise DomainError(code="required", fields={"platform_user_id": ["required"]})
+    return register_customer(
+        idempotency_key=idempotency_key,
+        full_name=name,
+        source_system=v.SOURCE_ENGAGEMENT_CENTER,
+        source_reference=f"{platform}:{platform_user_id}"[:200],
+        external_system=platform,
+        external_reference_type=v.PLATFORM_USER,
+        external_id=platform_user_id[:200],
+        actor=actor,
+        context=context,
+    )

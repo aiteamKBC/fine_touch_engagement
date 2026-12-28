@@ -238,6 +238,47 @@ class Decision(serializers.Serializer):
     confirm = serializers.BooleanField()
 
 
+class MergePreviewQuery(serializers.Serializer):
+    """Customer merge preview (B042 §5): the customer kept is the one in the address."""
+
+    merge = serializers.UUIDField()
+
+
+class MergeRequest(serializers.Serializer):
+    merge = serializers.UUIDField()
+    merge_version = serializers.IntegerField(min_value=1)
+    keep_version = serializers.IntegerField(min_value=1)
+    # Mandatory, 10-500 characters (validated by the service and the database operation).
+    reason = serializers.CharField(max_length=500, allow_blank=True, trim_whitespace=True)
+
+
+class MergeReversalRequest(serializers.Serializer):
+    """Reversal of an incorrect merge (final B042 owner decision): the versions shown in the
+    reversal preview and a reason (10-500 characters, validated by the service)."""
+
+    source_version = serializers.IntegerField(min_value=1)
+    target_version = serializers.IntegerField(min_value=1)
+    reason = serializers.CharField(max_length=500, allow_blank=True, trim_whitespace=True)
+
+
+class UatRecord(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=("sale", "quote_request", "customer"))
+    key = serializers.CharField(max_length=200)
+
+
+class UatCleanupPreview(serializers.Serializer):
+    records = UatRecord(many=True, allow_empty=False, max_length=500)
+
+
+class UatCleanupRequest(UatCleanupPreview):
+    reason = serializers.CharField(max_length=500, allow_blank=True, trim_whitespace=True)
+    confirmation_token = serializers.CharField(max_length=128)
+
+
+class UatRestoreRequest(serializers.Serializer):
+    reason = serializers.CharField(max_length=500, allow_blank=True, trim_whitespace=True)
+
+
 class TestMark(serializers.Serializer):
     channel = serializers.ChoiceField(choices=cv.SALES_CHANNELS)
     entity = serializers.ChoiceField(choices=cv.TEST_RECORD_ENTITIES)

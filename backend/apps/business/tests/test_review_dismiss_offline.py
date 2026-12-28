@@ -67,13 +67,16 @@ class DismissServiceTests(SimpleTestCase):
             },
         )
 
-    def test_a_confirmed_test_record_carries_the_reason(self):
-        services.review_dismiss(REVIEW_ID, mark_test=True, reason="Staff test order", actor=ADMIN)
-        self.assertEqual(
-            self.m.mark.call_args.kwargs["reason"],
-            "Confirmed during identity review: Staff test order",
-        )
-        self.assertTrue(self.m.audit.record.call_args.kwargs["metadata"]["mark_test"])
+    def test_confirming_a_test_record_is_retired(self):
+        """B042 final decision: no record is classified as a test, not even by review."""
+        with self.assertRaises(DomainError) as raised:
+            services.review_dismiss(
+                REVIEW_ID, mark_test=True, reason="Staff test order", actor=ADMIN
+            )
+        self.assertEqual(raised.exception.code, "test_classification_retired")
+        self.m.dismiss.assert_not_called()
+        self.m.mark.assert_not_called()
+        self.m.audit.record.assert_not_called()
 
 
 @mock.patch("apps.business.selectors.channels", return_value=CHANNELS)

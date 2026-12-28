@@ -76,7 +76,7 @@ See the consolidated register in the release package. In short:
 - Discount authority (BD-5, revised 2026-12-27, owner prompt "Final Release Closure"): nobody has unlimited discount authority. Discounts need `apply_discount`, and line and document discounts plus agreed prices below the catalogue price share one ceiling, `FTEC_ORDERS_DISCOUNT_LIMIT_PERCENT` of the list value. The ceiling defaults to **0**, so no reduction is possible until the owner approves a figure (decision BD-5a). An approval workflow above the ceiling (BD-5b) is not built.
 - Not implemented:
   - deposits as a distinct payment type (BD-3);
-  - customer merge (BD-13: it would rewrite historical records, which AGENTS.md forbids, and needs a crm contract change);
+  - customer merge (BD-13): **approved and implemented on 2026-12-28 by [B042](./B042-customer-identity-lifecycle-reconciliation-and-merge.md)** without rewriting any record;
   - invoices (BD-16).
 - Waiting for approval:
   - Supervisor and Finance roles (BD-8, B030: the permissions exist, the roles are not created);
@@ -105,6 +105,7 @@ B035, B036, B038 (revised for direct sales), B039, B040 (P5 revised for direct s
 |---|---|---|
 | 2026-12-27 | Created, approved in scope and implemented locally | Owner prompt "Complete Business Capability Implementation"; migrations `crm.0009`, `leads.0004`, `business.0007`, `orders.0001`, `orders.0002`, `unified.0005` prepared, not applied |
 | 2026-12-27 | BD-5 revised: a discount ceiling (default 0) replaces unlimited discounts for permission holders; R-1 expiry scheduled daily in Celery Beat; BD-6 single-verifier requirement documented | Owner prompt "Final Release Closure". Previous rule: holders of `apply_discount` could discount up to the full value, and the expiry task was not scheduled |
+| 2026-12-28 | BD-13 approved and implemented by **B042** | Customer merge was deferred because it seemed to need rewriting historical records. B042 implements it as copy-and-retire with a read-through; no historical or financial record changes (T030; local, not deployed). Native orders, quotations, reservations and service cases of a merged customer appear under the surviving customer |
 
 ## 14. Implementation and verification status
 - **Implemented locally (2026-12-27), not committed and not deployed:**

@@ -11,6 +11,7 @@ from __future__ import annotations
 from django.db.models import Q, QuerySet, Sum
 
 from apps.core.errors import NotFound
+from apps.crm.selectors import customer_group
 from apps.orders import common as c
 from apps.orders import payments
 from apps.orders import permissions as p
@@ -115,7 +116,8 @@ def _filter(
     if status:
         qs = qs.filter(status__in=status.split(",")) if "," in status else qs.filter(status=status)
     if customer_id:
-        qs = qs.filter(customer_id=customer_id)
+        # Documents of a merged customer are read under the survivor (B042 §5).
+        qs = qs.filter(customer_id__in=customer_group(customer_id))
     if responsible_id:
         qs = qs.filter(**{f"{owner_field}_id": responsible_id})
     if mine and user is not None:
@@ -442,10 +444,12 @@ def case(user, pk) -> ServiceCase:
 
 # --- Customer 360 ---------------------------------------------------------------------------------
 def customer_documents(user, customer_id) -> dict:
-    """One customer's native quotations, reservations, orders and cases visible to the user."""
+    """One customer's native quotations, reservations, orders and cases visible to the user
+    (with those of customers merged into it, B042 §5)."""
+    group = customer_group(customer_id)
 
     def scoped(model, owner="responsible"):
-        qs = model.objects.filter(customer_id=customer_id).select_related(
+        qs = model.objects.filter(customer_id__in=group).select_related(
             "customer", owner, "created_by"
         )
         return _scope(qs, user, owner_field=owner)[:50]

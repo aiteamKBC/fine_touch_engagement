@@ -66,6 +66,12 @@ import { WebsiteAccounts } from "../../features/crm/WebsiteAccounts";
 import { unrecognised } from "../../lib/labels";
 import { ExportButtons } from "../../features/crm/ExportButtons";
 import {
+  CustomerInteractions,
+  CustomerMergeAction,
+  MergedNotice,
+  MergeHistory,
+} from "../../features/crm/CustomerMerge";
+import {
   ContactActions,
   CustomerHistory,
   CustomerNotes,
@@ -577,6 +583,12 @@ export function CustomerDetailView({
               canOpenSales={showSales}
               canOpenQuotes={can(PERM.quotes)}
             />
+            <CustomerInteractions interactions={data.interactions} />
+            <MergeHistory
+              merges={data.merges}
+              customerId={data.customer.id}
+              canReverse={can(PERM.mergeCustomers)}
+            />
             <CustomerHistory customerId={customerId} />
           </div>
         );
@@ -608,12 +620,16 @@ export function CustomerDetailView({
         </div>
       )}
       <AccessError error={profile.error} />
+      {data && <MergedNotice customer={data.customer} />}
       {data && (
         <CustomerStatusActions
           customer={data.customer}
-          canChange={can(PERM.manageCustomers) && can(PERM.review)}
+          canChange={
+            data.customer.status !== "merged" && can(PERM.manageCustomers) && can(PERM.review)
+          }
         />
       )}
+      {data && <CustomerMergeAction customer={data.customer} canMerge={can(PERM.mergeCustomers)} />}
       {profile.isPending && <Spinner />}
       {data && (
         <>
@@ -853,6 +869,7 @@ function BasisLines({ summary }: { summary: CustomerProfile["summary"] }) {
   const parts = [
     ["gateway_verified", summary.completed_collected_verified_value],
     ["historical_ledger", summary.completed_collected_ledger_value],
+    ["historical_settlement", summary.completed_collected_settlement_value],
     ["recorded_unverified", summary.completed_collected_unverified_value],
   ] as const;
   const shown = parts.filter(([, value]) => (value ?? 0) > 0);

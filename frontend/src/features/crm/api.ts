@@ -78,6 +78,8 @@ export const figuresSchema = z.looseObject({
   completed_collected_partially_verified: count,
   completed_collected_ledger: count,
   completed_collected_ledger_value: amount,
+  completed_collected_settlement: count,
+  completed_collected_settlement_value: amount,
   completed_collected_unverified: count,
   completed_collected_unverified_value: amount,
   completed_collected_unknown: count,
@@ -147,6 +149,8 @@ export const paymentFiguresSchema = z.looseObject({
   gross_staff_verified_value: amount,
   gross_ledger: count,
   gross_ledger_value: amount,
+  gross_settlement: count,
+  gross_settlement_value: amount,
   gross_unverified: count,
   gross_unverified_value: amount,
   /** Website money recorded as received without verification evidence. */
@@ -468,7 +472,8 @@ const paymentRowSchema = z.object({
   sale_reference: text.default(null),
   collected: z.boolean().nullable().optional(),
   refund_confirmed: z.boolean().nullable().optional(),
-  /** Evidence basis of a collection: gateway_verified, historical_ledger, recorded_unverified. */
+  /** Evidence basis of a collection: gateway_verified, staff_verified, historical_ledger,
+   * historical_settlement (owner-approved historical baseline), recorded_unverified. */
   verification: text.default(null),
   needs_verification: z.boolean().nullable().optional().default(false),
 });
@@ -838,7 +843,20 @@ export const customerProfileSchema = z.object({
     source_system: z.string(),
     version: int,
     created_at: z.string(),
+    /** Set when this customer was merged into another one (status `merged`). */
+    merged_into_id: nullableUuid,
+    merged_into_name: text,
   }),
+  /** Merges involving this customer (as merged or surviving customer), newest first. */
+  merges: z
+    .array(z.lazy(() => mergeRecordSchema))
+    .optional()
+    .default([]),
+  /** Conversations and messages with this customer (communication platforms; none recorded yet). */
+  interactions: z
+    .array(z.lazy(() => interactionSchema))
+    .optional()
+    .default([]),
   contacts: z.array(
     z.object({
       id: z.string(),
@@ -901,6 +919,7 @@ export const customerProfileSchema = z.object({
     completed_collected_value: amount,
     completed_collected_verified_value: amount,
     completed_collected_ledger_value: amount,
+    completed_collected_settlement_value: amount,
     completed_collected_unverified_value: amount,
     returns_value: amount,
     cancelled_value: amount,
@@ -1384,6 +1403,9 @@ export function fetchOpportunity(opportunityId: string) {
 // --- reviews ---------------------------------------------------------------------------------
 export const identityReviewSchema = z.object({
   id: z.string(),
+  /** The record is already captured and linked (a suspected-test flag): confirm or clear it. */
+  linked_customer_id: nullableUuid,
+  linked_customer_name: text,
   channel_code: z.string(),
   reference_type: z.string(),
   external_id: z.string(),
@@ -1642,5 +1664,112 @@ export function fetchCustomerHistory(customerId: string, pageNumber: number) {
   return requestJson(
     `${API}/customers/${customerId}/history/?page=${pageNumber}&page_size=15`,
     page(historyEntrySchema),
+  );
+}
+
+// --- customer merge (Super Admin) and interactions -----------------------------------------------
+export const mergeRecordSchema = z.object({
+  id: z.string(),
+  source_customer_id: z.string(),
+  target_customer_id: z.string(),
+  source_name: text,
+  target_name: text,
+  reason: z.string(),
+  actor_reference: text,
+  merged_at: z.string(),
+  reversed_at: z.string().nullish(),
+  reversal_reason: text.optional(),
+});
+export type MergeRecord = z.infer<typeof mergeRecordSchema>;
+
+const reversalSideSchema = z.object({
+  id: z.string(),
+  display_name: text,
+  status: z.string(),
+  lifecycle_stage: z.string(),
+  version: int,
+});
+export const mergeReversalPreviewSchema = z.object({
+  source: reversalSideSchema,
+  target: reversalSideSchema,
+  restores: z.record(z.string(), int),
+  not_restored: z.record(z.string(), int),
+  links_added_after_merge: int,
+  stage_reverts: z.boolean(),
+  blockers: z.array(z.string()),
+  warnings: z.array(z.string()),
+});
+export type MergeReversalPreview = z.infer<typeof mergeReversalPreviewSchema>;
+
+/** Preview reversing an earlier merge (what returns to the restored customer). */
+export function fetchMergeReversalPreview(mergeId: string) {
+  return requestJson(`${API}/merges/${mergeId}/reversal/preview/`, mergeReversalPreviewSchema);
+}
+
+export function reverseMerge(
+  mergeId: string,
+  input: { source_version: number; target_version: number; reason: string },
+) {
+  return requestJson(
+    `${API}/merges/${mergeId}/reversal/`,
+    z.object({ reversal_id: z.string(), restored_customer_id: z.string() }).passthrough(),
+    { method: "POST", json: input },
+  );
+}
+
+export const interactionSchema = z.object({
+  id: z.string(),
+  channel: z.string(),
+  direction: z.string(),
+  platform_system: text,
+  occurred_at: z.string(),
+  summary: text,
+});
+export type Interaction = z.infer<typeof interactionSchema>;
+
+const mergeSideSchema = z.object({
+  id: z.string(),
+  display_name: text,
+  customer_type: z.string(),
+  status: z.string(),
+  lifecycle_stage: z.string(),
+  version: int,
+  source_system: z.string(),
+  created_at: z.string(),
+  primary_phone: text,
+  primary_email: text,
+  relationships: z.record(z.string(), int),
+});
+export const mergePreviewSchema = z.object({
+  source: mergeSideSchema,
+  target: mergeSideSchema,
+  shared_contacts: z.record(z.string(), int),
+  website_account_overlap: z.array(z.string()),
+  resulting_stage: z.string(),
+  blockers: z.array(z.string()),
+  warnings: z.array(z.string()),
+});
+export type MergePreview = z.infer<typeof mergePreviewSchema>;
+
+/** Preview merging `mergeId` into `keepId` (the customer kept). */
+export function fetchMergePreview(keepId: string, mergeId: string) {
+  return requestJson(
+    `${API}/customers/${keepId}/merge/preview/${qs({ merge: mergeId })}`,
+    mergePreviewSchema,
+  );
+}
+
+export function mergeCustomers(
+  keepId: string,
+  input: { merge: string; merge_version: number; keep_version: number; reason: string },
+) {
+  return requestJson(
+    `${API}/customers/${keepId}/merge/`,
+    z.object({
+      merge_id: z.string(),
+      surviving_customer_id: z.string(),
+      merged_customer_id: z.string(),
+    }),
+    { method: "POST", json: input },
   );
 }

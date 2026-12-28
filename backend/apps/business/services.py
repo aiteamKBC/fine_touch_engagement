@@ -113,10 +113,15 @@ def review_dismiss(
     actor,
     context: RequestContext | None = None,
 ):
-    """Dismiss; optionally confirm the underlying channel record as a test record (D7).
+    """Dismiss: the identity stays unlinked (or, for a record already linked, the open review is
+    closed and the link kept).
 
-    A reason is required (2026-12-18): dismissing leaves the identity unlinked, so the decision
-    and why it was taken are recorded in the audit trail in the same transaction."""
+    A reason is required (2026-12-18): the decision and why it was taken are recorded in the
+    audit trail in the same transaction. Confirming a record as a test (`mark_test`, former D7)
+    is retired by the final B042 owner decision (2026-12-28): it is refused; UAT records leave
+    the business figures only through the Super Admin UAT cleanup."""
+    if mark_test:
+        raise DomainError(code="test_classification_retired")
     reason = (reason or "").strip()
     if not reason:
         raise DomainError(code="reason_required", fields={"reason": ["reason_required"]})
@@ -124,20 +129,6 @@ def review_dismiss(
         raise DomainError(code="too_long", fields={"reason": ["500"]})
     with transaction.atomic():
         review = review_services.dismiss_review(review_id, actor=actor)
-        if mark_test:
-            entity = {
-                "customer_account": "customer_account",
-                "order_contact": "order",
-                "quote_contact": "quote_request",
-            }.get(review.reference_type)
-            if entity:
-                review_services.mark_test_record(
-                    channel=review.source_system_id,
-                    entity=entity,
-                    source_pk=review.external_id,
-                    reason=f"Confirmed during identity review: {reason}"[:300],
-                    actor=actor,
-                )
         audit.record(
             "business.identity_review_dismissed",
             actor=actor,
