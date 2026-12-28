@@ -30,6 +30,7 @@ import {
   FileText,
   CalendarCheck,
   LifeBuoy,
+  Handshake,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -43,6 +44,7 @@ import { ChannelProvider } from "../features/crm/channel";
 import { DrillProvider } from "../pages/crm/DashboardDrill";
 import { RequireAuth } from "./guards";
 import { CASE_READERS, SALES_DOCUMENT_READERS } from "../features/orders/components";
+import { clearAllDrafts } from "../features/orders/workspaceDraft";
 
 /**
  * Signed-in shell (visual only: destinations, permissions and behaviour are unchanged).
@@ -59,6 +61,7 @@ export function AppLayout() {
 
 /** Destinations and their labels for the breadcrumb (longer prefixes first). */
 const SECTIONS: [prefix: string, labelKey: string][] = [
+  ["/crm/workspace", "salesWorkspace.nav"],
   ["/crm/customers", "crm.nav.customers"],
   ["/crm/products", "crm.nav.products"],
   ["/crm/catalogue", "crm.nav.catalogue"],
@@ -160,6 +163,8 @@ function Shell() {
   const signOut = useMutation({
     mutationFn: logout,
     onSettled: async () => {
+      // Unsaved sales-workspace conversations never outlive the session on this device.
+      clearAllDrafts();
       queryClient.clear();
       await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
       await navigate("/login", { replace: true });
@@ -287,6 +292,12 @@ function Shell() {
               {t("crm.nav.section")}
             </p>
           )}
+          {can("business.view_customers") &&
+            (can("calls.handle_calls") || can("orders.manage_orders")) && (
+              <NavItem to="/crm/workspace" icon={Handshake}>
+                {t("salesWorkspace.nav")}
+              </NavItem>
+            )}
           {can("business.view_reports") && (
             <NavItem to="/crm" icon={Gauge} end>
               {t("crm.nav.dashboard")}

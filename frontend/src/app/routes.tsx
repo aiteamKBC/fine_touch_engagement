@@ -45,6 +45,7 @@ import {
   ReservationsPage,
 } from "../pages/crm/ReservationsPages";
 import { CaseCreatePage, CaseDetailPage, CasesPage } from "../pages/crm/CasesPages";
+import { SalesWorkspacePage } from "../pages/crm/SalesWorkspace";
 import { CASE_READERS, ORDER_PERM, SALES_DOCUMENT_READERS } from "../features/orders/components";
 import { AppLayout } from "./AppLayout";
 import { HomeRedirect, RequireAuth } from "./guards";
@@ -135,6 +136,14 @@ export const routes: RouteObject[] = [
               </RequireAuth>
             ),
           },
+          // Unified sales workspace (B043): view customers, and capture leads or sales documents.
+          guarded(
+            "workspace",
+            CRM_CUSTOMERS,
+            <RequireAuth anyPermission={[HANDLE_CALLS, ORDER_PERM.manage]}>
+              <SalesWorkspacePage />
+            </RequireAuth>,
+          ),
           guarded("customers", CRM_CUSTOMERS, <CustomersPage />),
           guarded("customers/new", CRM_MANAGE_CUSTOMERS, <CustomerCreatePage />),
           guarded("customers/:customerId", CRM_CUSTOMERS, <CustomerDetailPage />),

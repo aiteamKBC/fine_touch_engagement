@@ -41,4 +41,8 @@ urlpatterns = [
     path("crm/work/transfer/", v.WorkTransferView.as_view()),
     path("crm/work/expire-due/", v.ExpireDueView.as_view()),
     path("crm/reports/sales-operations/", v.SalesOperationsReportView.as_view()),
+    # Unified sales workspace (B043 / T031).
+    path("crm/sales-workspace/identify/", v.WorkspaceIdentifyView.as_view()),
+    path("crm/sales-workspace/customers/<uuid:customer_id>/", v.WorkspaceCustomerView.as_view()),
+    path("crm/sales-workspace/outcomes/", v.WorkspaceOutcomesView.as_view()),
 ]

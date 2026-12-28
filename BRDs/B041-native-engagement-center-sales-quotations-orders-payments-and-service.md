@@ -106,6 +106,7 @@ B035, B036, B038 (revised for direct sales), B039, B040 (P5 revised for direct s
 | 2026-12-27 | Created, approved in scope and implemented locally | Owner prompt "Complete Business Capability Implementation"; migrations `crm.0009`, `leads.0004`, `business.0007`, `orders.0001`, `orders.0002`, `unified.0005` prepared, not applied |
 | 2026-12-27 | BD-5 revised: a discount ceiling (default 0) replaces unlimited discounts for permission holders; R-1 expiry scheduled daily in Celery Beat; BD-6 single-verifier requirement documented | Owner prompt "Final Release Closure". Previous rule: holders of `apply_discount` could discount up to the full value, and the expiry task was not scheduled |
 | 2026-12-28 | BD-13 approved and implemented by **B042** | Customer merge was deferred because it seemed to need rewriting historical records. B042 implements it as copy-and-retire with a read-through; no historical or financial record changes (T030; local, not deployed). Native orders, quotations, reservations and service cases of a merged customer appear under the surviving customer |
+| 2026-12-28 | Quotations, reservations, orders and conversions can also be created from the unified sales workspace (**B043**) | No rule of this BRD changes: the workspace calls the same use cases with the same permissions, discount ceiling, conversion and payment rules (T031; local, not deployed) |
 
 ## 14. Implementation and verification status
 - **Implemented locally (2026-12-27), not committed and not deployed:**

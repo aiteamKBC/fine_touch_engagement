@@ -98,6 +98,12 @@ _WORK = (
         "SELECT count(*) FROM public.orders_service_case WHERE customer_id = %(id)s",
     ),
     (
+        # Unified sales workspace outcomes (B043, orders.0003).
+        "sales_interactions",
+        "public.orders_sales_interaction",
+        "SELECT count(*) FROM public.orders_sales_interaction WHERE customer_id = %(id)s",
+    ),
+    (
         "notes",
         "public.business_customer_note",
         "SELECT count(*) FROM public.business_customer_note WHERE customer_id = %(id)s AND deleted_at IS NULL",

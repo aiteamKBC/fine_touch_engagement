@@ -17,7 +17,7 @@ import { unrecognised } from "../../lib/labels";
 import { useSession } from "../auth/api";
 import { useLang } from "../calls/components";
 import { fetchCustomer, fetchCustomers, fetchProduct, fetchProducts } from "../crm/api";
-import { Money, useBilingual } from "../crm/components";
+import { Money, ProductImage, useBilingual } from "../crm/components";
 import {
   type DocumentLine,
   type LineInput,
@@ -505,6 +505,8 @@ export interface LineDraft {
   description: string;
   /** Website stock shown for information only (never reserved). */
   stock: number | null;
+  /** Catalogue thumbnail for display only (existing product media; never sent to the server). */
+  image_url?: string | null;
 }
 
 let draftCounter = 0;
@@ -669,7 +671,13 @@ export function TotalsBox({
 }
 
 /** Catalogue search: returns the chosen product (and variant) as a line draft. */
-function ProductSearch({ onPick }: { onPick: (line: LineDraft) => void }) {
+function ProductSearch({
+  onPick,
+  showImages = false,
+}: {
+  onPick: (line: LineDraft) => void;
+  showImages?: boolean;
+}) {
   const { t } = useTranslation();
   const name = useBilingual();
   const lang = useLang();
@@ -709,6 +717,7 @@ function ProductSearch({ onPick }: { onPick: (line: LineDraft) => void }) {
       title: name(row.name_ar, row.name_en) || product_key,
       catalogue_price: single,
       stock: row.available_qty,
+      image_url: row.image_url,
     });
     setTerm("");
     setQuery("");
@@ -733,9 +742,18 @@ function ProductSearch({ onPick }: { onPick: (line: LineDraft) => void }) {
       />
       {chosen && product ? (
         <div className="space-y-2">
-          <p className="text-sm font-medium">
-            {name(product.product.name_ar, product.product.name_en)} —{" "}
-            {t("orders.lines.chooseVariant")}
+          <p className="flex items-center gap-2 text-sm font-medium">
+            {showImages && (
+              <ProductImage
+                url={product.product.image_url}
+                alt={name(product.product.name_ar, product.product.name_en)}
+                size="sm"
+              />
+            )}
+            <span>
+              {name(product.product.name_ar, product.product.name_en)} —{" "}
+              {t("orders.lines.chooseVariant")}
+            </span>
           </p>
           <ul className="divide-y divide-line rounded-card border border-line">
             {product.variants.map((variant) => (
@@ -753,6 +771,7 @@ function ProductSearch({ onPick }: { onPick: (line: LineDraft) => void }) {
                       title: `${name(product.product.name_ar, product.product.name_en)}${label ? ` — ${label}` : ""}`,
                       catalogue_price: variant.price,
                       stock: variant.available_qty,
+                      image_url: product.product.image_url,
                     });
                     setChosen(null);
                     setTerm("");
@@ -784,7 +803,14 @@ function ProductSearch({ onPick }: { onPick: (line: LineDraft) => void }) {
                   onClick={() => pickProduct(row.product_key)}
                   data-testid="product-option"
                 >
-                  <span>
+                  <span className="flex items-center gap-2">
+                    {showImages && (
+                      <ProductImage
+                        url={row.image_url}
+                        alt={name(row.name_ar, row.name_en) || row.product_key}
+                        size="sm"
+                      />
+                    )}
                     {name(row.name_ar, row.name_en) || row.product_key}
                     {row.product_code && (
                       <bdi dir="ltr" className="ms-2 text-xs text-fg-muted">
@@ -821,6 +847,7 @@ export function LinesEditor({
   canDiscount,
   currency,
   error,
+  showImages = false,
 }: {
   lines: LineDraft[];
   onChange: (lines: LineDraft[]) => void;
@@ -828,6 +855,8 @@ export function LinesEditor({
   canDiscount: boolean;
   currency: string | null;
   error?: unknown;
+  /** Catalogue thumbnails in the search results and chosen products (opt-in per screen). */
+  showImages?: boolean;
 }) {
   const { t } = useTranslation();
   const fields = useFieldMessages();
@@ -857,14 +886,21 @@ export function LinesEditor({
                   data-testid="line-title"
                 />
               ) : (
-                <div className="space-y-1">
-                  <p className="ui-label">{t("orders.lines.product", { line: index + 1 })}</p>
-                  <p className="text-sm font-medium">{line.title}</p>
-                  {line.stock !== null && (
-                    <p className="ui-hint" data-testid="line-stock">
-                      {t("orders.lines.stockInfo", { count: line.stock })}
-                    </p>
+                <div className="flex items-start gap-3">
+                  {showImages && (
+                    <span data-testid="line-image" className="shrink-0">
+                      <ProductImage url={line.image_url} alt={line.title} size="sm" />
+                    </span>
                   )}
+                  <div className="min-w-0 space-y-1">
+                    <p className="ui-label">{t("orders.lines.product", { line: index + 1 })}</p>
+                    <p className="text-sm font-medium">{line.title}</p>
+                    {line.stock !== null && (
+                      <p className="ui-hint" data-testid="line-stock">
+                        {t("orders.lines.stockInfo", { count: line.stock })}
+                      </p>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -940,7 +976,7 @@ export function LinesEditor({
           ))}
         </ul>
       )}
-      <ProductSearch onPick={(line) => onChange([...lines, line])} />
+      <ProductSearch onPick={(line) => onChange([...lines, line])} showImages={showImages} />
       {canOverride && (
         <Button
           variant="secondary"

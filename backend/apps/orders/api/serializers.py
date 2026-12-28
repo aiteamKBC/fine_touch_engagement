@@ -219,3 +219,50 @@ class CaseListQuery(ListQuery):
 class PeriodQuery(serializers.Serializer):
     date_from = serializers.DateField(required=False, allow_null=True, default=None)
     date_to = serializers.DateField(required=False, allow_null=True, default=None)
+
+
+# --- unified sales workspace (B043 / T031) --------------------------------------------------------
+class WorkspaceConvertIn(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=("quotation", "reservation"))
+    id = serializers.UUIDField()
+    expected_version = serializers.IntegerField(min_value=1)
+    # Record the customer's acceptance of a sent quotation before converting it.
+    record_acceptance = serializers.BooleanField(required=False, default=False)
+
+
+class WorkspaceOutcomeIn(serializers.Serializer):
+    request_key = serializers.UUIDField()
+    customer_id = serializers.UUIDField()
+    outcome = serializers.ChoiceField(choices=v.WORKSPACE_OUTCOMES)
+    sales_channel = serializers.ChoiceField(choices=v.SALES_CHANNELS)
+    direction = serializers.ChoiceField(choices=v.WORKSPACE_DIRECTIONS, required=False)
+    notes = serializers.CharField(
+        required=False, allow_blank=True, max_length=v.WORKSPACE_NOTES_MAX
+    )
+    acquisition_channel = serializers.ChoiceField(
+        choices=("", *v.ACQUISITION_CHANNELS), required=False
+    )
+    opportunity_id = serializers.UUIDField(required=False, allow_null=True)
+    responsible_id = serializers.UUIDField(required=False, allow_null=True)
+    lines = LineIn(many=True, required=False)
+    discount_amount = serializers.DecimalField(min_value=0, **MONEY)
+    delivery_charge = serializers.DecimalField(min_value=0, **MONEY)
+    follow_up_due_at = serializers.DateTimeField(required=False, allow_null=True)
+    lost_reason = serializers.ChoiceField(choices=lv.LOST_REASONS, required=False)
+    lost_note = serializers.CharField(
+        required=False, allow_blank=True, max_length=lv.CLOSE_NOTE_MAX_LENGTH
+    )
+    valid_until = serializers.DateField(required=False, allow_null=True)
+    reservation_status = serializers.ChoiceField(
+        choices=(v.R_INQUIRY, v.R_REQUESTED, v.R_CONFIRMED), required=False
+    )
+    reserved_until = serializers.DateTimeField(required=False, allow_null=True)
+    delivery_address = serializers.CharField(
+        required=False, allow_blank=True, max_length=v.SHORT_TEXT_MAX
+    )
+    scheduled_delivery_date = serializers.DateField(required=False, allow_null=True)
+    convert = WorkspaceConvertIn(required=False, allow_null=True)
+
+
+class WorkspaceIdentifyQuery(serializers.Serializer):
+    phone = serializers.CharField(max_length=40)

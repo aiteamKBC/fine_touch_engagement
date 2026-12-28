@@ -243,3 +243,44 @@ MAX_LINES = 100
 MAX_QUANTITY = 10000
 MAX_AMOUNT = 99_999_999  # numeric(12, 2)
 CLOCK_SKEW = timedelta(minutes=5)
+
+# --- unified sales workspace (B043 / T031) --------------------------------------------------------
+# One outcome per saved workspace interaction. Each outcome reuses the existing record it stands
+# for: an opportunity (lead, follow-up, no sale), a quotation, a reservation or an order.
+OUTCOME_LEAD = "lead"
+OUTCOME_FOLLOW_UP = "follow_up"
+OUTCOME_QUOTATION = "quotation"
+OUTCOME_RESERVATION = "reservation"
+OUTCOME_ORDER = "order"
+OUTCOME_NO_SALE = "no_sale"
+WORKSPACE_OUTCOMES = (
+    OUTCOME_LEAD,
+    OUTCOME_FOLLOW_UP,
+    OUTCOME_QUOTATION,
+    OUTCOME_RESERVATION,
+    OUTCOME_ORDER,
+    OUTCOME_NO_SALE,
+)
+# Outcomes recorded on an opportunity (no sales document).
+OPPORTUNITY_OUTCOMES = (OUTCOME_LEAD, OUTCOME_FOLLOW_UP, OUTCOME_NO_SALE)
+# Outcomes that create or convert a sales document (orders.manage_orders).
+DOCUMENT_OUTCOMES = (OUTCOME_QUOTATION, OUTCOME_RESERVATION, OUTCOME_ORDER)
+WORKSPACE_DIRECTIONS = ("inbound", "outbound")
+WORKSPACE_NOTES_MAX = 1000  # business_customer_interaction.summary
+# The workspace channel is the sales channel above; the interaction history and the opportunity
+# keep their own vocabularies, so each channel maps to one value of each.
+INTERACTION_CHANNEL_OF = {
+    CHANNEL_PHONE: "phone",
+    CHANNEL_WHATSAPP: "whatsapp",
+    CHANNEL_FACEBOOK: "facebook_messenger",
+    CHANNEL_INSTAGRAM: "instagram",
+    CHANNEL_SHOWROOM: "in_person",
+    CHANNEL_WEBSITE_ASSISTED: "website_chat",
+    CHANNEL_CORPORATE: "other",
+    CHANNEL_OTHER: "other",
+}
+OPPORTUNITY_SOURCE_OF = {
+    CHANNEL_WHATSAPP: "whatsapp",
+    CHANNEL_SHOWROOM: "walk_in",
+    CHANNEL_WEBSITE_ASSISTED: "website",
+}
