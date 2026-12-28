@@ -28,7 +28,16 @@ from apps.core.errors import NotFound
 from apps.core.request_context import RequestContext
 from apps.leads import services as leads
 from apps.leads import vocabulary as lv
-from apps.orders import cases, handover, payments, pricing, reports, selectors, services
+from apps.orders import (
+    cases,
+    handover,
+    payments,
+    pricing,
+    reports,
+    selectors,
+    services,
+    workspace,
+)
 from apps.orders import permissions as p
 from apps.orders import vocabulary as v
 from apps.orders.api import serializers as s
@@ -629,3 +638,54 @@ class ExpireDueView(APIView):
 QuotationReassignView = type("QuotationReassignView", (ReassignView,), {"model": Quotation})
 ReservationReassignView = type("ReservationReassignView", (ReassignView,), {"model": Reservation})
 OrderReassignView = type("OrderReassignView", (ReassignView,), {"model": Order})
+
+
+# --- unified sales workspace (B043 / T031) --------------------------------------------------------
+class CanUseWorkspace(BasePermission):
+    """View customers, and capture leads (calls.handle_calls) or sales documents
+    (orders.manage_orders). Each outcome is checked again by the service."""
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(
+            user
+            and user.is_authenticated
+            and not user.is_superuser
+            and not user.is_staff
+            and workspace.can_use(user)
+        )
+
+
+class WorkspaceIdentifyView(APIView):
+    """GET crm/sales-workspace/identify/?phone= — the phone's current owner, if any."""
+
+    permission_classes = [CanUseWorkspace]
+
+    def get(self, request):
+        q = _data(s.WorkspaceIdentifyQuery, request.query_params)
+        return _ok(workspace.identify(q["phone"]))
+
+
+class WorkspaceCustomerView(APIView):
+    """GET crm/sales-workspace/customers/<id>/ — what the employee needs to continue."""
+
+    permission_classes = [CanUseWorkspace]
+
+    def get(self, request, customer_id):
+        return _ok(workspace.customer_context(request.user, customer_id))
+
+
+class WorkspaceOutcomesView(APIView):
+    """POST crm/sales-workspace/outcomes/ — save one outcome (idempotent per request key)."""
+
+    permission_classes = [CanUseWorkspace]
+
+    def post(self, request):
+        data = _lines(_data(s.WorkspaceOutcomeIn, request.data))
+        if data.get("convert"):
+            data["convert"] = dict(data["convert"])
+        row, created = workspace.save_outcome(request.user, data, context=_ctx(request))
+        return _ok(
+            workspace.outcome_payload(row),
+            status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )

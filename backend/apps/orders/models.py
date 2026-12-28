@@ -627,3 +627,156 @@ class CaseActivity(models.Model):
 
     def __str__(self) -> str:
         return f"{self.kind} {self.pk}"
+
+
+# --- unified sales workspace (B043 / T031) --------------------------------------------------------
+class SalesInteraction(models.Model):
+    """One saved outcome of the unified sales workspace: what was discussed with the customer and
+    which existing record the outcome produced. It is a link record, never a second copy: the
+    opportunity, quotation, reservation or order stays the only source of truth for itself, and
+    the conversation is also written to the customer's interaction history
+    (business_customer_interaction).
+
+    Append-only (trigger, orders.0003): never edited or deleted. One row per employee and request
+    key, so a repeated submission returns the first outcome instead of creating records twice.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
+    request_key = models.UUIDField()
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    customer = models.ForeignKey("crm.Customer", on_delete=models.PROTECT, related_name="+")
+    outcome = models.CharField(max_length=20)
+    sales_channel = models.CharField(max_length=20)
+    direction = models.CharField(max_length=10)
+    notes = models.CharField(max_length=v.WORKSPACE_NOTES_MAX, blank=True, default="")
+    interaction = models.ForeignKey(
+        "business.CustomerInteraction",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    opportunity = models.ForeignKey(
+        "leads.Opportunity", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    quotation = models.ForeignKey(
+        Quotation, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    reservation = models.ForeignKey(
+        Reservation, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    order = models.ForeignKey(
+        Order, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    # The order came from an existing quotation or reservation (conversion), not new lines.
+    converted = models.BooleanField(default=False)
+    follow_up_due_at = models.DateTimeField(null=True, blank=True)
+    lost_reason = models.CharField(max_length=30, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "orders_sales_interaction"
+        default_permissions = ()
+        ordering = ("-created_at", "-id")
+        constraints = [
+            models.CheckConstraint(
+                condition=_in("outcome", v.WORKSPACE_OUTCOMES), name="orders_sint_outcome_valid"
+            ),
+            models.CheckConstraint(
+                condition=_in("sales_channel", v.SALES_CHANNELS), name="orders_sint_channel_valid"
+            ),
+            models.CheckConstraint(
+                condition=_in("direction", v.WORKSPACE_DIRECTIONS),
+                name="orders_sint_direction_valid",
+            ),
+            models.CheckConstraint(
+                condition=~_in("outcome", v.OPPORTUNITY_OUTCOMES) | Q(opportunity__isnull=False),
+                name="orders_sint_opportunity_outcome",
+            ),
+            models.CheckConstraint(
+                condition=~Q(outcome=v.OUTCOME_QUOTATION) | Q(quotation__isnull=False),
+                name="orders_sint_quotation_outcome",
+            ),
+            models.CheckConstraint(
+                condition=~Q(outcome=v.OUTCOME_RESERVATION) | Q(reservation__isnull=False),
+                name="orders_sint_reservation_outcome",
+            ),
+            models.CheckConstraint(
+                condition=~Q(outcome=v.OUTCOME_ORDER) | Q(order__isnull=False),
+                name="orders_sint_order_outcome",
+            ),
+            models.CheckConstraint(
+                condition=Q(converted=False) | Q(outcome=v.OUTCOME_ORDER),
+                name="orders_sint_converted_is_order",
+            ),
+            models.CheckConstraint(
+                condition=~Q(outcome=v.OUTCOME_FOLLOW_UP) | Q(follow_up_due_at__isnull=False),
+                name="orders_sint_follow_up_has_due",
+            ),
+            models.CheckConstraint(
+                condition=(Q(outcome=v.OUTCOME_NO_SALE) & ~Q(lost_reason=""))
+                | (~Q(outcome=v.OUTCOME_NO_SALE) & Q(lost_reason="")),
+                name="orders_sint_lost_reason_consistent",
+            ),
+            models.UniqueConstraint(
+                fields=["created_by", "request_key"], name="orders_sint_one_per_request"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["customer", "-created_at"], name="orders_sint_customer_idx"),
+            models.Index(fields=["opportunity", "-created_at"], name="orders_sint_opp_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.outcome} {self.pk}"
+
+
+class SalesInteractionLine(models.Model):
+    """A product the customer was interested in during one workspace interaction: catalogue
+    snapshot and quantity only. Agreed prices and discounts exist only on a quotation,
+    reservation or order (pricing rules unchanged). Append-only like its interaction."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
+    interaction = models.ForeignKey(
+        SalesInteraction, on_delete=models.PROTECT, related_name="lines"
+    )
+    position = models.PositiveSmallIntegerField()
+    product_key = models.CharField(max_length=220, blank=True, default="")
+    variant_key = models.CharField(max_length=220, blank=True, default="")
+    master_product_id = models.UUIDField(null=True, blank=True)
+    is_custom = models.BooleanField(default=False)
+    title = models.CharField(max_length=v.TITLE_MAX)
+    title_en = models.CharField(max_length=v.TITLE_MAX, blank=True, default="")
+    sku = models.CharField(max_length=100, blank=True, default="")
+    description = models.CharField(max_length=v.SHORT_TEXT_MAX, blank=True, default="")
+    catalogue_unit_price = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    quantity = models.PositiveIntegerField()
+
+    class Meta:
+        db_table = "orders_sales_interaction_line"
+        default_permissions = ()
+        ordering = ("interaction", "position")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(quantity__gte=1) & Q(quantity__lte=v.MAX_QUANTITY),
+                name="orders_sintline_quantity_range",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_custom=True, product_key="")
+                | Q(is_custom=False) & ~Q(product_key=""),
+                name="orders_sintline_product_or_custom",
+            ),
+            models.CheckConstraint(
+                condition=Q(title__regex=r"\S"), name="orders_sintline_title_present"
+            ),
+            models.UniqueConstraint(
+                fields=["interaction", "position"], name="orders_sintline_position_unique"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.title

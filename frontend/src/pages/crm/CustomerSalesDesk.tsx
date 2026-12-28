@@ -4,7 +4,7 @@
  * source. Only documents the employee may see are listed (the server filters them).
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Handshake, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -31,6 +31,9 @@ import {
   useLabel,
   useOptions,
 } from "../../features/orders/components";
+
+/** Captures leads and follow-ups (the sales workspace is offered with it). */
+const HANDLE_CALLS = "calls.handle_calls";
 
 /** Acquisition codes when the vocabulary is not available to the viewer. */
 const ACQUISITION_FALLBACK = [
@@ -73,8 +76,18 @@ export function CustomerSalesDesk({ customerId, active }: { customerId: string; 
   );
   return (
     <div className="space-y-6" data-testid="customer-sales-desk">
-      {active && (perms.manage_orders || perms.manage_cases) && (
+      {active && (perms.manage_orders || perms.manage_cases || hasAny([HANDLE_CALLS])) && (
         <div className="flex flex-wrap gap-2">
+          {(perms.manage_orders || hasAny([HANDLE_CALLS])) && (
+            <Link
+              to={`/crm/workspace?customer=${customerId}`}
+              className="ui-btn-primary"
+              data-testid="customer-open-workspace"
+            >
+              <Handshake aria-hidden className="size-4" />
+              {t("salesWorkspace.openForCustomer")}
+            </Link>
+          )}
           {perms.manage_orders &&
             create("/crm/orders/new", t("orders.orders.new"), "customer-new-order")}
           {perms.manage_orders &&

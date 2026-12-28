@@ -791,3 +791,117 @@ def transfer_open_opportunities(
         },
     )
     return {"moved": moved, "skipped": skipped}
+
+
+# --- Unified sales workspace (B043 / T031) -------------------------------------------------------
+class OpportunityOtherCustomer(DomainError):
+    code = "invalid_value"
+    default_message = "This opportunity belongs to another customer."
+
+
+def workspace_opportunity(
+    actor,
+    *,
+    customer_id: UUID,
+    kind: str,
+    source_channel: str,
+    interest_summary: str = "",
+    opportunity_id: UUID | None = None,
+    follow_up_due_at: datetime | None = None,
+    lost_reason: str = "",
+    lost_note: str = "",
+    context: RequestContext | None = None,
+) -> Opportunity:
+    """Record the outcome of a workspace conversation on an opportunity (inside the caller's
+    transaction). Every rule is an existing one:
+
+    - continue `opportunity_id` (open, this customer or a customer merged into it, owned by the
+      employee or supervised with `orders.supervise_work`), or open a new opportunity owned by
+      the employee; the lifecycle stage of the customer is never changed here;
+    - a follow-up time follows the call-outcome rule: this conversation was the contact the
+      owner's other open follow-ups of the customer asked for, so they are marked done (audited,
+      nothing deleted) and the new time is kept on this opportunity — one open follow-up per
+      employee and customer;
+    - a lost reason closes the opportunity as lost (`close_lost`: same reasons and checks).
+    """
+    summary = _validate(kind, source_channel, v.REGISTERED, interest_summary)
+    now = timezone.now()
+    if follow_up_due_at is not None:
+        follow_up_due_at = validate_follow_up_due(follow_up_due_at, now=now)
+    target = crm_selectors.follow_up_target(customer_id)
+    if target is None:
+        raise NotFound()
+    if target.status != crm_v.ACTIVE:
+        raise CustomerNotActive()
+    with transaction.atomic():
+        if opportunity_id is not None:
+            opportunity = _pipeline_open(actor, opportunity_id)
+            group = {str(x) for x in crm_selectors.customer_group(customer_id)}
+            if str(opportunity.customer_id) not in group:
+                raise OpportunityOtherCustomer(fields={"opportunity_id": ["not_this_customer"]})
+            if summary and summary != opportunity.interest_summary:
+                opportunity.interest_summary = summary
+                opportunity.save(update_fields=["interest_summary", "updated_at"])
+            owner_id = opportunity.owner_id
+        else:
+            opportunity = None
+            owner_id = actor.pk
+        if follow_up_due_at is not None:
+            _lock_follow_ups(owner_id, target.customer_id)
+        if opportunity is None:
+            opportunity = Opportunity(
+                customer_id=target.customer_id,
+                customer_reference=local_reference(target.customer_id),
+                registration=v.REGISTERED,
+                contact_e164=target.phone_e164,
+                contact_name=(target.display_name or "")[: v.CONTACT_NAME_MAX_LENGTH],
+                is_test=False,
+                kind=kind,
+                source_channel=source_channel,
+                interest_summary=summary,
+                owner_id=owner_id,
+                created_by_id=actor.pk,
+                created_at=now,
+            )
+            opportunity.save(force_insert=True)
+        if follow_up_due_at is not None:
+            for previous in selectors.open_follow_ups_of_customer(
+                owner_id, target.customer_id, lock=True
+            ):
+                if previous.pk == opportunity.pk:
+                    continue
+                previous.follow_up_done_at = now
+                previous.save(update_fields=["follow_up_done_at", "updated_at"])
+                audit.record(
+                    "calls.follow_up_completed",
+                    actor=actor,
+                    target=previous,
+                    context=context,
+                    metadata={
+                        "due_at": previous.follow_up_due_at.isoformat(),
+                        "origin": "superseded_by_sales_workspace",
+                    },
+                )
+            previous_due = opportunity.follow_up_due_at
+            opportunity.follow_up_due_at = follow_up_due_at
+            opportunity.follow_up_done_at = None
+            opportunity.save(update_fields=["follow_up_due_at", "follow_up_done_at", "updated_at"])
+            audit.record(
+                "calls.follow_up_scheduled",
+                actor=actor,
+                target=opportunity,
+                context=context,
+                metadata={
+                    "customer_id": str(target.customer_id),
+                    "due_at": follow_up_due_at.isoformat(),
+                    "previous_due_at": previous_due.isoformat() if previous_due else None,
+                    "kind": opportunity.kind,
+                    "origin": "sales_workspace",
+                    "has_phone": bool(opportunity.contact_e164),
+                },
+            )
+        if lost_reason:
+            opportunity = close_lost(
+                actor, opportunity.pk, reason=lost_reason, note=lost_note, context=context
+            )
+    return opportunity

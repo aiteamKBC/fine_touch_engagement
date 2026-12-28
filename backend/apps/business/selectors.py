@@ -1399,6 +1399,21 @@ _PRIMARY_IMAGE = """LEFT JOIN LATERAL (
      LIMIT 1) img ON true"""
 
 
+def primary_image_urls(product_keys) -> dict[str, str]:
+    """The catalogue's primary image of each product (the same choice as the product list), for
+    screens that show products by key (B043 workspace). Products without an image are omitted."""
+    keys = sorted({str(k) for k in product_keys if k})
+    if not keys:
+        return {}
+    found = rows(
+        f"""SELECT p.product_key, img.url AS image_url
+              FROM unified.channel_product p {_PRIMARY_IMAGE}
+             WHERE p.product_key = ANY(%(k)s)""",
+        {"k": keys},
+    )
+    return {row["product_key"]: row["image_url"] for row in found if row["image_url"]}
+
+
 def products(
     *,
     channel,

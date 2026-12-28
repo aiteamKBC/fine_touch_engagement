@@ -223,7 +223,10 @@
     "contact_in_use": "A phone number now belongs to another customer.",
     "preview_changed": "The records changed since the preview. Review them again.",
     "settlement_preview_changed": "The sales changed since the preview. Review them again.",
-    "cleanup_not_installed": "This action is not available yet."
+    "cleanup_not_installed": "This action is not available yet.",
+    "workspace_not_ready": "The sales workspace is not available yet. Please contact your administrator.",
+    "outcome_not_allowed": "You do not have permission to record this outcome.",
+    "acquisition_not_allowed": "You do not have permission to record how the customer heard about us."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -545,7 +548,8 @@
         "case_closed": "Service case closed",
         "case_cancelled": "Service case cancelled",
         "case_note_added": "Service case note added",
-        "work_transferred": "Open work transferred"
+        "work_transferred": "Open work transferred",
+        "sales_interaction_recorded": "Sales conversation recorded"
       },
       "leads": {
         "opportunity_pipeline_updated": "Opportunity stage or value updated",
@@ -3216,6 +3220,134 @@
       "assignment": "Owner changed",
       "priority": "Priority changed",
       "priorityTo": "Priority: {{priority}}"
+    }
+  },
+  "salesWorkspace": {
+    "nav": "Sales workspace",
+    "title": "Sales workspace",
+    "subtitle": "Handle the whole conversation with a customer in one place, from the first question to the outcome.",
+    "openForCustomer": "Continue in the sales workspace",
+    "newConversation": "New conversation",
+    "discardTitle": "Discard this conversation?",
+    "discardMessage": "The details entered so far have not been saved.",
+    "discard": "Discard",
+    "leaveTitle": "Leave the sales workspace?",
+    "leaveMessage": "This conversation has not been saved. If you leave, the details entered will be lost.",
+    "leave": "Leave without saving",
+    "customer": {
+      "title": "Customer",
+      "register": "Register a new customer",
+      "phoneOwner": "This phone number already belongs to {{name}}. A different spelling of the name is not a new customer.",
+      "useOwner": "Continue with this customer",
+      "ownerInactive": "That customer is archived. Restore the customer from the customer profile before continuing.",
+      "change": "Change customer",
+      "openProfile": "Open customer profile",
+      "noPhone": "No phone number recorded",
+      "merged": "This customer record was combined with another one; the combined customer is shown.",
+      "inactive": "This customer is archived. Restore the customer from the customer profile before recording a new outcome."
+    },
+    "context": {
+      "title": "What is already open",
+      "opportunities": "Open enquiries",
+      "noOpportunities": "No open enquiries.",
+      "owner": "Handled by",
+      "followUpDue": "Follow-up due",
+      "continue": "Continue this enquiry",
+      "continuing": "This conversation continues this enquiry.",
+      "startNew": "Start a new enquiry instead",
+      "loadProducts_one": "Use its product ({{count}})",
+      "loadProducts_other": "Use its products ({{count}})",
+      "openDocuments": "Open quotations and reservations",
+      "noOpenDocuments": "No open quotations or reservations.",
+      "useForOrder": "Create the order from this",
+      "acceptanceNote": "The customer's acceptance of this quotation is recorded when the order is created.",
+      "markSent": "Mark as sent to the customer",
+      "holdUntil": "Hold until",
+      "confirmHold": "Confirm the hold",
+      "recentOrders": "Recent orders",
+      "noOrders": "No orders yet.",
+      "conversations": "Recent conversations",
+      "noConversations": "No conversations recorded yet."
+    },
+    "conversation": {
+      "title": "Conversation",
+      "channel": "Channel",
+      "direction": "Who started the conversation",
+      "inbound": "The customer contacted us",
+      "outbound": "We contacted the customer",
+      "acquisition": "How the customer first heard about us",
+      "acquisitionNone": "Not asked",
+      "notes": "Requirements, preferences and questions",
+      "followUpNotes": "Reason for the follow-up and notes",
+      "notesHint": "Saved in the customer's conversation history.",
+      "convertingFrom": "The order will be created from {{number}} with its products and prices. Nothing is entered again.",
+      "useNewProducts": "Use other products instead",
+      "pricesLater": "Prices and discounts are agreed on the quotation, reservation or order.",
+      "responsibleKept": "Stays with the responsible employee of the original quotation or reservation"
+    },
+    "outcome": {
+      "title": "Outcome",
+      "lead": "Interested",
+      "follow_up": "Follow-up required",
+      "quotation": "Quotation requested",
+      "reservation": "Reservation requested",
+      "order": "Purchase confirmed",
+      "no_sale": "Not interested",
+      "hint": {
+        "lead": "Saves the customer and their interest. No order is created.",
+        "follow_up": "Saves the conversation and schedules a follow-up.",
+        "quotation": "Creates a quotation with the products entered.",
+        "reservation": "Creates a reservation. Website stock is not held or deducted.",
+        "order": "Creates the order. Payment, collection and delivery are confirmed separately.",
+        "no_sale": "Records the reason. The customer's details and history are kept."
+      },
+      "followUpAt": "Follow-up date and time",
+      "lostReason": "Reason",
+      "chooseReason": "Choose a reason",
+      "lostNote": "Details",
+      "save": {
+        "lead": "Save interest",
+        "follow_up": "Save and schedule follow-up",
+        "quotation": "Create quotation",
+        "reservation": "Create reservation",
+        "order": "Create order",
+        "no_sale": "Save outcome"
+      },
+      "saveGeneric": "Save",
+      "continuingHint": "Saved on the enquiry being continued.",
+      "confirmOrderTitle": "Create this order?",
+      "confirmOrderMessage": "The order is created as confirmed. Creating it does not record or confirm any payment, collection or delivery.",
+      "confirmOrder": "Create order"
+    },
+    "validation": {
+      "customer": "Find or register the customer first.",
+      "outcome": "Choose the outcome of the conversation.",
+      "followUpAt": "Choose when to follow up.",
+      "followUpReason": "Write the reason for the follow-up.",
+      "lostReason": "Choose the reason.",
+      "lostNote": "Describe the reason.",
+      "lines": "Add at least one product.",
+      "reservedUntil": "Enter the date until which the products are held."
+    },
+    "result": {
+      "title": "Conversation saved",
+      "lead": "The customer's interest was saved.",
+      "follow_up": "The follow-up was scheduled for",
+      "quotation": "Quotation {{number}} was created.",
+      "reservation": "Reservation {{number}} was created.",
+      "order": "Order {{number}} was created.",
+      "no_sale": "The outcome and its reason were recorded.",
+      "orderNote": "Payment, collection and delivery are recorded on the order when they happen.",
+      "open": "Open {{number}}",
+      "sameCustomer": "New conversation with this customer",
+      "newConversation": "Start a new conversation"
+    },
+    "draft": {
+      "title": "Unfinished conversation",
+      "message": "A conversation you had not saved was found in this browser tab. Recover it to continue where you stopped, or discard it to start again.",
+      "savedAt": "Last change",
+      "recover": "Recover conversation",
+      "discard": "Discard conversation"
     }
   }
 }
