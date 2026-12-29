@@ -255,9 +255,9 @@ describe("Call helpers", () => {
     expect(allowedRemoteEvents(makeCall({ status: "missed" }))).toEqual([]);
   });
 
-  it("sends operations staff to the overview first", () => {
-    expect(homePathFor(admin as never)).toBe("/operations");
-    expect(homePathFor(agent as never)).toBe("/agent");
+  it("sends staff to their work list first (B044)", () => {
+    expect(homePathFor(admin as never)).toBe("/work");
+    expect(homePathFor(agent as never)).toBe("/work");
   });
 });
 
@@ -445,7 +445,7 @@ describe("Agent workspace", () => {
       url === "/api/v1/agent/workspace/" ? { status: 200, body: workspace() } : undefined,
     );
     const router = renderApp("/operations");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/agent"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/work"));
     expect(paths(requests)).not.toContain("/api/v1/operations/overview/");
     expect(screen.queryByRole("link", { name: "نظرة عامة" })).not.toBeInTheDocument();
   });
@@ -476,7 +476,7 @@ describe("Operations overview", () => {
     mockApi(admin, ({ url }) =>
       url === "/api/v1/operations/overview/" ? { status: 200, body: emptyOverview } : undefined,
     );
-    const router = renderApp("/");
+    const router = renderApp("/operations");
     await waitFor(() => expect(router.state.location.pathname).toBe("/operations"));
     expect(await screen.findByTestId("agents-total")).toHaveTextContent("0");
     expect(screen.getByTestId("calls-average")).toHaveTextContent("—");

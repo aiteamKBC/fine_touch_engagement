@@ -117,26 +117,26 @@
 @layer components {
   /* ---- Page structure ------------------------------------------------------------------ */
   .ui-page-title {
-    @apply text-[1.625rem] leading-tight font-semibold tracking-tight text-fg;
+    @apply text-xl leading-tight font-semibold tracking-tight text-fg sm:text-[1.375rem];
   }
   html:lang(ar) .ui-page-title {
     @apply tracking-normal;
   }
   .ui-page-subtitle {
-    @apply mt-1.5 max-w-2xl text-sm text-fg-muted;
+    @apply mt-1 max-w-3xl text-sm text-fg-muted;
   }
   .ui-section-title {
-    @apply text-[0.9375rem] font-semibold text-fg;
+    @apply text-sm font-semibold text-fg;
   }
   .ui-card {
-    @apply rounded-card border border-line bg-surface p-5 shadow-card sm:p-6;
+    @apply rounded-card border border-line bg-surface p-4 shadow-card sm:p-5;
   }
 
   /* ---- Buttons and links ---------------------------------------------------------------- */
   .ui-btn-primary,
   .ui-btn-secondary,
   .ui-btn-danger {
-    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-control border px-4 py-2 text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none;
+    @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-control border px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none;
   }
   .ui-btn-primary {
     @apply border-primary bg-primary text-on-primary shadow-control hover:border-primary-hover hover:bg-primary-hover;
@@ -160,10 +160,10 @@
   }
   .ui-input,
   .ui-select {
-    @apply block min-h-10 w-full rounded-control border border-line-input bg-surface px-3 py-2 text-sm text-fg shadow-control transition-[border-color,box-shadow] duration-150 placeholder:text-fg-muted hover:border-walnut/70 focus:border-walnut focus:ring-3 focus:ring-gold-soft/70 focus:outline-none aria-invalid:border-danger aria-invalid:ring-danger/20;
+    @apply block min-h-9 w-full rounded-control border border-line-input bg-surface px-3 py-1.5 text-sm text-fg shadow-control transition-[border-color,box-shadow] duration-150 placeholder:text-fg-muted hover:border-walnut/70 focus:border-walnut focus:ring-3 focus:ring-gold-soft/70 focus:outline-none aria-invalid:border-danger aria-invalid:ring-danger/20;
   }
   .ui-select {
-    @apply h-10 w-auto min-w-44 cursor-pointer py-0 max-sm:w-full;
+    @apply h-9 w-auto min-w-40 cursor-pointer py-0 max-sm:w-full;
   }
 
   /* ---- Tables ---------------------------------------------------------------------------- */
@@ -177,10 +177,10 @@
     @apply w-full border-collapse text-sm;
   }
   .ui-table thead th {
-    @apply border-b border-line bg-surface-2/70 px-4 py-3 text-start text-xs font-medium whitespace-nowrap text-fg-muted first:ps-5 last:pe-5;
+    @apply border-b border-line bg-surface-2/70 px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-fg-muted first:ps-4 last:pe-4;
   }
   .ui-table tbody td {
-    @apply border-b border-line px-4 py-3.5 align-middle first:ps-5 last:pe-5;
+    @apply border-b border-line px-3 py-2.5 align-middle first:ps-4 last:pe-4;
   }
   .ui-table tbody tr:last-child td {
     @apply border-b-0;
@@ -194,18 +194,18 @@
 
   /* ---- Description lists ----------------------------------------------------------------- */
   .ui-dl {
-    @apply grid gap-x-8 gap-y-5 text-sm sm:grid-cols-2 xl:grid-cols-3;
+    @apply grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 xl:grid-cols-3;
   }
   .ui-dl dt {
     @apply text-xs font-medium text-fg-muted;
   }
   .ui-dl dd {
-    @apply mt-1 font-medium text-fg;
+    @apply mt-0.5 font-medium text-fg;
   }
 
   /* ---- States ------------------------------------------------------------------------------ */
   .ui-empty {
-    @apply flex flex-col items-center gap-3 px-4 py-12 text-center text-sm text-fg-muted;
+    @apply flex flex-col items-center gap-2.5 px-4 py-8 text-center text-sm text-fg-muted;
   }
 
   /* ---- Avatar (initials) ------------------------------------------------------------------ */

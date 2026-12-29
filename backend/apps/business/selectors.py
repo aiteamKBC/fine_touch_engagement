@@ -1423,6 +1423,7 @@ def products(
     is_set=None,
     availability=None,
     linked=None,
+    master=None,
     sort=None,
     page=1,
     page_size=24,
@@ -1444,6 +1445,10 @@ def products(
     if linked is not None:
         where += " AND (p.master_product_id IS NOT NULL) = %(linked)s"
         params["linked"] = linked
+    if master:
+        # Exact master-product filter (B044): the channel listings linked to one master product.
+        where += " AND p.master_product_id = %(master)s::uuid"
+        params["master"] = str(master)
     like = _like(q)
     if like:
         where += " AND (p.name_ar ILIKE %(like)s OR p.name_en ILIKE %(like)s OR p.handle ILIKE %(like)s OR p.product_code ILIKE %(like)s)"
@@ -1618,6 +1623,9 @@ def quote_requests(
     open_only=False,
     customer_id=None,
     product_key=None,
+    q=None,
+    date_from=None,
+    date_to=None,
     page=1,
     page_size=25,
 ) -> dict:
@@ -1636,6 +1644,20 @@ def quote_requests(
     if status:
         where += " AND lower(q.source_status) = lower(%(status)s)"
         params["status"] = status
+    like = _like(q)
+    if like:
+        # Text search (B044): website reference, customer and product names.
+        where += (
+            " AND (q.source_reference ILIKE %(like)s OR c.full_name ILIKE %(like)s"
+            " OR c.organization_name ILIKE %(like)s OR p.name_ar ILIKE %(like)s OR p.name_en ILIKE %(like)s)"
+        )
+        params["like"] = like
+    if date_from:
+        where += " AND (q.requested_at AT TIME ZONE 'Africa/Cairo')::date >= %(date_from)s"
+        params["date_from"] = date_from
+    if date_to:
+        where += " AND (q.requested_at AT TIME ZONE 'Africa/Cairo')::date <= %(date_to)s"
+        params["date_to"] = date_to
     return paged(
         f"""SELECT q.quote_key, q.channel_code, q.source_reference, q.source_status, q.request_kind, q.customer_id,
                    coalesce(nullif(c.full_name, ''), nullif(c.organization_name, '')) AS customer_name,

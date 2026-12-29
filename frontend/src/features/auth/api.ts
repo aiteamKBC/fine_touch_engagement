@@ -102,8 +102,22 @@ export function completePasswordReset(token: string, password: string) {
   });
 }
 
-/** Where a signed-in user lands (UX only; the backend enforces access). */
+/** Permissions that own day-to-day work: their holders start on "My work" (B044). */
+const WORK_PERMISSIONS = [
+  "business.view_customers",
+  "calls.handle_calls",
+  "orders.manage_orders",
+  "orders.manage_cases",
+  "orders.record_payments",
+  "orders.verify_payments",
+  "orders.supervise_work",
+  "calls.view_operations",
+];
+
+/** Where a signed-in user lands (UX only; the backend enforces access). B044: the personal "My
+ * work" page instead of call screens or operational dashboards. */
 export function homePathFor(user: CurrentUser): string {
+  if (WORK_PERMISSIONS.some((p) => user.permissions.includes(p))) return "/work";
   if (user.permissions.includes("calls.view_operations")) return "/operations";
   if (user.permissions.includes("accounts.manage_users")) return "/admin/users";
   if (user.permissions.includes("accounts.access_agent_workspace")) return "/agent";

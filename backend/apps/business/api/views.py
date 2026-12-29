@@ -789,6 +789,7 @@ class ProductsView(APIView):
                 is_set=q["is_set"],
                 availability=q.get("availability") or None,
                 linked=q["linked"],
+                master=q["master"],
                 sort=q["sort"],
                 page=q["page"],
                 page_size=q["page_size"],
@@ -831,6 +832,9 @@ class QuotesView(APIView):
             open_only=q["open_only"],
             customer_id=q["customer"],
             product_key=q["product"] or None,
+            q=q["q"] or None,
+            date_from=q["date_from"],
+            date_to=q["date_to"],
             page=q["page"],
             page_size=q["page_size"],
         )
@@ -892,11 +896,18 @@ class QuoteAssignView(APIView):
 class OpportunitiesView(APIView):
     permission_classes = [p.CanViewQuotes]
 
+    # B044: optional status filter (open, won, lost); any other value is refused.
+    STATUSES = ("open", "won", "lost")
+
     def get(self, request):
         q = _query(s.ListQuery, request)
+        status_value = request.query_params.get("status") or None
+        if status_value is not None and status_value not in self.STATUSES:
+            raise ValidationError({"status": ["Unknown status."]})
         return _ok(
             selectors.opportunities(
                 channel=q["channel"],
+                status=status_value,
                 customer_id=q["customer"],
                 page=q["page"],
                 page_size=q["page_size"],

@@ -24,6 +24,7 @@ import {
 import { useLang } from "../../features/calls/components";
 import {
   ChannelBadge,
+  DateFilter,
   DateText,
   Filters,
   Item,
@@ -31,6 +32,7 @@ import {
   Num,
   Pagination,
   PERM,
+  SearchBox,
   SelectFilter,
   TestBadge,
   useBilingual,
@@ -42,6 +44,17 @@ import { AccessError } from "../../features/crm/access";
 import { RecordLink } from "../../features/crm/drill";
 import { BackLink } from "./CustomersPages";
 import { unrecognised } from "../../lib/labels";
+import {
+  ActionBar,
+  CodeBadge,
+  CollapsibleCard,
+  Fact,
+  FACTS_CLASS,
+  SALES_DOCUMENT_READERS,
+  useDeskPermissions,
+  useHasAny,
+} from "../../features/orders/components";
+import { fetchOpportunityDocuments } from "../../features/orders/opportunityDocuments";
 import { QuoteAssignmentCard } from "./QuoteAssignment";
 import { OpportunityPipelineCard } from "./OpportunityPipeline";
 
@@ -50,7 +63,13 @@ const PAGE_SIZE = 25;
 export function QuotesPage() {
   const { t } = useTranslation();
   const name = useBilingual();
-  const { filters, update, page, setPage, channel } = useListState({ include_test: "false" });
+  const { filters, update, page, setPage, channel } = useListState({
+    include_test: "false",
+    open_only: "",
+    q: "",
+    date_from: "",
+    date_to: "",
+  });
   const query = useQuery({
     queryKey: ["crm", "quotes", channel, filters, page],
     queryFn: () => fetchQuotes({ channel, ...filters, page, page_size: PAGE_SIZE }),
@@ -62,6 +81,30 @@ export function QuotesPage() {
       <Alert tone="info">{t("crm.quotes.assignmentNote")}</Alert>
       <Card>
         <Filters>
+          <SearchBox
+            label={t("crm.quotes.search")}
+            value={filters.q}
+            onChange={(q) => update({ q })}
+          />
+          <SelectFilter
+            label={t("crm.columns.status")}
+            value={filters.open_only}
+            onChange={(open_only) => update({ open_only })}
+            options={[
+              ["", t("common.all")],
+              ["true", t("crm.quotes.openOnly")],
+            ]}
+          />
+          <DateFilter
+            label={t("crm.quotes.dateFrom")}
+            value={filters.date_from}
+            onChange={(date_from) => update({ date_from })}
+          />
+          <DateFilter
+            label={t("crm.quotes.dateTo")}
+            value={filters.date_to}
+            onChange={(date_to) => update({ date_to })}
+          />
           <SelectFilter
             label={t("crm.quotes.show")}
             value={filters.include_test}
@@ -87,7 +130,7 @@ export function QuotesPage() {
                     <th>{t("crm.columns.source")}</th>
                     <th>{t("crm.columns.customer")}</th>
                     <th>{t("crm.columns.product")}</th>
-                    <th>{t("crm.products.quantity")}</th>
+                    <th className="text-end">{t("crm.products.quantity")}</th>
                     <th>{t("crm.columns.status")}</th>
                     <th>{t("crm.quoteAssignment.assignedTo")}</th>
                   </tr>
@@ -95,7 +138,7 @@ export function QuotesPage() {
                 <tbody>
                   {query.data.results.map((row) => (
                     <tr key={row.quote_key}>
-                      <td>
+                      <td className="whitespace-nowrap">
                         <DateText value={row.requested_at} />
                       </td>
                       <td>
@@ -129,7 +172,7 @@ export function QuotesPage() {
                           t("crm.quotes.general")
                         )}
                       </td>
-                      <td>
+                      <td className="text-end tabular-nums">
                         <Num value={row.quantity} />
                       </td>
                       <td>
@@ -156,6 +199,54 @@ export function QuotesPage() {
           <Pagination page={page} pageSize={PAGE_SIZE} count={query.data.count} onPage={setPage} />
         )}
       </Card>
+    </div>
+  );
+}
+
+/**
+ * Next steps for a website quote request: prepare a quotation in the Engagement Center (sales
+ * desk employees) or continue with the linked customer in the sales workspace. Nothing is
+ * written back to the website.
+ */
+function QuoteActions({
+  quoteKey,
+  customerId,
+  opportunityId,
+}: {
+  quoteKey: string;
+  customerId: string | null | undefined;
+  opportunityId: string | null | undefined;
+}) {
+  const { t } = useTranslation();
+  const perms = useDeskPermissions();
+  const can = useCan();
+  if (!perms.manage_orders) return null;
+  const quotation = new URLSearchParams({ quote: quoteKey });
+  if (customerId) quotation.set("customer", customerId);
+  const workspace = new URLSearchParams();
+  if (customerId) workspace.set("customer", customerId);
+  if (opportunityId) workspace.set("opportunity", opportunityId);
+  return (
+    <div data-testid="quote-actions">
+      <ActionBar>
+        <Link
+          to={`/crm/quotations/new?${quotation.toString()}`}
+          className="ui-btn-primary"
+          data-testid="quote-create-quotation"
+        >
+          {t("crm.quotes.createQuotation")}
+        </Link>
+        {customerId && can(PERM.customers) && (
+          <Link
+            to={`/crm/workspace?${workspace.toString()}`}
+            className="ui-btn-secondary"
+            data-testid="quote-continue-workspace"
+          >
+            {t("crm.quotes.continueWorkspace")}
+          </Link>
+        )}
+      </ActionBar>
+      <p className="ui-hint mt-2">{t("crm.quotes.createQuotationNote")}</p>
     </div>
   );
 }
@@ -240,7 +331,7 @@ export function QuoteDetailView({
     ? t("crm.quotes.request", { reference: data.source_reference || "—" })
     : t("crm.quotes.details");
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {page ? (
         <PageHeader
           title={heading}
@@ -252,8 +343,8 @@ export function QuoteDetailView({
       <AccessError error={query.error} />
       {query.isPending && <Spinner />}
       {data && (
-        <div className={page ? "grid gap-6 xl:grid-cols-3" : "grid gap-6"}>
-          <div className={page ? "space-y-6 xl:col-span-2" : "space-y-6"}>
+        <div className={page ? "grid items-start gap-5 xl:grid-cols-3" : "grid gap-5"}>
+          <div className={page ? "min-w-0 space-y-5 xl:col-span-2" : "space-y-5"}>
             <Card
               title={
                 <span className="flex flex-wrap items-center gap-2">
@@ -263,11 +354,11 @@ export function QuoteDetailView({
                 </span>
               }
             >
-              <dl className="ui-dl">
-                <Item label={t("crm.columns.date")}>
+              <dl className={FACTS_CLASS}>
+                <Fact label={t("crm.columns.date")}>
                   {data.requested_at ? formatDateTime(data.requested_at, lang) : "—"}
-                </Item>
-                <Item label={t("crm.columns.product")}>
+                </Fact>
+                <Fact label={t("crm.columns.product")}>
                   {data.product_key ? (
                     <RecordLink to={{ kind: "product", key: data.product_key }}>
                       {name(data.product_name_ar, data.product_name_en)}
@@ -275,19 +366,19 @@ export function QuoteDetailView({
                   ) : (
                     t("crm.quotes.general")
                   )}
-                </Item>
+                </Fact>
                 {(detail?.finish_name_ar || detail?.finish_name_en) && (
-                  <Item label={t("crm.quotes.finish")}>
+                  <Fact label={t("crm.quotes.finish")}>
                     {name(detail?.finish_name_ar, detail?.finish_name_en)}
-                  </Item>
+                  </Fact>
                 )}
-                <Item label={t("crm.products.quantity")}>
+                <Fact label={t("crm.products.quantity")}>
                   <Num value={data.quantity} />
-                </Item>
-                <Item label={t("crm.quotes.confidential")}>
+                </Fact>
+                <Fact label={t("crm.quotes.confidential")}>
                   {data.confidential ? t("common.yes") : t("common.no")}
-                </Item>
-                <Item label={t("crm.columns.customer")}>
+                </Fact>
+                <Fact label={t("crm.columns.customer")}>
                   {data.customer_id && can(PERM.customers) ? (
                     <RecordLink to={{ kind: "customer", id: data.customer_id }}>
                       {data.customer_name || t("crm.customers.unnamed")}
@@ -297,8 +388,8 @@ export function QuoteDetailView({
                   ) : (
                     t("crm.quotes.unmatched")
                   )}
-                </Item>
-                <Item label={t("crm.quotes.opportunity")}>
+                </Fact>
+                <Fact label={t("crm.quotes.opportunity")}>
                   {data.opportunity_id ? (
                     <RecordLink
                       to={{ kind: "opportunity", id: data.opportunity_id }}
@@ -309,26 +400,31 @@ export function QuoteDetailView({
                   ) : (
                     <span className="text-fg-muted">{t("crm.quotes.noOpportunity")}</span>
                   )}
-                </Item>
+                </Fact>
               </dl>
               {detail?.message && (
-                <div className="mt-5 space-y-1.5">
+                <div className="mt-4 space-y-1 border-t border-line pt-3">
                   <p className="ui-label">{t("crm.quotes.message")}</p>
                   <p className="text-sm whitespace-pre-line">{detail.message}</p>
                 </div>
               )}
               {hasEntries(detail?.request_details) && (
-                <div className="mt-5 space-y-1.5">
+                <div className="mt-4 space-y-1 border-t border-line pt-3">
                   <p className="ui-label">{t("crm.quotes.additionalDetails")}</p>
                   <JsonList value={detail?.request_details} />
                 </div>
               )}
               {hasEntries(detail?.personalization) && (
-                <div className="mt-5 space-y-1.5">
+                <div className="mt-4 space-y-1 border-t border-line pt-3">
                   <p className="ui-label">{t("crm.quotes.personalisation")}</p>
                   <JsonList value={detail?.personalization} />
                 </div>
               )}
+              <QuoteActions
+                quoteKey={quoteKey}
+                customerId={data.customer_id}
+                opportunityId={data.opportunity_id}
+              />
             </Card>
             {data.identity_review && (
               <Alert tone="warning">
@@ -361,7 +457,7 @@ export function QuoteDetailView({
           )}
           {detail && (
             <Card title={t("crm.quotes.contact")}>
-              <dl className="space-y-3 text-sm">
+              <dl className="ui-dl grid-cols-2 gap-x-6 gap-y-3 xl:grid-cols-1">
                 {detail.contact_name && (
                   <Item label={t("crm.columns.customer")}>{detail.contact_name}</Item>
                 )}
@@ -390,10 +486,12 @@ export function QuoteDetailView({
 
 export function OpportunitiesPage() {
   const { t } = useTranslation();
-  const { page, setPage, channel } = useListState({});
+  const { filters, update, page, setPage, channel } = useListState({ status: "" });
+  // An edited link never sends an unknown status.
+  const status = ["open", "won", "lost"].includes(filters.status) ? filters.status : "";
   const query = useQuery({
-    queryKey: ["crm", "opportunities", channel, page],
-    queryFn: () => fetchOpportunities({ channel, page, page_size: PAGE_SIZE }),
+    queryKey: ["crm", "opportunities", channel, status, page],
+    queryFn: () => fetchOpportunities({ channel, status, page, page_size: PAGE_SIZE }),
     placeholderData: keepPreviousData,
   });
   return (
@@ -403,6 +501,24 @@ export function OpportunitiesPage() {
         description={t("crm.opportunities.subtitle")}
       />
       <Card>
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <label className="space-y-1">
+            <span className="ui-label">{t("crm.columns.status")}</span>
+            <select
+              className="ui-select"
+              value={status}
+              onChange={(event) => update({ status: event.target.value })}
+              data-testid="opportunity-status-filter"
+            >
+              <option value="">{t("crm.opportunities.allStatuses")}</option>
+              {["open", "won", "lost"].map((value) => (
+                <option key={value} value={value}>
+                  {t(`crm.opportunityStatus.${value}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <ErrorAlert error={query.error} />
         {query.isPending && <Spinner />}
         {query.data &&
@@ -489,7 +605,7 @@ export function OpportunityDetailView({ opportunityId }: { opportunityId: string
   const data = query.data;
   const time = (value: string | null | undefined) => (value ? formatDateTime(value, lang) : "—");
   return (
-    <div className="space-y-6" data-testid="opportunity-detail">
+    <div className="space-y-4" data-testid="opportunity-detail">
       <AccessError error={query.error} />
       {query.isPending && <Spinner />}
       {data && (
@@ -514,8 +630,8 @@ export function OpportunityDetailView({ opportunityId }: { opportunityId: string
               </span>
             }
           >
-            <dl className="ui-dl">
-              <Item label={t("crm.columns.customer")}>
+            <dl className={FACTS_CLASS}>
+              <Fact label={t("crm.columns.customer")}>
                 {data.customer_id && can(PERM.customers) ? (
                   <RecordLink to={{ kind: "customer", id: data.customer_id }}>
                     {data.customer_name || t("crm.customers.unnamed")}
@@ -526,23 +642,27 @@ export function OpportunityDetailView({ opportunityId }: { opportunityId: string
                     <span className="text-fg-muted">{t("crm.opportunities.noCustomer")}</span>
                   )
                 )}
-              </Item>
-              <Item label={t("crm.opportunities.source")}>
+              </Fact>
+              <Fact label={t("crm.opportunities.source")}>
                 {t(`crm.opportunitySource.${data.source_channel}`, {
                   defaultValue: data.source_channel,
                 })}
-              </Item>
-              <Item label={t("crm.opportunities.interest")}>{data.interest_summary || "—"}</Item>
-              <Item label={t("crm.opportunities.owner")}>{data.owner_name || "—"}</Item>
-              <Item label={t("crm.opportunities.createdBy")}>{data.created_by_name || "—"}</Item>
-              <Item label={t("crm.opportunities.followUp")}>
+              </Fact>
+              <Fact label={t("crm.opportunities.interest")} wide>
+                {data.interest_summary || "—"}
+              </Fact>
+              <Fact label={t("crm.opportunities.owner")}>{data.owner_name || "—"}</Fact>
+              <Fact label={t("crm.opportunities.createdBy")}>{data.created_by_name || "—"}</Fact>
+              <Fact label={t("crm.opportunities.nextFollowUp")}>
                 <FollowUp data={data} />
-              </Item>
+              </Fact>
             </dl>
-            <p className="ui-hint mt-4">{t("crm.opportunities.valueNote")}</p>
+            <p className="ui-hint mt-3">{t("crm.opportunities.valueNote")}</p>
           </Card>
 
           <OpportunityPipelineCard data={data} />
+
+          <OpportunityDocumentsCard opportunityId={data.id} customerId={data.customer_id} />
 
           <Card title={t("crm.opportunities.quotes")}>
             {data.quote_requests.length === 0 ? (
@@ -576,8 +696,8 @@ export function OpportunityDetailView({ opportunityId }: { opportunityId: string
 
           <Card title={t("crm.opportunities.originCall")}>
             {data.origin_call ? (
-              <dl className="ui-dl" data-testid="opportunity-call">
-                <Item label={t("history.startedAt")}>
+              <dl className={FACTS_CLASS} data-testid="opportunity-call">
+                <Fact label={t("history.startedAt")}>
                   {can(VIEW_OPERATIONS) ? (
                     <RecordLink to={{ kind: "call", id: data.origin_call.id, scope: "all" }}>
                       {time(data.origin_call.started_at)}
@@ -585,31 +705,31 @@ export function OpportunityDetailView({ opportunityId }: { opportunityId: string
                   ) : (
                     time(data.origin_call.started_at)
                   )}
-                </Item>
-                <Item label={t("history.columns.agent")}>{data.origin_call.agent_name || "—"}</Item>
-                <Item label={t("outcome.choose")}>
+                </Fact>
+                <Fact label={t("history.columns.agent")}>{data.origin_call.agent_name || "—"}</Fact>
+                <Fact label={t("outcome.choose")}>
                   {data.origin_call.outcome
                     ? t(`outcome.options.${data.origin_call.outcome}`, {
                         defaultValue: unrecognised(t, data.origin_call.outcome),
                       })
                     : "—"}
-                </Item>
-                <Item label={t("outcome.note")}>
+                </Fact>
+                <Fact label={t("outcome.note")} wide>
                   {data.origin_call.note ? (
                     <span className="whitespace-pre-wrap">{data.origin_call.note}</span>
                   ) : (
                     "—"
                   )}
-                </Item>
+                </Fact>
               </dl>
             ) : (
               <p className="ui-hint">{t("crm.opportunities.noCall")}</p>
             )}
           </Card>
 
-          <Card title={t("crm.opportunities.history")}>
+          <CollapsibleCard title={t("crm.opportunities.history")}>
             <OpportunityHistory data={data} />
-          </Card>
+          </CollapsibleCard>
         </>
       )}
     </div>
@@ -617,6 +737,101 @@ export function OpportunityDetailView({ opportunityId }: { opportunityId: string
 }
 
 const VIEW_OPERATIONS = "calls.view_operations";
+
+/**
+ * Native quotations, reservations and orders prepared for an opportunity (sales desk readers),
+ * with a shortcut to continue the conversation in the sales workspace. Separate from the
+ * opportunity's next follow-up date shown above.
+ */
+function OpportunityDocumentsCard({
+  opportunityId,
+  customerId,
+}: {
+  opportunityId: string;
+  customerId: string | null | undefined;
+}) {
+  const { t } = useTranslation();
+  const hasAny = useHasAny();
+  const can = useCan();
+  const perms = useDeskPermissions();
+  const readable = hasAny(SALES_DOCUMENT_READERS);
+  const query = useQuery({
+    queryKey: ["orders", "opportunity-documents", opportunityId],
+    queryFn: () => fetchOpportunityDocuments(opportunityId),
+    enabled: readable,
+  });
+  if (!readable) return null;
+  const docs = query.data;
+  const rows = docs
+    ? [
+        ...docs.quotations.map((d) => ({
+          id: d.id,
+          number: d.number,
+          path: `/crm/quotations/${d.id}`,
+          kind: t("orders.nav.quotations"),
+          badge: <CodeBadge group="quotationStatus" code={d.status} />,
+          created: d.created_at,
+        })),
+        ...docs.reservations.map((d) => ({
+          id: d.id,
+          number: d.number,
+          path: `/crm/reservations/${d.id}`,
+          kind: t("orders.nav.reservations"),
+          badge: <CodeBadge group="reservationStatus" code={d.status} />,
+          created: d.created_at,
+        })),
+        ...docs.orders.map((d) => ({
+          id: d.id,
+          number: d.number,
+          path: `/crm/orders/${d.id}`,
+          kind: t("orders.nav.orders"),
+          badge: <CodeBadge group="orderStatus" code={d.status} />,
+          created: d.created_at,
+        })),
+      ]
+    : [];
+  const workspace =
+    customerId && perms.manage_orders && can(PERM.customers)
+      ? `/crm/workspace?customer=${customerId}&opportunity=${opportunityId}`
+      : null;
+  return (
+    <Card
+      title={t("crm.opportunities.documents")}
+      actions={
+        workspace ? (
+          <Link
+            to={workspace}
+            className="ui-btn-secondary"
+            data-testid="opportunity-continue-workspace"
+          >
+            {t("crm.opportunities.continueWorkspace")}
+          </Link>
+        ) : undefined
+      }
+    >
+      <p className="ui-hint mb-3">{t("crm.opportunities.documentsHint")}</p>
+      <ErrorAlert error={query.error} />
+      {query.isPending && <Spinner />}
+      {docs &&
+        (rows.length === 0 ? (
+          <p className="ui-hint">{t("crm.opportunities.noDocuments")}</p>
+        ) : (
+          <ul className="space-y-2 text-sm" data-testid="opportunity-documents">
+            {rows.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center gap-3">
+                <span className="text-fg-muted">{row.kind}</span>
+                <Link to={row.path} className="ui-link">
+                  <bdi dir="ltr">{row.number}</bdi>
+                </Link>
+                {row.badge}
+                <DateText value={row.created} />
+              </li>
+            ))}
+          </ul>
+        ))}
+    </Card>
+  );
+}
 
 function FollowUp({ data }: { data: OpportunityDetail }) {
   const { t } = useTranslation();
@@ -693,7 +908,7 @@ export function AssignedQuoteDetails({ quoteKey }: { quoteKey: string }) {
           <p className="font-medium text-fg">
             {t("crm.quotes.request", { reference: data.source_reference || "—" })}
           </p>
-          <dl className="ui-dl">
+          <dl className={FACTS_CLASS}>
             <Item label={t("crm.columns.date")}>
               {data.requested_at ? formatDateTime(data.requested_at, lang) : "—"}
             </Item>

@@ -27,7 +27,17 @@ import {
 } from "../../features/crm/api";
 import { AccessError } from "../../features/crm/access";
 import { HistoricalRecordCard } from "../../features/crm/HistoricalCorrection";
-import { CollectionBasisBadge, OrderFinancial } from "../../features/crm/OrderFinancial";
+import {
+  CollectionBasisBadge,
+  NATIVE_SOURCE,
+  OrderFinancial,
+  PaymentRecordStatus,
+  SaleOrderStatusBadge,
+  SalePaymentStatusBadge,
+  SaleVerification,
+  SourceStatusText,
+  UnifiedPaymentStatusBadge,
+} from "../../features/crm/OrderFinancial";
 import { RecordLink, type SalesDrillAmount, useDrill } from "../../features/crm/drill";
 import { useLang } from "../../features/calls/components";
 import { useChannel } from "../../features/crm/channel";
@@ -68,6 +78,7 @@ import { BackLink } from "./CustomersPages";
 import { unrecognised } from "../../lib/labels";
 import { ExportButtons } from "../../features/crm/ExportButtons";
 import { orderIdFromSaleKey } from "../../features/orders/api";
+import { Fact, FACTS_CLASS } from "../../features/orders/components";
 import { NativeSaleNotice } from "./OrdersPages";
 
 const PAGE_SIZE = 25;
@@ -163,7 +174,16 @@ export function SalesPage() {
             onChange={(payment_status) => update({ payment_status })}
             options={[
               ["", t("common.all")],
-              ...PAYMENT_STATUSES.map((s) => [s, t(`crm.paymentStatus.${s}`)] as [string, string]),
+              // The unified "unpaid" status also covers partly paid orders: the label says so.
+              ...PAYMENT_STATUSES.map(
+                (s) =>
+                  [
+                    s,
+                    s === "unpaid"
+                      ? t("crm.sales.paymentFilterUnpaid")
+                      : t(`crm.paymentStatus.${s}`),
+                  ] as [string, string],
+              ),
             ]}
           />
           <SelectFilter
@@ -217,6 +237,9 @@ export function SalesPage() {
             ]}
           />
         </Filters>
+        <p className="ui-hint" data-testid="payment-status-hint">
+          {t("crm.sales.paymentHint")}
+        </p>
         <ErrorAlert error={query.error} />
         {query.isPending && <Spinner />}
         {query.data &&
@@ -231,17 +254,17 @@ export function SalesPage() {
                     <th>{t("crm.columns.reference")}</th>
                     <th>{t("crm.columns.source")}</th>
                     <th>{t("crm.columns.customer")}</th>
-                    <th>{t("crm.columns.amount")}</th>
                     <th>{t("crm.columns.financialClass")}</th>
                     <th>{t("crm.columns.orderStatus")}</th>
                     <th>{t("crm.columns.paymentStatus")}</th>
                     <th>{t("crm.columns.paymentMethod")}</th>
+                    <th className="text-end">{t("crm.columns.amount")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {query.data.results.map((row) => (
                     <tr key={row.sale_key}>
-                      <td>
+                      <td className="whitespace-nowrap">
                         <DateText value={row.sale_date} />
                       </td>
                       <td>
@@ -269,9 +292,6 @@ export function SalesPage() {
                         )}
                       </td>
                       <td>
-                        <Money value={row.net_amount} currency={row.currency} />
-                      </td>
-                      <td>
                         <FinancialClassBadge
                           value={row.financial_class}
                           source={row.source_system}
@@ -293,12 +313,18 @@ export function SalesPage() {
                         )}
                       </td>
                       <td>
-                        <OrderStatusBadge status={row.order_status} />
+                        <SaleOrderStatusBadge sale={row} />
                       </td>
                       <td>
-                        <PaymentStatusBadge status={row.payment_status} />
+                        <span className="flex flex-wrap items-center gap-1">
+                          <SalePaymentStatusBadge sale={row} />
+                          <SaleVerification status={row.verification_status} />
+                        </span>
                       </td>
                       <td>{method(row.payment_method)}</td>
+                      <td className="text-end font-medium whitespace-nowrap">
+                        <Money value={row.net_amount} currency={row.currency} />
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -355,8 +381,8 @@ export function SaleDetailView({
       <AccessError error={query.error} />
       {query.isPending && <Spinner />}
       {data && sale && (
-        <div className={page ? "grid gap-6 xl:grid-cols-3" : "grid gap-6"}>
-          <div className={page ? "space-y-6 xl:col-span-2" : "space-y-6"}>
+        <div className={page ? "grid items-start gap-5 xl:grid-cols-3" : "grid gap-5"}>
+          <div className={page ? "min-w-0 space-y-5 xl:col-span-2" : "space-y-5"}>
             {nativeOrderId && <NativeSaleNotice orderId={nativeOrderId} />}
             {data.identity_review && <SaleReviewNotice review={data.identity_review} />}
             {sale.removed_at_source && (
@@ -373,21 +399,21 @@ export function SaleDetailView({
               title={
                 <span className="flex flex-wrap items-center gap-2">
                   <ChannelBadge code={sale.channel_code} source={sale.source_system} />
-                  <OrderStatusBadge status={sale.order_status} />
-                  <PaymentStatusBadge status={sale.payment_status} />
+                  <SaleOrderStatusBadge sale={sale} />
+                  <SalePaymentStatusBadge sale={sale} />
                   {sale.is_test && <TestBadge />}
                 </span>
               }
             >
-              <dl className="ui-dl">
-                <Item label={t("crm.columns.date")}>
+              <dl className={FACTS_CLASS}>
+                <Fact label={t("crm.columns.date")}>
                   {sale.sale_at ? (
                     formatDateTime(sale.sale_at, lang)
                   ) : (
                     <DateText value={sale.sale_date} />
                   )}
-                </Item>
-                <Item label={t("crm.columns.customer")}>
+                </Fact>
+                <Fact label={t("crm.columns.customer")}>
                   {sale.customer_id && can(PERM.customers) ? (
                     <RecordLink to={{ kind: "customer", id: sale.customer_id }}>
                       {sale.customer_name || t("crm.customers.unnamed")}
@@ -395,64 +421,84 @@ export function SaleDetailView({
                   ) : (
                     sale.customer_name || t("crm.sales.noCustomer")
                   )}
-                </Item>
-                <Item label={t("crm.columns.paymentMethod")}>{method(sale.payment_method)}</Item>
-                <Item label={t("crm.sales.gross")}>
+                </Fact>
+                <Fact label={t("crm.columns.paymentMethod")}>{method(sale.payment_method)}</Fact>
+                <Fact label={t("crm.sales.gross")}>
                   <Money value={sale.gross_amount} currency={sale.currency} />
-                </Item>
-                <Item label={t("crm.sales.discount")}>
+                </Fact>
+                <Fact label={t("crm.sales.discount")}>
                   <Money value={sale.discount_amount} currency={sale.currency} />
-                </Item>
-                <Item label={t("crm.sales.shipping")}>
+                </Fact>
+                <Fact label={t("crm.sales.shipping")}>
                   <Money value={sale.shipping_amount} currency={sale.currency} />
-                </Item>
+                </Fact>
                 {sale.cancellation_fee !== null && (
-                  <Item label={t("crm.sales.cancellationFee")}>
+                  <Fact label={t("crm.sales.cancellationFee")}>
                     <Money value={sale.cancellation_fee} currency={sale.currency} />
-                  </Item>
+                  </Fact>
                 )}
-                <Item label={t("crm.sales.net")}>
+                <Fact label={t("crm.sales.net")}>
                   <span className="text-base">
                     <Money value={sale.net_amount} currency={sale.currency} />
                   </span>
-                </Item>
-                <Item label={t("crm.columns.financialClass")}>
+                </Fact>
+                <Fact label={t("crm.columns.financialClass")}>
                   <FinancialClassBadge value={sale.financial_class} source={sale.source_system} />
                   {sale.is_suspected_test && (
                     <span className="ms-1">
                       <TestBadge suspected />
                     </span>
                   )}
-                </Item>
+                </Fact>
                 {sale.financial_class === "confirmed" && (
                   <>
-                    <Item label={t("crm.sales.collected")}>
+                    <Fact label={t("crm.sales.collected")}>
                       {sale.collected_amount === null ? (
                         t("crm.sales.notVerifiable")
                       ) : (
-                        <Money value={sale.collected_amount} currency={sale.currency} />
+                        <span className="flex flex-wrap items-center gap-2">
+                          <Money value={sale.collected_amount} currency={sale.currency} />
+                          {sale.source_system !== NATIVE_SOURCE && (
+                            <CollectionBasisBadge basis={sale.collection_basis} />
+                          )}
+                        </span>
                       )}
-                    </Item>
-                    <Item label={t("crm.figures.receivables")}>
+                    </Fact>
+                    {sale.verified_collected_amount !== null && (
+                      <Fact label={t("crm.payments.verifiedCollected")}>
+                        <Money value={sale.verified_collected_amount} currency={sale.currency} />
+                      </Fact>
+                    )}
+                    {sale.verification_status && (
+                      <Fact label={t("crm.columns.verification")}>
+                        <SaleVerification status={sale.verification_status} />
+                      </Fact>
+                    )}
+                    <Fact label={t("crm.figures.receivables")}>
                       {sale.receivable_amount === null ? (
                         t("crm.sales.notVerifiable")
                       ) : (
                         <Money value={sale.receivable_amount} currency={sale.currency} />
                       )}
-                    </Item>
+                    </Fact>
                   </>
                 )}
-                {(sale.source_order_status || sale.source_payment_status) && (
-                  <Item label={t("crm.sales.channelStatus")}>
-                    <Ltr>
-                      {[sale.source_order_status, sale.source_payment_status]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </Ltr>
-                  </Item>
-                )}
+                {/* A direct sale's own statuses are the badges above; website codes stay apart. */}
+                {sale.source_system !== NATIVE_SOURCE &&
+                  (sale.source_order_status || sale.source_payment_status) && (
+                    <Fact label={t("crm.sales.channelStatus")}>
+                      <span className="flex flex-wrap gap-x-3 gap-y-1">
+                        {sale.source_order_status && (
+                          <SourceStatusText code={sale.source_order_status} domain="order" />
+                        )}
+                        {sale.source_payment_status && (
+                          <SourceStatusText code={sale.source_payment_status} domain="payment" />
+                        )}
+                      </span>
+                    </Fact>
+                  )}
                 {sale.fulfilment_stage && (
-                  <Item label={t("crm.sales.fulfilment")}>{sale.fulfilment_stage}</Item>
+                  <Fact label={t("crm.sales.fulfilment")}>{sale.fulfilment_stage}</Fact>
                 )}
               </dl>
             </Card>
@@ -478,9 +524,9 @@ export function SaleDetailView({
                     <thead>
                       <tr>
                         <th>{t("crm.columns.product")}</th>
-                        <th>{t("crm.products.quantity")}</th>
-                        <th>{t("crm.sales.unitPrice")}</th>
-                        <th>{t("crm.sales.lineTotal")}</th>
+                        <th className="text-end">{t("crm.products.quantity")}</th>
+                        <th className="text-end">{t("crm.sales.unitPrice")}</th>
+                        <th className="text-end">{t("crm.sales.lineTotal")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -501,13 +547,13 @@ export function SaleDetailView({
                               )}
                             </span>
                           </td>
-                          <td>
+                          <td className="text-end tabular-nums">
                             <Num value={line.quantity ?? null} />
                           </td>
-                          <td>
+                          <td className="text-end whitespace-nowrap">
                             <Money value={line.unit_price} currency={sale.currency} />
                           </td>
-                          <td>
+                          <td className="text-end font-medium whitespace-nowrap">
                             <Money value={line.line_total} currency={sale.currency} />
                           </td>
                         </tr>
@@ -542,16 +588,15 @@ export function SaleDetailView({
                           {t("crm.payments.orderTotalDue")}
                         </span>
                       )}
-                      <PaymentStatusBadge status={payment.payment_status} />
+                      <PaymentRecordStatus row={payment} />
                       <span className="text-fg-muted">{method(payment.method)}</span>
-                      <CollectionBasisBadge basis={payment.verification} />
                     </li>
                   ))}
                 </ul>
               )}
             </Card>
           </div>
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-5">
             {data.contact && (
               <Card title={t("crm.sales.delivery")}>
                 <dl className="space-y-3 text-sm">
@@ -723,15 +768,16 @@ export function PaymentsPage() {
                     <th>{t("crm.columns.reference")}</th>
                     <th>{t("crm.columns.source")}</th>
                     <th>{t("crm.columns.type")}</th>
-                    <th>{t("crm.columns.amount")}</th>
                     <th>{t("crm.columns.status")}</th>
+                    <th>{t("crm.columns.verification")}</th>
                     <th>{t("crm.columns.paymentMethod")}</th>
+                    <th className="text-end">{t("crm.columns.amount")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {query.data.results.map((row) => (
                     <tr key={row.payment_key}>
-                      <td>
+                      <td className="whitespace-nowrap">
                         <RecordLink
                           to={{ kind: "payment", key: row.payment_key }}
                           testId="payment-open"
@@ -754,22 +800,24 @@ export function PaymentsPage() {
                         })}
                       </td>
                       <td>
+                        <PaymentRecordStatus row={row} withBasis={false} />
+                      </td>
+                      <td>
+                        {row.source_system !== NATIVE_SOURCE && row.verification ? (
+                          <CollectionBasisBadge basis={row.verification} />
+                        ) : (
+                          <span className="text-fg-muted">—</span>
+                        )}
+                      </td>
+                      <td>{method(row.method)}</td>
+                      <td className="text-end font-medium whitespace-nowrap">
                         <Money value={row.amount} currency={row.currency} />
                         {row.amount_basis === "order_total_due" && (
-                          <span className="block text-xs text-fg-muted">
+                          <span className="block text-xs font-normal text-fg-muted">
                             {t("crm.payments.orderTotalDue")}
                           </span>
                         )}
                       </td>
-                      <td>
-                        <PaymentStatusBadge status={row.payment_status} />
-                        {row.verification && (
-                          <span className="mt-1 block">
-                            <CollectionBasisBadge basis={row.verification} />
-                          </span>
-                        )}
-                      </td>
-                      <td>{method(row.method)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -831,8 +879,7 @@ export function PaymentDetailView({ paymentKey }: { paymentKey: string }) {
             title={
               <span className="flex flex-wrap items-center gap-2">
                 <ChannelBadge code={payment.channel_code} source={payment.source_system} />
-                <PaymentStatusBadge status={payment.payment_status} />
-                <CollectionBasisBadge basis={payment.verification} />
+                <PaymentRecordStatus row={payment} />
                 {payment.is_test && <TestBadge />}
               </span>
             }
@@ -868,9 +915,9 @@ export function PaymentDetailView({ paymentKey }: { paymentKey: string }) {
               ) : (
                 <Item label={t("crm.payments.countedCollected")}>{yesNo(payment.collected)}</Item>
               )}
-              {payment.source_status && (
+              {payment.source_status && payment.source_system !== NATIVE_SOURCE && (
                 <Item label={t("crm.sales.channelStatus")}>
-                  <Ltr>{payment.source_status}</Ltr>
+                  <SourceStatusText code={payment.source_status} domain="payment" />
                 </Item>
               )}
               {payment.reference && (
@@ -902,8 +949,14 @@ export function PaymentDetailView({ paymentKey }: { paymentKey: string }) {
                 <Item label={t("crm.columns.status")}>
                   <span className="flex flex-wrap gap-1">
                     <FinancialClassBadge value={sale.financial_class} source={sale.source_system} />
-                    {sale.order_status && <OrderStatusBadge status={sale.order_status} />}
-                    {sale.payment_status && <PaymentStatusBadge status={sale.payment_status} />}
+                    {/* A direct sale's own statuses are on its order page: the unified ones
+                        ("Completed", "Unpaid") would misdescribe it here. */}
+                    {sale.source_system !== NATIVE_SOURCE && sale.order_status && (
+                      <OrderStatusBadge status={sale.order_status} />
+                    )}
+                    {sale.source_system !== NATIVE_SOURCE && sale.payment_status && (
+                      <PaymentStatusBadge status={sale.payment_status} />
+                    )}
                     {sale.is_suspected_test && <TestBadge suspected />}
                   </span>
                 </Item>
@@ -964,8 +1017,7 @@ export function PaymentDetailView({ paymentKey }: { paymentKey: string }) {
                       })}
                     </span>
                     <Money value={row.amount} currency={row.currency} />
-                    <PaymentStatusBadge status={row.payment_status} />
-                    <CollectionBasisBadge basis={row.verification} />
+                    <PaymentRecordStatus row={row} />
                   </li>
                 ))}
               </ul>
@@ -1284,7 +1336,7 @@ export function ReportsPage() {
                     <span className="flex flex-wrap gap-1">
                       <FinancialClassBadge value={row.financial_class} />
                       <OrderStatusBadge status={row.order_status} />
-                      <PaymentStatusBadge status={row.payment_status} />
+                      <UnifiedPaymentStatusBadge status={row.payment_status} />
                     </span>
                     <ReportFigure
                       label={t("crm.reports.byStatus")}

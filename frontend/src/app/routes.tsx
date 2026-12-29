@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { RouteObject } from "react-router";
+import { Navigate, type RouteObject } from "react-router";
 
 import { AccountPage } from "../pages/AccountPages";
 import { AgentWorkspacePage } from "../pages/agent/AgentWorkspacePage";
@@ -16,7 +16,9 @@ import { LoginPage } from "../pages/auth/LoginPage";
 import { MfaSetupPage, MfaVerifyPage } from "../pages/auth/MfaPages";
 import { HomePage } from "../pages/HomePage";
 import { NotFoundPage } from "../pages/NotFoundPage";
-import { FollowUpsSupervisionPage } from "../pages/operations/FollowUpsSupervisionPage";
+import { PaymentsToVerifyPage } from "../pages/finance/PaymentsToVerifyPage";
+import { TeamWorkloadPage } from "../pages/management/TeamWorkloadPage";
+import { MyWorkPage } from "../pages/work/MyWorkPage";
 import { OverviewPage } from "../pages/operations/OverviewPage";
 import { PerformancePage } from "../pages/operations/PerformancePage";
 import { QualityPage } from "../pages/operations/QualityPage";
@@ -31,6 +33,7 @@ import {
   IdentityReviewPage,
   ProductReviewPage,
   TestRecordsPage,
+  UatCleanupPage,
 } from "../pages/crm/ReviewPages";
 import { PaymentsPage, ReportsPage, SaleDetailPage, SalesPage } from "../pages/crm/SalesPages";
 import { OrderCreatePage, OrderDetailPage, OrdersPage } from "../pages/crm/OrdersPages";
@@ -98,6 +101,18 @@ export const routes: RouteObject[] = [
     element: <AppLayout />,
     children: [
       { path: "account", element: <AccountPage /> },
+      // B044: personal operational home (contents follow the user's permissions).
+      { path: "work", element: <MyWorkPage /> },
+      guardedAny(
+        "finance/verify",
+        ["orders.verify_payments", "orders.manage_refunds", "orders.record_payments"],
+        <PaymentsToVerifyPage />,
+      ),
+      guardedAny(
+        "management/team",
+        ["orders.supervise_work", VIEW_OPERATIONS],
+        <TeamWorkloadPage />,
+      ),
       {
         // Technical diagnostics: MFA-verified Super Admins only (enforced by the backend).
         path: "status",
@@ -118,7 +133,12 @@ export const routes: RouteObject[] = [
       guarded("agent/calls", HANDLE_CALLS, <OwnCallHistoryPage />),
       guarded("agent/calls/:callId", HANDLE_CALLS, <OwnCallDetailPage />),
       guarded("operations", VIEW_OPERATIONS, <OverviewPage />),
-      guarded("operations/follow-ups", VIEW_OPERATIONS, <FollowUpsSupervisionPage />),
+      // Follow-up supervision moved into Team workload (B044); the old address keeps working.
+      guarded(
+        "operations/follow-ups",
+        VIEW_OPERATIONS,
+        <Navigate to="/management/team?tab=follow-ups" replace />,
+      ),
       guarded("operations/performance", VIEW_OPERATIONS, <PerformancePage />),
       guarded("operations/quality", VIEW_OPERATIONS, <QualityPage />),
       guarded("operations/recordings", VIEW_OPERATIONS, <RecordingsPage />),
@@ -178,6 +198,7 @@ export const routes: RouteObject[] = [
           guarded("review/products", CRM_REVIEW, <ProductReviewPage />),
           guarded("review/test-records", CRM_REVIEW, <TestRecordsPage />),
           guarded("review/historical", CRM_REVIEW, <HeldHistoricalPage />),
+          guarded("review/cleanup", "business.uat_cleanup", <UatCleanupPage />),
         ],
       },
       {

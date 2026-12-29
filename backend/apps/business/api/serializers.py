@@ -165,6 +165,8 @@ class ProductQuery(ListQuery):
         choices=("in_stock", "out_of_stock", "not_tracked"), required=False, allow_blank=True
     )
     linked = serializers.BooleanField(required=False, allow_null=True, default=None)
+    # Exact master-product filter (B044): listings linked to this master product.
+    master = serializers.UUIDField(required=False, allow_null=True, default=None)
 
 
 class CustomerCreate(serializers.Serializer):

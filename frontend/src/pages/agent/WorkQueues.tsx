@@ -7,7 +7,9 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { CalendarClock, Phone, PhoneMissed } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 
+import { ORDER_PERM, useHasAny } from "../../features/orders/components";
 import { Badge, Button, Card, EmptyState, ErrorAlert, Spinner } from "../../components/ui";
 import {
   type Call,
@@ -190,11 +192,15 @@ export function CallbacksPanel({
 export function FollowUpsPanel({
   canDial,
   onPlaced,
+  telephonyOn = true,
 }: {
   canDial: boolean;
   onPlaced: (call: Call) => unknown;
+  /** False when no telephone service is connected: the Call button is not offered (B044 D6). */
+  telephonyOn?: boolean;
 }) {
   const { t } = useTranslation();
+  const canSell = useHasAny()([ORDER_PERM.manage]);
   const lang = useLang();
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
@@ -232,7 +238,17 @@ export function FollowUpsPanel({
           {rows.map((row) => (
             <li key={row.id} className="rounded-control border border-line p-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-fg">{row.contact_name || "—"}</span>
+                {row.customer_id ? (
+                  <Link
+                    to={`/crm/customers/${row.customer_id}`}
+                    className="ui-link font-medium"
+                    data-testid={`follow-up-customer-${row.id}`}
+                  >
+                    {row.contact_name || t("followUps.openCustomer")}
+                  </Link>
+                ) : (
+                  <span className="font-medium text-fg">{row.contact_name || "—"}</span>
+                )}
                 <span className="flex flex-wrap gap-2">
                   {row.quote_key && <Badge tone="sky">{t("followUps.quoteRequest")}</Badge>}
                   {row.overdue && <Badge tone="red">{t("followUps.overdue")}</Badge>}
@@ -286,13 +302,24 @@ export function FollowUpsPanel({
                 </form>
               ) : (
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button
-                    disabled={busy || !canDial || !row.contact_number}
-                    onClick={() => dial.mutate({ follow_up_id: row.id })}
-                  >
-                    <Phone aria-hidden className="size-4" />
-                    {t("followUps.call")}
-                  </Button>
+                  {telephonyOn && (
+                    <Button
+                      disabled={busy || !canDial || !row.contact_number}
+                      onClick={() => dial.mutate({ follow_up_id: row.id })}
+                    >
+                      <Phone aria-hidden className="size-4" />
+                      {t("followUps.call")}
+                    </Button>
+                  )}
+                  {canSell && row.customer_id && (
+                    <Link
+                      to={`/crm/workspace?customer=${row.customer_id}&opportunity=${row.id}`}
+                      className={telephonyOn ? "ui-btn-secondary" : "ui-btn-primary"}
+                      data-testid={`follow-up-workspace-${row.id}`}
+                    >
+                      {t("followUps.openWorkspace")}
+                    </Link>
+                  )}
                   <Button variant="secondary" disabled={busy} onClick={() => done.mutate(row.id)}>
                     {t("followUps.done")}
                   </Button>

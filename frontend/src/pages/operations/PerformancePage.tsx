@@ -44,7 +44,7 @@ export function PerformancePage() {
   const drill = useDrill();
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader title={t("performance.title")} description={t("performance.subtitle")} />
       <Card>
         <form

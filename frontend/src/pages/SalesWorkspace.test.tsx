@@ -666,9 +666,7 @@ describe("languages (journey 14)", () => {
     mockApi(FULL, api(context()), "ar");
     renderApp(`/crm/workspace?customer=${CUSTOMER_ID}`);
     expect(await screen.findByRole("heading", { name: "مساحة عمل المبيعات" })).toBeInTheDocument();
-    expect(screen.getByTestId("ws-outcome-order").closest("label")).toHaveTextContent(
-      "تأكيد الشراء",
-    );
+    expect(screen.getByTestId("ws-outcome-order").closest("label")).toHaveTextContent("إنشاء طلب");
     expect(document.documentElement.dir).toBe("rtl");
   });
 });

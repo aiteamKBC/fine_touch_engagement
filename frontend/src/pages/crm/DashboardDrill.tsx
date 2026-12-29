@@ -30,9 +30,7 @@ import {
   DateText,
   Money,
   Num,
-  OrderStatusBadge,
   Pagination,
-  PaymentStatusBadge,
   StageBadge,
   TestBadge,
   useBilingual,
@@ -50,7 +48,15 @@ import { AuditEventView } from "../admin/AuditPage";
 import { UserDetailView } from "../admin/UsersPages";
 import { CallDrawerView, CallsDrill } from "../calls/CallHistoryPages";
 import { FinancialClassBadge, Incomplete } from "../../features/crm/finance";
-import { CollectionBasisBadge } from "../../features/crm/OrderFinancial";
+import {
+  CollectionBasisBadge,
+  NATIVE_SOURCE,
+  PaymentRecordStatus,
+  SaleOrderStatusBadge,
+  SalePaymentStatusBadge,
+  SaleVerification,
+  SourceStatusText,
+} from "../../features/crm/OrderFinancial";
 import { CustomerDetailView } from "./CustomersPages";
 import { ProductDetailView } from "./ProductsPages";
 import { OpportunityDetailView, QuoteDetailView } from "./QuotesPages";
@@ -305,7 +311,7 @@ function DrillContent({ target }: { target: DrillTarget }) {
 function SummaryBar({ children }: { children: ReactNode }) {
   return (
     <div
-      className="mb-4 flex flex-wrap items-baseline gap-x-6 gap-y-2 rounded-card border border-line bg-surface-2/60 px-4 py-3 text-sm"
+      className="mb-3 flex flex-wrap items-baseline gap-x-6 gap-y-2 rounded-card border border-line bg-surface-2/60 px-4 py-3 text-sm"
       data-testid="drill-summary"
     >
       {children}
@@ -446,23 +452,29 @@ function SalesDrill({
                   </td>
                   <td>
                     <span className="flex flex-wrap gap-1">
-                      {row.channel_code ? (
-                        <OrderStatusBadge status={row.order_status} />
+                      {row.channel_code || row.source_system === NATIVE_SOURCE ? (
+                        <SaleOrderStatusBadge sale={row} />
                       ) : (
                         <FinancialClassBadge
                           value={row.financial_class}
                           source={row.source_system}
                         />
                       )}
-                      <PaymentStatusBadge status={row.payment_status} />
+                      <SalePaymentStatusBadge sale={row} />
+                      <SaleVerification status={row.verification_status} />
                     </span>
-                    {(row.source_order_status || row.source_payment_status) && (
-                      <p className="mt-1 text-xs text-fg-muted" dir="ltr">
-                        {[row.source_order_status, row.source_payment_status]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    )}
+                    {/* Website codes as recorded there; a direct sale's statuses are the badges. */}
+                    {row.source_system !== NATIVE_SOURCE &&
+                      (row.source_order_status || row.source_payment_status) && (
+                        <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-fg-muted">
+                          {row.source_order_status && (
+                            <SourceStatusText code={row.source_order_status} domain="order" />
+                          )}
+                          {row.source_payment_status && (
+                            <SourceStatusText code={row.source_payment_status} domain="payment" />
+                          )}
+                        </p>
+                      )}
                     {row.payment_method && (
                       <p className="text-xs text-fg-muted">{method(row.payment_method)}</p>
                     )}
@@ -531,14 +543,14 @@ function PaymentsDrill({
         </SummaryBar>
       )}
       {params.basis === "net" && (data?.summary.returned_without_refund_record ?? 0) > 0 && (
-        <p className="ui-hint mb-4">
+        <p className="ui-hint mb-3">
           {t("crm.financeNotes.returnedWithoutRefund", {
             count: data?.summary.returned_without_refund_record,
           })}
         </p>
       )}
       {toVerify && (data?.summary.payments_to_verify_without_amount ?? 0) > 0 && (
-        <p className="ui-hint mb-4" data-testid="to-verify-without-amount">
+        <p className="ui-hint mb-3" data-testid="to-verify-without-amount">
           {t("crm.financeNotes.paidWithoutAmount", {
             count: data?.summary.payments_to_verify_without_amount,
           })}
@@ -585,8 +597,8 @@ function PaymentsDrill({
                     <p className="text-xs text-fg-muted">{method(row.method)}</p>
                   </td>
                   <td>
-                    <PaymentStatusBadge status={row.payment_status} />
-                    {row.verification && (
+                    <PaymentRecordStatus row={row} withBasis={false} />
+                    {row.verification && row.source_system !== NATIVE_SOURCE && (
                       <p className="mt-1">
                         <CollectionBasisBadge basis={row.verification} />
                       </p>
@@ -625,7 +637,7 @@ function BuyersDrill({
   const data = query.data;
   return (
     <div>
-      <p className="ui-hint mb-4">
+      <p className="ui-hint mb-3">
         {params.product ? t("crm.product360.buyersHint") : t("crm.drill.buyersHint")}
       </p>
       {data && (
@@ -701,7 +713,7 @@ function ContactsDrill({
   const data = query.data;
   return (
     <div>
-      <p className="ui-hint mb-4">{t("crm.drill.contactsHint")}</p>
+      <p className="ui-hint mb-3">{t("crm.drill.contactsHint")}</p>
       {data && (
         <SummaryBar>
           <SummaryItem label={t("crm.drill.records")}>
@@ -770,7 +782,7 @@ function ProductSalesDrill({
   const productKey = data?.results[0]?.product_key;
   return (
     <div>
-      <p className="ui-hint mb-4">
+      <p className="ui-hint mb-3">
         {params.product ? t("crm.product360.linesHint") : t("crm.drill.productHint")}
       </p>
       {data && (
@@ -792,7 +804,7 @@ function ProductSalesDrill({
         </SummaryBar>
       )}
       {productKey && !params.product && (
-        <p className="mb-4 text-sm">
+        <p className="mb-3 text-sm">
           <RecordLink to={{ kind: "product", key: productKey }}>
             {t("crm.drill.openProduct")}
           </RecordLink>
@@ -857,7 +869,7 @@ function IdentityReviewsDrill({
   const data = query.data;
   return (
     <div>
-      <p className="ui-hint mb-4">{t("crm.review.identitiesHint")}</p>
+      <p className="ui-hint mb-3">{t("crm.review.identitiesHint")}</p>
       {data && (
         <SummaryBar>
           <SummaryItem label={t("crm.drill.openItems")}>
@@ -894,7 +906,7 @@ function ProductReviewsDrill({
   const data = query.data;
   return (
     <div>
-      <p className="ui-hint mb-4">{t("crm.review.productsHint")}</p>
+      <p className="ui-hint mb-3">{t("crm.review.productsHint")}</p>
       {data && (
         <SummaryBar>
           <SummaryItem label={t("crm.drill.proposedMasters")}>

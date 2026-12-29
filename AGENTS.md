@@ -68,6 +68,28 @@ End every task with:
 
 **Unified sales workspace (owner prompts "Next Phase — Unified Sales Workspace" and "Complete the following targeted B043 improvements before release", 2026-12-28; this paragraph approved by the owner in the latter), implemented locally, not committed and not deployed:** ([B043](BRDs/B043-unified-sales-workspace.md), [T031](TDR/T031-unified-sales-workspace-architecture.md)). One screen (`/crm/workspace`) records a whole customer conversation with one of six outcomes (interested, follow-up, quotation, reservation, order, no sale) by calling the existing opportunity, follow-up, quotation, reservation, order and conversion use cases unchanged, in one transaction with the B042 interaction history; it shows catalogue thumbnails from the existing product media, lets an employee recover or discard an unfinished conversation kept in their own browser tab (cleared on save and sign-out), and keeps the signed-in employee as the default responsible employee under the existing assignment rules. No outcome sets a lifecycle stage or records a payment, collection or delivery; purchase stages still come only from the existing B042 evaluation when an order is delivered or completed, inactive until lifecycle activation. One migration is **prepared, not applied**: `orders.0003_sales_interaction`, to be applied after the four B042 migrations; until `business.0008` is applied the workspace refuses to save ([Engineering/schema/sales-workspace.md](Engineering/schema/sales-workspace.md)). Offline backend and frontend tests pass; database-backed tests remain BLOCKED and no browser end-to-end test was run. Still not authorised without separate owner approval: applying `orders.0003` or the B042 migrations, any production use, test transaction or deployment.
 
+**Workflow optimisation and interface redesign (owner prompts "B044 — Complete Business Workflow Optimization & UI/UX Redesign" and "B044 — Final Completion Before Release", 2026-12-28; this paragraph approved by the owner in the latter), implemented locally, not committed and not deployed:** ([B044](BRDs/B044-business-workflow-optimisation-and-interface-redesign.md), [T032](TDR/T032-work-views-navigation-and-presentation-architecture.md)).
+
+The owner confirmed on 2026-12-28 that B042 and B043 are merged, deployed and activated:
+- production HEAD `9fa1a495214cea278c15fb301a3e879e3fa6de5b`, with the five B042/B043 migrations applied;
+- identity reconciliation, lifecycle correction and permanent lifecycle activation, and the historical settlement of 43 sales (353,065.00), are completed;
+- one email ownership conflict remains for manual review.
+
+Those operations must not be repeated, reversed or modified.
+
+B044 is a separate release containing:
+- the My work landing page, payments to verify, team workload;
+- accurate status presentation for direct sales (no calculation changed);
+- telephony-aware screens and the callback reservation guard;
+- workspace handoffs, including caller-to-customer links only for a single active identified customer;
+- the acceptance-test cleanup screen;
+- a Customer 360 unified purchases view with secondary Archive and Merge actions;
+- the B042 phone-owner check on the standalone registration form;
+- the exact master-product, open-only, text and date filters;
+- regrouped navigation and a compact visual pass.
+
+It has no migration and no configuration change. Database-backed tests remain BLOCKED, and no browser test against a live backend was run. Still not authorised without separate owner approval: production deployment, production UAT cleanup, merges or reversals, and production test transactions.
+
 ## 8. Project mechanics
 - Environments, setup, migration procedure and quality commands: [Engineering/ENVIRONMENTS.md](Engineering/ENVIRONMENTS.md). Run all checks that can run before reporting.
 - Workstations are for editing, documentation, Git and review. Environment selection is explicit (`DJANGO_SETTINGS_MODULE`). Use `FTEC_DATABASE_ACCESS=migration` only for `migrate`.

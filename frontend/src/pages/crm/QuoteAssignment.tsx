@@ -15,6 +15,7 @@ import { Alert, Badge, Button, Card, ErrorAlert, fieldErrors } from "../../compo
 import { useLang } from "../../features/calls/components";
 import { assignQuote, type QuoteAssignmentState } from "../../features/crm/api";
 import { listOperationsAgents } from "../../features/operations/api";
+import { FormActions } from "../../features/orders/components";
 import { businessNowInput, formatDateTime, fromBusinessInput } from "../../lib/format";
 
 const REASON_MAX_LENGTH = 500;
@@ -39,15 +40,19 @@ export function QuoteAssignmentCard({
     <Card title={t("crm.quoteAssignment.title")}>
       <div className="space-y-3 text-sm" data-testid="quote-assignment">
         {assignment ? (
-          <dl className="space-y-2">
-            <div>
-              <dt className="ui-label">{t("crm.quoteAssignment.assignedTo")}</dt>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+            <div className="min-w-0">
+              <dt className="text-xs font-medium text-fg-muted">
+                {t("crm.quoteAssignment.assignedTo")}
+              </dt>
               <dd className="font-medium text-fg" data-testid="quote-owner">
                 {assignment.owner.full_name}
               </dd>
             </div>
-            <div>
-              <dt className="ui-label">{t("crm.quoteAssignment.followUp")}</dt>
+            <div className="min-w-0">
+              <dt className="text-xs font-medium text-fg-muted">
+                {t("crm.quoteAssignment.followUp")}
+              </dt>
               <dd>
                 {assignment.follow_up_done_at ? (
                   <Badge tone="green">{t("crm.quoteAssignment.followUpDone")}</Badge>
@@ -125,7 +130,7 @@ function AssignForm({
   };
   return (
     <form
-      className="space-y-3 rounded-card border border-line p-3"
+      className="space-y-3 rounded-card border border-line bg-surface-2/40 p-3"
       onSubmit={submit}
       noValidate
       data-testid="quote-assign-form"
@@ -133,7 +138,7 @@ function AssignForm({
       <label className="block space-y-1.5">
         <span className="ui-label">{t("crm.quoteAssignment.employee")}</span>
         <select
-          className="ui-select"
+          className="ui-select w-full"
           value={ownerId}
           onChange={(event) => setOwnerId(event.target.value)}
         >
@@ -179,7 +184,10 @@ function AssignForm({
       <p className="ui-hint">{t("crm.quoteAssignment.hint")}</p>
       {save.isError && <ErrorAlert error={save.error} />}
       {save.isSuccess && <Alert tone="success">{t("crm.quoteAssignment.saved")}</Alert>}
-      <div className="flex flex-wrap gap-2">
+      <FormActions>
+        <Button variant="secondary" disabled={save.isPending} onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
         <Button type="submit" disabled={!ready || save.isPending}>
           {save.isPending
             ? t("common.working")
@@ -187,10 +195,7 @@ function AssignForm({
               ? t("crm.quoteAssignment.confirmReassign")
               : t("crm.quoteAssignment.confirmAssign")}
         </Button>
-        <Button variant="secondary" disabled={save.isPending} onClick={onClose}>
-          {t("common.cancel")}
-        </Button>
-      </div>
+      </FormActions>
     </form>
   );
 }

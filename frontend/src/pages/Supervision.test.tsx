@@ -1,7 +1,8 @@
 /**
- * Follow-ups and callbacks for Super Admins (G-2): counts and filters kept in the address,
- * reassign / reschedule (Cairo time) / cancel with a reason, callback release and cancel, access
- * limited to operations staff; and the reason now required to dismiss an identity review (D-05).
+ * Follow-ups and callbacks for Super Admins (G-2, a tab of Team workload since B044): filters
+ * kept in the address, reassign / reschedule (Cairo time) / cancel with a reason, callback
+ * release and cancel, access limited to operations staff; and the reason now required to
+ * dismiss an identity review (D-05).
  * All data here is fictitious; the API is mocked.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -187,7 +188,7 @@ describe("follow-ups and callbacks page (Super Admin)", () => {
       `/crm/customers/${CUSTOMER_ID}`,
     );
     expect(screen.getByTestId("supervision-state-upcoming")).toHaveTextContent("2");
-    expect(screen.getByRole("link", { name: "Follow-ups and callbacks" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Team workload" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByTestId("supervision-state-overdue"));
     await waitFor(() => expect(lastList(sent)?.params.get("state")).toBe("overdue"));
@@ -309,9 +310,7 @@ describe("follow-ups and callbacks page (Super Admin)", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("supervision-follow-ups")).not.toBeInTheDocument(),
     );
-    expect(
-      screen.queryByRole("link", { name: "Follow-ups and callbacks" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Team workload" })).not.toBeInTheDocument();
     expect(sent.some((s) => s.path.startsWith("/api/v1/operations/follow-ups"))).toBe(false);
   });
 
@@ -319,9 +318,7 @@ describe("follow-ups and callbacks page (Super Admin)", () => {
     await i18n.changeLanguage("ar");
     mockApi(user(ADMIN_PERMS, "ar"));
     renderApp("/operations/follow-ups");
-    expect(
-      await screen.findByRole("heading", { name: "المتابعات ومعاودة الاتصال" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "أعباء عمل الفريق" })).toBeInTheDocument();
     const row = await screen.findByTestId("supervision-follow-up-row");
     expect(within(row).getByRole("button", { name: "نقل" })).toBeInTheDocument();
     expect(row).toHaveTextContent("متأخرة");

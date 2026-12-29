@@ -24,7 +24,6 @@ import { AccessError } from "../../features/crm/access";
 import {
   DateText,
   Filters,
-  Item,
   Pagination,
   SearchBox,
   SelectFilter,
@@ -36,6 +35,8 @@ import {
   createCase,
   fetchCase,
   fetchCases,
+  fetchOrder,
+  fetchOrders,
   newRequestKey,
   updateCase,
   useStaff,
@@ -46,46 +47,91 @@ import {
   CodeBadge,
   CustomerName,
   CustomerPicker,
+  Fact,
+  FACTS_CLASS,
+  FormActions,
   History,
   type PickedCustomer,
   PersonName,
+  SALES_DOCUMENT_READERS,
   SelectField,
+  sortActions,
   StaffSelect,
   TextArea,
   TimeText,
   useCustomerName,
   useDeskPermissions,
+  useHasAny,
   useLabel,
   useOptions,
 } from "../../features/orders/components";
+import {
+  ResponsibleFilter,
+  useCanFilterPeople,
+  withCurrentStatus,
+} from "../../features/orders/listFilters";
 import { businessNowInput, fromBusinessInput, toBusinessInput } from "../../lib/format";
 import { pageFrom, useUrlState } from "../../lib/urlState";
 import { BackLink } from "./CustomersPages";
 
 const PAGE_SIZE = 25;
+const UNRESOLVED = "open,in_progress,waiting_customer";
+const ALL_STATUSES = "all";
+
+/**
+ * Link to a case's order labelled with its number ("Order SO-…"). The case lists carry only the
+ * order id, so the number is read from the order (cached per order); employees who cannot open
+ * orders see a plain label.
+ */
+function OrderNumberLink({ orderId, number }: { orderId: string; number?: string | null }) {
+  const { t } = useTranslation();
+  const hasAny = useHasAny();
+  const readable = hasAny(SALES_DOCUMENT_READERS);
+  // The case already carries the order number; the order is only read when it does not.
+  const query = useQuery({
+    queryKey: ["orders", "order", orderId],
+    queryFn: () => fetchOrder(orderId),
+    enabled: readable && !number,
+    staleTime: 60_000,
+  });
+  const known = number ?? query.data?.number;
+  const text = known
+    ? t("orders.cases.orderLabel", { number: known })
+    : t("orders.cases.viewOrder");
+  if (!readable) return <span>{t("orders.cases.order")}</span>;
+  return (
+    <Link to={`/crm/orders/${orderId}`} className="ui-link" data-testid="case-order-link">
+      <bdi>{text}</bdi>
+    </Link>
+  );
+}
 
 export function CasesPage() {
   const { t } = useTranslation();
   const vocabulary = useVocabulary();
   const perms = useDeskPermissions();
   const options = useOptions();
+  // Unresolved cases by default; "All statuses" is an explicit choice kept in the address.
   const { values, update } = useUrlState({
-    status: "",
+    status: UNRESOLVED,
     priority: "",
     overdue: "",
     mine: "",
+    responsible_id: "",
     q: "",
     page: "1",
   });
   const page = pageFrom(values.page);
+  const responsible = useCanFilterPeople() ? values.responsible_id : "";
   const query = useQuery({
-    queryKey: ["orders", "cases", values],
+    queryKey: ["orders", "cases", values, responsible],
     queryFn: () =>
       fetchCases({
-        status: values.status,
+        status: values.status === ALL_STATUSES ? "" : values.status,
         priority: values.priority,
         overdue: values.overdue === "1",
         mine: values.mine === "1",
+        responsible_id: responsible,
         q: values.q,
         page,
         page_size: PAGE_SIZE,
@@ -118,11 +164,15 @@ export function CasesPage() {
             label={t("orders.list.status")}
             value={values.status}
             onChange={(status) => update({ status, page: "1" })}
-            options={[
-              ["", t("common.all")],
-              ["open,in_progress,waiting_customer", t("orders.cases.unresolved")],
-              ...options("caseStatus", vocabulary.data?.case_statuses ?? []),
-            ]}
+            options={withCurrentStatus(
+              values.status,
+              [
+                [UNRESOLVED, t("orders.cases.unresolved")],
+                [ALL_STATUSES, t("orders.common.allStatuses")],
+                ...options("caseStatus", vocabulary.data?.case_statuses ?? []),
+              ],
+              t("orders.list.selectedStatuses"),
+            )}
           />
           <SelectFilter
             label={t("orders.cases.priority")}
@@ -130,6 +180,7 @@ export function CasesPage() {
             onChange={(priority) => update({ priority, page: "1" })}
             options={[
               ["", t("common.all")],
+              ["high,urgent", t("orders.cases.highOrUrgent")],
               ...options("casePriority", vocabulary.data?.case_priorities ?? []),
             ]}
           />
@@ -153,6 +204,12 @@ export function CasesPage() {
               ]}
             />
           )}
+          <ResponsibleFilter
+            people="cases"
+            label={t("orders.cases.owner")}
+            value={values.responsible_id}
+            onChange={(responsible_id) => update({ responsible_id, page: "1" })}
+          />
         </Filters>
         <ErrorAlert error={query.error} />
         {query.isPending && <Spinner />}
@@ -167,6 +224,7 @@ export function CasesPage() {
                     <th>{t("orders.list.number")}</th>
                     <th>{t("orders.cases.subject")}</th>
                     <th>{t("orders.list.customer")}</th>
+                    <th>{t("orders.cases.linkedOrder")}</th>
                     <th>{t("orders.cases.category")}</th>
                     <th>{t("orders.cases.priority")}</th>
                     <th>{t("orders.list.status")}</th>
@@ -193,7 +251,14 @@ export function CasesPage() {
                         </td>
                         <td className="max-w-72 truncate">{row.subject}</td>
                         <td>
-                          <CustomerName customer={row.customer} />
+                          <CustomerName customer={row.customer} drill />
+                        </td>
+                        <td data-testid="case-order">
+                          {row.order_id ? (
+                            <OrderNumberLink orderId={row.order_id} number={row.order_number} />
+                          ) : (
+                            "—"
+                          )}
                         </td>
                         <td>{options("caseCategory", [row.category])[0]?.[1]}</td>
                         <td>
@@ -240,9 +305,11 @@ export function CaseCreatePage() {
   const [params] = useSearchParams();
   const vocabulary = useVocabulary();
   const options = useOptions();
-  const staff = useStaff();
+  const label = useLabel();
+  const perms = useDeskPermissions();
+  const hasAny = useHasAny();
+  const staff = useStaff(perms.supervise_work);
   const prefillCustomer = params.get("customer");
-  const orderId = params.get("order");
   const saleKey = params.get("sale");
   const prefilledName = useCustomerName(prefillCustomer);
   const [picked, setPicked] = useState<PickedCustomer | null>(null);
@@ -251,6 +318,21 @@ export function CaseCreatePage() {
     touched || !prefillCustomer || !prefilledName
       ? picked
       : { id: prefillCustomer, name: prefilledName };
+  // The order is chosen among the chosen customer's orders; changing the customer clears it.
+  const [orderId, setOrderId] = useState(params.get("order") ?? "");
+  const canReadOrders = hasAny(SALES_DOCUMENT_READERS);
+  const customerOrders = useQuery({
+    queryKey: ["orders", "orders", "of-customer", customer?.id ?? null],
+    queryFn: () => fetchOrders({ customer_id: customer?.id ?? "", page_size: 50 }),
+    enabled: canReadOrders && Boolean(customer),
+  });
+  const orderOptions: [string, string][] = (customerOrders.data?.items ?? []).map((row) => [
+    row.id,
+    `${row.number} · ${label("orderStatus", row.status)}`,
+  ]);
+  if (orderId && !orderOptions.some(([id]) => id === orderId)) {
+    orderOptions.unshift([orderId, t("orders.cases.linkedOrder")]);
+  }
   const [requestKey] = useState(newRequestKey);
   const [category, setCategory] = useState("complaint");
   const [priority, setPriority] = useState("normal");
@@ -265,7 +347,7 @@ export function CaseCreatePage() {
         request_key: requestKey,
         customer_id: customer?.id ?? "",
         order_id: orderId || null,
-        sale_key: saleKey || undefined,
+        sale_key: orderId ? undefined : saleKey || undefined,
         category,
         priority,
         subject: subject.trim(),
@@ -299,17 +381,29 @@ export function CaseCreatePage() {
             onChange={(next) => {
               setTouched(true);
               setPicked(next);
+              setOrderId("");
             }}
           />
-          {orderId && (
-            <p className="text-sm">
-              {t("orders.cases.forOrder")}{" "}
-              <Link to={`/crm/orders/${orderId}`} className="ui-link">
-                {t("orders.orders.open")}
-              </Link>
-            </p>
+          {customer && canReadOrders ? (
+            <div className="max-w-xl space-y-1">
+              <SelectField
+                label={t("orders.cases.linkedOrder")}
+                value={orderId}
+                onChange={setOrderId}
+                empty={t("orders.cases.noOrder")}
+                options={orderOptions}
+                testId="case-order-select"
+              />
+              <p className="ui-hint">{t("orders.cases.orderHint")}</p>
+            </div>
+          ) : (
+            orderId && (
+              <p className="text-sm">
+                {t("orders.cases.forOrder")} <OrderNumberLink orderId={orderId} />
+              </p>
+            )
           )}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <SelectField
               label={t("orders.cases.category")}
               value={category}
@@ -322,13 +416,21 @@ export function CaseCreatePage() {
               onChange={setPriority}
               options={options("casePriority", vocabulary.data?.case_priorities ?? [priority])}
             />
-            <StaffSelect
-              label={t("orders.cases.owner")}
-              people={staff.data?.cases ?? []}
-              value={owner}
-              onChange={setOwner}
-              empty={t("orders.form.responsibleSelf")}
-            />
+            {perms.supervise_work ? (
+              <StaffSelect
+                label={t("orders.cases.owner")}
+                people={staff.data?.cases ?? []}
+                value={owner}
+                onChange={setOwner}
+                empty={t("orders.cases.assignToMe")}
+                testId="case-owner"
+              />
+            ) : (
+              <div className="space-y-1.5 text-sm">
+                <p className="ui-label">{t("orders.cases.owner")}</p>
+                <p data-testid="case-owner-self">{t("orders.cases.assignedToYou")}</p>
+              </div>
+            )}
             <Field
               label={t("orders.cases.dueAt")}
               type="datetime-local"
@@ -351,9 +453,13 @@ export function CaseCreatePage() {
           />
           {problem && <Alert>{problem}</Alert>}
           <ActionError error={save.error} />
-          <Button type="submit" disabled={save.isPending} data-testid="case-save">
-            {save.isPending ? t("common.working") : t("orders.cases.create")}
-          </Button>
+          <div className="border-t border-line pt-4">
+            <FormActions>
+              <Button type="submit" disabled={save.isPending} data-testid="case-save">
+                {save.isPending ? t("common.working") : t("orders.cases.create")}
+              </Button>
+            </FormActions>
+          </div>
         </form>
       </Card>
     </div>
@@ -434,6 +540,11 @@ function CaseView({ item }: { item: CaseDetail }) {
       await apply(detail);
     },
   });
+  const staffCases = staff.data?.cases ?? [];
+  const ownerChoices =
+    item.owner && !staffCases.some((person) => person.id === item.owner?.id)
+      ? [item.owner, ...staffCases]
+      : staffCases;
   const textRequired = nextStatus === "resolved" || nextStatus === "cancelled";
   const open = ["open", "in_progress", "waiting_customer"].includes(item.status);
   const changed =
@@ -441,8 +552,8 @@ function CaseView({ item }: { item: CaseDetail }) {
     owner !== (item.owner?.id ?? "") ||
     due !== (item.due_at ? toBusinessInput(item.due_at) : "");
   return (
-    <div className="grid gap-6 xl:grid-cols-3" data-testid="case-detail">
-      <div className="space-y-6 xl:col-span-2">
+    <div className="grid items-start gap-5 xl:grid-cols-3" data-testid="case-detail">
+      <div className="min-w-0 space-y-5 xl:col-span-2">
         <Card
           title={
             <span className="flex flex-wrap items-center gap-2">
@@ -451,46 +562,46 @@ function CaseView({ item }: { item: CaseDetail }) {
             </span>
           }
         >
-          <h3 className="mb-3 text-base font-semibold">{item.subject}</h3>
-          <dl className="ui-dl">
-            <Item label={t("orders.list.customer")}>
+          <h3 className="mb-3 text-base font-semibold break-words">{item.subject}</h3>
+          <dl className={FACTS_CLASS}>
+            <Fact label={t("orders.list.customer")}>
               <CustomerName customer={item.customer} />
-            </Item>
-            <Item label={t("orders.cases.category")}>{label("caseCategory", item.category)}</Item>
-            <Item label={t("orders.cases.owner")}>
+            </Fact>
+            <Fact label={t("orders.cases.category")}>{label("caseCategory", item.category)}</Fact>
+            <Fact label={t("orders.cases.owner")}>
               <PersonName person={item.owner} />
-            </Item>
-            <Item label={t("orders.common.createdBy")}>
+            </Fact>
+            <Fact label={t("orders.common.createdBy")}>
               <PersonName person={item.created_by} />
-            </Item>
-            <Item label={t("orders.list.date")}>
+            </Fact>
+            <Fact label={t("orders.list.date")}>
               <TimeText value={item.created_at} />
-            </Item>
-            <Item label={t("orders.cases.dueAt")}>
+            </Fact>
+            <Fact label={t("orders.cases.dueAt")}>
               <TimeText value={item.due_at} />
-            </Item>
+            </Fact>
             {item.order_id && (
-              <Item label={t("orders.cases.order")}>
-                <Link to={`/crm/orders/${item.order_id}`} className="ui-link">
-                  {t("orders.orders.open")}
-                </Link>
-              </Item>
+              <Fact label={t("orders.cases.order")}>
+                <OrderNumberLink orderId={item.order_id} number={item.order_number} />
+              </Fact>
             )}
             {item.sale_key && !item.order_id && (
-              <Item label={t("orders.cases.sale")}>
+              <Fact label={t("orders.cases.sale")}>
                 <Link to={`/crm/sales/${encodeURIComponent(item.sale_key)}`} className="ui-link">
                   {t("orders.cases.openSale")}
                 </Link>
-              </Item>
+              </Fact>
             )}
             {item.resolved_at && (
-              <Item label={t("orders.cases.resolvedAt")}>
+              <Fact label={t("orders.cases.resolvedAt")}>
                 <DateText value={item.resolved_at} />
-              </Item>
+              </Fact>
             )}
           </dl>
           {item.description && (
-            <p className="mt-4 text-sm whitespace-pre-wrap">{item.description}</p>
+            <p className="mt-4 border-t border-line pt-3 text-sm whitespace-pre-wrap">
+              {item.description}
+            </p>
           )}
           {item.resolution && (
             <div className="mt-4 rounded-card border border-line p-3 text-sm">
@@ -499,9 +610,12 @@ function CaseView({ item }: { item: CaseDetail }) {
             </div>
           )}
           {perms.manage_cases && item.allowed_transitions.length > 0 && (
-            <div className="mt-5 space-y-3 border-t border-line pt-4">
-              <div className="flex flex-wrap gap-2" data-testid="case-transitions">
-                {item.allowed_transitions.map((next) => (
+            <div className="mt-4 space-y-3 border-t border-line pt-4">
+              <div
+                className="flex flex-wrap gap-2 max-sm:[&>*]:flex-1"
+                data-testid="case-transitions"
+              >
+                {sortActions(item.allowed_transitions, ["cancelled"]).map((next) => (
                   <Button
                     key={next}
                     variant={
@@ -523,7 +637,7 @@ function CaseView({ item }: { item: CaseDetail }) {
               </div>
               {nextStatus && (
                 <div
-                  className="space-y-3 rounded-card border border-line p-4"
+                  className="space-y-3 rounded-card border border-line bg-surface-2/40 p-4"
                   data-testid="case-status-form"
                 >
                   <TextArea
@@ -539,18 +653,19 @@ function CaseView({ item }: { item: CaseDetail }) {
                     required={textRequired}
                     testId="case-status-text"
                   />
-                  <div className="flex gap-2">
+                  <FormActions>
+                    <Button variant="secondary" onClick={() => setNextStatus(null)}>
+                      {t("common.cancel")}
+                    </Button>
                     <Button
+                      variant={nextStatus === "cancelled" ? "danger" : "primary"}
                       disabled={status.isPending || (textRequired && !statusText.trim())}
                       onClick={() => status.mutate()}
                       data-testid="case-status-save"
                     >
                       {t(`orders.cases.action.${nextStatus}`)}
                     </Button>
-                    <Button variant="secondary" onClick={() => setNextStatus(null)}>
-                      {t("common.cancel")}
-                    </Button>
-                  </div>
+                  </FormActions>
                 </div>
               )}
               <ActionError error={status.error} />
@@ -559,7 +674,7 @@ function CaseView({ item }: { item: CaseDetail }) {
         </Card>
         <Card title={t("orders.cases.activity")}>
           {perms.manage_cases && (
-            <div className="mb-5 space-y-2">
+            <div className="mb-4 space-y-2 border-b border-line pb-4">
               <TextArea
                 label={t("orders.cases.addNote")}
                 value={note}
@@ -568,14 +683,16 @@ function CaseView({ item }: { item: CaseDetail }) {
                 testId="case-note"
               />
               <ActionError error={addNote.error} />
-              <Button
-                variant="secondary"
-                disabled={!note.trim() || addNote.isPending}
-                onClick={() => addNote.mutate()}
-                data-testid="case-note-save"
-              >
-                {t("orders.cases.saveNote")}
-              </Button>
+              <FormActions>
+                <Button
+                  variant="secondary"
+                  disabled={!note.trim() || addNote.isPending}
+                  onClick={() => addNote.mutate()}
+                  data-testid="case-note-save"
+                >
+                  {t("orders.cases.saveNote")}
+                </Button>
+              </FormActions>
             </div>
           )}
           <History
@@ -599,22 +716,34 @@ function CaseView({ item }: { item: CaseDetail }) {
         </Card>
       </div>
       {perms.manage_cases && open && (
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-5">
           <Card title={t("orders.cases.manage")}>
-            <div className="space-y-4" data-testid="case-edit">
+            <div className="space-y-3" data-testid="case-edit">
               <SelectField
                 label={t("orders.cases.priority")}
                 value={priority}
                 onChange={setPriority}
                 options={options("casePriority", vocabulary.data?.case_priorities ?? [priority])}
               />
-              <StaffSelect
-                label={t("orders.cases.owner")}
-                people={staff.data?.cases ?? (item.owner ? [item.owner] : [])}
-                value={owner}
-                onChange={setOwner}
-                empty={t("orders.cases.noOwner")}
-              />
+              {/* A case always has an owner (the server cannot unassign one): only supervisors
+                  may hand it to another employee. */}
+              {perms.supervise_work ? (
+                <StaffSelect
+                  label={t("orders.cases.owner")}
+                  people={ownerChoices}
+                  value={owner}
+                  onChange={setOwner}
+                  empty={item.owner ? undefined : t("orders.cases.noOwner")}
+                  testId="case-owner"
+                />
+              ) : (
+                <div className="space-y-1 text-sm">
+                  <p className="ui-label">{t("orders.cases.owner")}</p>
+                  <p>
+                    <PersonName person={item.owner} />
+                  </p>
+                </div>
+              )}
               <Field
                 label={t("orders.cases.dueAt")}
                 type="datetime-local"
@@ -622,13 +751,15 @@ function CaseView({ item }: { item: CaseDetail }) {
                 onChange={(event) => setDue(event.target.value)}
               />
               <ActionError error={edit.error} />
-              <Button
-                disabled={!changed || edit.isPending}
-                onClick={() => edit.mutate()}
-                data-testid="case-edit-save"
-              >
-                {t("orders.form.saveChanges")}
-              </Button>
+              <FormActions>
+                <Button
+                  disabled={!changed || edit.isPending}
+                  onClick={() => edit.mutate()}
+                  data-testid="case-edit-save"
+                >
+                  {t("orders.form.saveChanges")}
+                </Button>
+              </FormActions>
             </div>
           </Card>
         </div>

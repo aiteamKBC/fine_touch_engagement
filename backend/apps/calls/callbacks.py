@@ -27,6 +27,23 @@ class CallbackUnavailable(Conflict):
     default_message = "This callback is no longer available."
 
 
+class CallbackTelephonyUnavailable(DomainError):
+    """No telephone service is configured: a callback cannot be dialled, so it is not reserved
+    (B044 D6): an employee never holds work that cannot be completed."""
+
+    status_code = 503
+    code = "telephony_not_configured"
+    default_message = "Telephone calls are not available: no telephony provider is configured."
+
+
+def _require_telephony() -> None:
+    from apps.telephony.registry import get_provider
+    from apps.telephony.unconfigured import PROVIDER_CODE as NOT_CONFIGURED
+
+    if get_provider().code == NOT_CONFIGURED:
+        raise CallbackTelephonyUnavailable()
+
+
 class CallbackAlreadyReserved(Conflict):
     code = "callback_reservation_exists"
     default_message = "Finish or release your current callback first."
@@ -63,6 +80,7 @@ def _lock(callback_id) -> Callback:
 def reserve(agent, callback_id, now: datetime | None = None) -> Callback:
     """Preview: the callback is held for this agent for `callback_reservation_seconds`."""
     now = now or timezone.now()
+    _require_telephony()
     seconds = get_config().callback_reservation_seconds
     try:
         with transaction.atomic():

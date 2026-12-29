@@ -8,7 +8,12 @@ agent sees the prices of the sales they handle). Website sales amounts keep thei
 
 from __future__ import annotations
 
-from django.db.models import Q, QuerySet, Sum
+from datetime import timedelta
+from decimal import Decimal
+
+from django.db.models import F, Q, QuerySet, Sum, Value
+from django.db.models.functions import Coalesce
+from django.utils import timezone
 
 from apps.core.errors import NotFound
 from apps.crm.selectors import customer_group
@@ -19,6 +24,19 @@ from apps.orders import vocabulary as v
 from apps.orders.models import Order, Quotation, Reservation, ServiceCase
 
 MAX_PAGE = 100
+
+# Payment states of a native order (B044 D2): display and filters only, never a financial rule.
+PAYMENT_UNPAID = "unpaid"
+PAYMENT_PARTLY_PAID = "partly_paid"
+PAYMENT_PAID = "paid"
+PAYMENT_AWAITING_VERIFICATION = "awaiting_verification"
+PAYMENT_STATES = (PAYMENT_UNPAID, PAYMENT_PARTLY_PAID, PAYMENT_PAID, PAYMENT_AWAITING_VERIFICATION)
+
+# Validity windows shown as "expiring soon" (display and filters only; expiry rules unchanged).
+QUOTATION_EXPIRING_DAYS = 3
+RESERVATION_EXPIRING_HOURS = 48
+DELIVERY_FILTERS = ("overdue", "today", "exceptions")
+VALIDITY_FILTERS = ("expiring", "past")
 
 
 def _money(value) -> str | None:
@@ -132,12 +150,29 @@ def _filter(
 
 
 # --- quotations -----------------------------------------------------------------------------------
+def _validity(qt: Quotation) -> str | None:
+    """Display state of an open quotation's validity (B044): `past` (a sent quotation whose date
+    has passed: the daily expiry or a decision is pending; same definition as the sales operations
+    count), `expiring` (draft or sent, valid until today or within QUOTATION_EXPIRING_DAYS)."""
+    if qt.valid_until is None:
+        return None
+    today = timezone.localdate()
+    if qt.status == v.Q_SENT and qt.valid_until < today:
+        return "past"
+    if qt.status in (v.Q_DRAFT, v.Q_SENT) and (
+        today <= qt.valid_until <= today + timedelta(days=QUOTATION_EXPIRING_DAYS)
+    ):
+        return "expiring"
+    return None
+
+
 def quotation_summary(qt: Quotation) -> dict:
     return {
         **_base(qt),
         **_totals(qt),
         "revision": qt.revision,
         "valid_until": qt.valid_until,
+        "validity": _validity(qt),
         "sent_at": qt.sent_at,
         "decided_at": qt.decided_at,
     }
@@ -161,8 +196,21 @@ def quotation_detail(qt: Quotation) -> dict:
     }
 
 
-def quotations(user, *, page=1, page_size=25, **filters) -> dict:
+def quotations(user, *, page=1, page_size=25, validity=None, **filters) -> dict:
+    """`validity` (B044 display filter; the daily expiry and its rules are unchanged): `expiring`
+    or `past`, with the definitions of `_validity`, earliest validity date first."""
     qs = _scope(Quotation.objects.select_related("customer", "responsible", "created_by"), user)
+    today = timezone.localdate()
+    if validity == "expiring":
+        qs = qs.filter(
+            status__in=(v.Q_DRAFT, v.Q_SENT),
+            valid_until__gte=today,
+            valid_until__lte=today + timedelta(days=QUOTATION_EXPIRING_DAYS),
+        ).order_by("valid_until", "-created_at")
+    elif validity == "past":
+        qs = qs.filter(status=v.Q_SENT, valid_until__lt=today).order_by(
+            "valid_until", "-created_at"
+        )
     return _page(_filter(qs, user=user, **filters), page, page_size, quotation_summary)
 
 
@@ -199,8 +247,19 @@ def reservation_detail(rs: Reservation) -> dict:
     }
 
 
-def reservations(user, *, page=1, page_size=25, **filters) -> dict:
+def reservations(user, *, page=1, page_size=25, validity=None, **filters) -> dict:
+    """`validity` (B044 display filter): `expiring` (confirmed, held until within
+    RESERVATION_EXPIRING_HOURS), `past` (confirmed, hold time passed: daily expiry pending)."""
     qs = _scope(Reservation.objects.select_related("customer", "responsible", "created_by"), user)
+    now = timezone.now()
+    if validity == "expiring":
+        qs = qs.filter(
+            status=v.R_CONFIRMED,
+            reserved_until__gte=now,
+            reserved_until__lte=now + timedelta(hours=RESERVATION_EXPIRING_HOURS),
+        ).order_by("reserved_until")
+    elif validity == "past":
+        qs = qs.filter(status=v.R_CONFIRMED, reserved_until__lt=now).order_by("reserved_until")
     return _page(_filter(qs, user=user, **filters), page, page_size, reservation_summary)
 
 
@@ -226,6 +285,7 @@ def order_summary(order: Order) -> dict:
         paid, verified = facts["paid"], facts["verified"]
     due = 0 if order.status == v.O_CANCELLED else max(order.total - paid, 0)
     return {
+        **_payment_state(order, paid, verified),
         **_base(order),
         **_totals(order),
         "sale_key": order.sale_key,
@@ -233,11 +293,35 @@ def order_summary(order: Order) -> dict:
         "verified": _money(verified),
         "balance_due": _money(due),
         "scheduled_delivery_date": order.scheduled_delivery_date,
+        "delivery_address": order.delivery_address or None,
         "delivered_at": order.delivered_at,
     }
 
 
-def _payment(payment) -> dict:
+def _payment_state(order: Order, paid, verified) -> dict:
+    """Payment and verification states of a native order, kept apart from its fulfilment status
+    (B044 D2): `unpaid`, `partly_paid` or `paid` from the recorded money (never from the order
+    status), and the recorded amount still awaiting verification by a second employee."""
+    paid = paid or 0
+    verified = verified or 0
+    if order.status == v.O_CANCELLED and paid <= 0:
+        state = None
+    elif paid <= 0:
+        state = PAYMENT_UNPAID
+    elif paid < order.total:
+        state = PAYMENT_PARTLY_PAID
+    else:
+        state = PAYMENT_PAID
+    return {"payment_state": state, "awaiting_verification": _money(max(paid - verified, 0))}
+
+
+def _payment(payment, user=None) -> dict:
+    """One payment record. With `user`: whether that user may verify or void it (B044 P0). A
+    recorded payment is verified by a holder of verify_payments other than the employee who
+    recorded it (segregation of duties; the service and a database CHECK enforce it too)."""
+    recorded_by_me = user is not None and payment.recorded_by_id == getattr(user, "pk", None)
+    may_verify = bool(user is not None and user.has_perm(p.VERIFY_PAYMENTS))
+    open_record = payment.voided_at is None and payment.verified_at is None
     return {
         "id": str(payment.pk),
         "amount": _money(payment.amount),
@@ -256,6 +340,9 @@ def _payment(payment) -> dict:
         "voided_at": payment.voided_at,
         "void_reason": payment.void_reason or None,
         "replaces_id": None if payment.replaces_id is None else str(payment.replaces_id),
+        "recorded_by_me": recorded_by_me,
+        "can_verify": may_verify and open_record and not recorded_by_me,
+        "can_void": may_verify and payment.voided_at is None,
     }
 
 
@@ -309,7 +396,7 @@ def order_detail(order: Order, user) -> dict:
         "lines": [_line(line) for line in order.lines.all()],
         "financial": _balances(order),
         "payments": [
-            _payment(x)
+            _payment(x, user)
             for x in order.payments.select_related(
                 "recorded_by", "verified_by", "voided_by"
             ).order_by("received_at", "id")
@@ -341,20 +428,54 @@ def order_detail(order: Order, user) -> dict:
     }
 
 
-def orders(user, *, page=1, page_size=25, awaiting_fulfilment=False, **filters) -> dict:
+def orders(
+    user,
+    *,
+    page=1,
+    page_size=25,
+    awaiting_fulfilment=False,
+    payment_state=None,
+    delivery=None,
+    sort=None,
+    **filters,
+) -> dict:
+    """Native orders visible to the user. B044 filters (display only, no rule changes):
+    `payment_state` unpaid / partly_paid / paid / awaiting_verification (recorded money not yet
+    verified); `delivery` overdue (awaiting fulfilment, scheduled before today, Cairo) / today /
+    exceptions (failed or postponed delivery); `sort=delivery` (scheduled date, earliest first)."""
     active = Q(payments__voided_at__isnull=True)
+    zero = Value(Decimal("0"))
     qs = _scope(
         Order.objects.select_related("customer", "responsible", "created_by").annotate(
-            paid_sum=Sum("payments__amount", filter=active),
-            verified_sum=Sum(
-                "payments__amount", filter=active & Q(payments__verified_at__isnull=False)
+            paid_sum=Coalesce(Sum("payments__amount", filter=active), zero),
+            verified_sum=Coalesce(
+                Sum("payments__amount", filter=active & Q(payments__verified_at__isnull=False)),
+                zero,
             ),
         ),
         user,
     )
     if awaiting_fulfilment:
         qs = qs.filter(status__in=v.ORDER_AWAITING_FULFILMENT)
-    return _page(_filter(qs, user=user, **filters), page, page_size, order_summary)
+    if payment_state == PAYMENT_UNPAID:
+        qs = qs.exclude(status=v.O_CANCELLED).filter(paid_sum__lte=0)
+    elif payment_state == PAYMENT_PARTLY_PAID:
+        qs = qs.filter(paid_sum__gt=0, paid_sum__lt=F("total"))
+    elif payment_state == PAYMENT_PAID:
+        qs = qs.filter(paid_sum__gt=0, paid_sum__gte=F("total"))
+    elif payment_state == PAYMENT_AWAITING_VERIFICATION:
+        qs = qs.filter(paid_sum__gt=F("verified_sum"))
+    today = timezone.localdate()
+    if delivery == "overdue":
+        qs = qs.filter(status__in=v.ORDER_AWAITING_FULFILMENT, scheduled_delivery_date__lt=today)
+    elif delivery == "today":
+        qs = qs.filter(status__in=v.ORDER_AWAITING_FULFILMENT, scheduled_delivery_date=today)
+    elif delivery == "exceptions":
+        qs = qs.filter(status__in=(v.O_DELIVERY_FAILED, v.O_DELIVERY_POSTPONED))
+    qs = _filter(qs, user=user, **filters)
+    if sort == "delivery":
+        qs = qs.order_by(F("scheduled_delivery_date").asc(nulls_last=True), "-created_at")
+    return _page(qs, page, page_size, order_summary)
 
 
 def order(user, pk) -> Order:
@@ -381,6 +502,8 @@ def case_summary(case: ServiceCase) -> dict:
         "number": case.number,
         "customer": _customer(case.customer),
         "order_id": None if case.order_id is None else str(case.order_id),
+        # B044: shown in the cases list without a request per row.
+        "order_number": None if case.order_id is None else case.order.number,
         "sale_key": case.sale_key or None,
         "category": case.category,
         "priority": case.priority,
@@ -419,15 +542,13 @@ def case_detail(case: ServiceCase) -> dict:
 
 
 def cases(user, *, page=1, page_size=25, priority=None, overdue=False, **filters) -> dict:
-    from django.utils import timezone
-
     qs = _scope(
-        ServiceCase.objects.select_related("customer", "owner", "created_by"),
+        ServiceCase.objects.select_related("customer", "owner", "created_by", "order"),
         user,
         owner_field="owner",
     )
     if priority:
-        qs = qs.filter(priority=priority)
+        qs = qs.filter(priority__in=priority.split(","))
     if overdue:
         qs = qs.filter(status__in=v.CASE_UNRESOLVED, due_at__lt=timezone.now())
     return _page(
@@ -437,7 +558,9 @@ def cases(user, *, page=1, page_size=25, priority=None, overdue=False, **filters
 
 def case(user, pk) -> ServiceCase:
     obj = (
-        ServiceCase.objects.select_related("customer", "owner", "created_by").filter(pk=pk).first()
+        ServiceCase.objects.select_related("customer", "owner", "created_by", "order")
+        .filter(pk=pk)
+        .first()
     )
     return c.require_readable(obj, user, owner_field="owner_id")
 

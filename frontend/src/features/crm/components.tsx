@@ -215,7 +215,7 @@ export function SearchBox({
     return () => window.clearTimeout(timer);
   }, [draft, value, onChange]);
   return (
-    <label className="space-y-1.5 max-sm:w-full">
+    <label className="space-y-1 max-sm:w-full">
       <span className="ui-label">{label}</span>
       <span className="relative block">
         <Search
@@ -246,7 +246,7 @@ export function SelectFilter({
   options: [value: string, label: string][];
 }) {
   return (
-    <label className="space-y-1.5 max-sm:w-full">
+    <label className="space-y-1 max-sm:w-full">
       <span className="ui-label">{label}</span>
       <select
         value={value}
@@ -273,7 +273,7 @@ export function DateFilter({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="space-y-1.5 max-sm:w-full">
+    <label className="space-y-1 max-sm:w-full">
       <span className="ui-label">{label}</span>
       <input
         type="date"
@@ -286,7 +286,7 @@ export function DateFilter({
 }
 
 export function Filters({ children }: { children: ReactNode }) {
-  return <div className="mb-5 flex flex-wrap items-end gap-3">{children}</div>;
+  return <div className="mb-3 flex flex-wrap items-end gap-x-3 gap-y-2">{children}</div>;
 }
 
 export function Pagination({
@@ -309,7 +309,7 @@ export function Pagination({
   const first = (page - 1) * pageSize + 1;
   const last = Math.min(count, page * pageSize);
   return (
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-fg-muted">
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-fg-muted">
       <p className="tabular-nums" data-testid="pagination-summary">
         {t("crm.pagination.range", {
           first: formatNumber(first, lang),
@@ -339,7 +339,7 @@ export function BarList({
 }) {
   const max = Math.max(1, ...items.map((item) => Math.abs(item.value)));
   return (
-    <ul className="space-y-3">
+    <ul className="space-y-2.5">
       {items.map((item) => (
         <li key={item.key} className="space-y-1">
           <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -595,19 +595,22 @@ export function MetricCard({
     <>
       <span className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-fg-muted">{label}</span>
-        {Icon && <Icon aria-hidden className="size-4 text-gold" />}
+        {Icon && <Icon aria-hidden className="size-4 shrink-0 text-gold" />}
       </span>
-      <span className="mt-2 block text-2xl font-semibold text-fg tabular-nums">{value}</span>
+      <span className="mt-1.5 block text-xl leading-tight font-semibold text-fg tabular-nums sm:text-2xl">
+        {value}
+      </span>
       {detail && <span className="mt-1 block text-xs text-fg-muted">{detail}</span>}
       {onOpen && openLabel && (
-        <span className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-walnut group-hover:text-gold">
+        <span className="mt-auto inline-flex items-center gap-1 self-start pt-2 text-xs font-medium text-walnut group-hover:text-gold">
           {openLabel}
           <ChevronRight aria-hidden className="size-3.5 rtl:rotate-180" />
         </span>
       )}
     </>
   );
-  const className = "rounded-card border border-line bg-surface p-4 shadow-card text-start";
+  const className =
+    "flex h-full flex-col rounded-card border border-line bg-surface p-3.5 shadow-card text-start";
   if (!onOpen) {
     return (
       <div className={className} data-testid={testId}>
@@ -620,7 +623,7 @@ export function MetricCard({
       type="button"
       onClick={onOpen}
       data-testid={testId}
-      className={`group block w-full ${className} transition hover:border-gold/60 focus-visible:outline-2 focus-visible:outline-gold`}
+      className={`group w-full ${className} transition hover:border-gold/60 focus-visible:outline-2 focus-visible:outline-gold`}
     >
       {body}
     </button>

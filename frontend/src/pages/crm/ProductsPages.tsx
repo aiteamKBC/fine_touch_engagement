@@ -29,7 +29,6 @@ import {
   ChannelBadge,
   DateText,
   Filters,
-  Item,
   Ltr,
   Money,
   Num,
@@ -47,6 +46,7 @@ import { AccessError } from "../../features/crm/access";
 import { type DrillTarget, RecordLink, useDrill } from "../../features/crm/drill";
 import { BackLink } from "./CustomersPages";
 import { unrecognised } from "../../lib/labels";
+import { Fact, FACTS_CLASS } from "../../features/orders/components";
 
 const PAGE_SIZE = 24;
 
@@ -99,9 +99,64 @@ function AvailabilityBadge({ state }: { state: string | null | undefined }) {
   );
 }
 
+/** Human-readable product category: a known translation, otherwise the words of the code. */
+export function useCategoryLabel() {
+  const { t, i18n } = useTranslation();
+  return (value: string | null | undefined): string => {
+    if (!value) return "";
+    const code = value.trim();
+    const key = `crm.productCategory.${code.toLowerCase()}`;
+    if (i18n.exists(key)) return t(key);
+    const words = code.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    return words.replace(
+      /(^|\s)(\p{Ll})/gu,
+      (_, space: string, letter: string) => `${space}${letter.toUpperCase()}`,
+    );
+  };
+}
+
+/** One products destination: channel listings and the master catalogue as two tabs. */
+export function ProductTabs({ active }: { active: "listings" | "catalogue" }) {
+  const { t } = useTranslation();
+  const tabs = [
+    { key: "listings", to: "/crm/products", label: t("crm.products.tabs.listings") },
+    { key: "catalogue", to: "/crm/catalogue", label: t("crm.products.tabs.catalogue") },
+  ] as const;
+  return (
+    <div className="space-y-2">
+      <nav
+        aria-label={t("crm.nav.products")}
+        className="-mx-1 flex gap-1 overflow-x-auto border-b border-line px-1"
+        data-testid="product-tabs"
+      >
+        {tabs.map((tab) => {
+          const selected = tab.key === active;
+          return (
+            <Link
+              key={tab.key}
+              to={tab.to}
+              aria-current={selected ? "page" : undefined}
+              data-testid={`product-tab-${tab.key}`}
+              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-gold ${
+                selected
+                  ? "border-walnut text-fg"
+                  : "border-transparent text-fg-muted hover:text-fg"
+              }`}
+            >
+              {tab.label}
+            </Link>
+          );
+        })}
+      </nav>
+      <p className="ui-hint">{t("crm.products.tabsHint")}</p>
+    </div>
+  );
+}
+
 export function ProductsPage() {
   const { t } = useTranslation();
   const name = useBilingual();
+  const category = useCategoryLabel();
   const { filters, update, page, setPage, channel } = useListState({
     q: "",
     status: "active",
@@ -109,6 +164,7 @@ export function ProductsPage() {
     is_set: "",
     availability: "",
     linked: "",
+    master: "",
     sort: "name",
   });
   const query = useQuery({
@@ -118,17 +174,25 @@ export function ProductsPage() {
   });
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t("crm.nav.products")}
-        description={t("crm.products.subtitle")}
-        actions={
-          <Link to="/crm/catalogue" className="ui-btn-secondary">
-            <Layers aria-hidden className="size-4" />
-            {t("crm.nav.catalogue")}
-          </Link>
-        }
-      />
+      <PageHeader title={t("crm.nav.products")} description={t("crm.products.subtitle")} />
+      <ProductTabs active="listings" />
       <Card>
+        {filters.master && (
+          <div
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface-2/70 px-3 py-2 text-sm"
+            data-testid="master-filter"
+          >
+            <span>{t("crm.products.masterFilterActive")}</span>
+            <button
+              type="button"
+              className="ui-link"
+              onClick={() => update({ master: "" })}
+              data-testid="master-filter-clear"
+            >
+              {t("crm.products.masterFilterClear")}
+            </button>
+          </div>
+        )}
         <Filters>
           <SearchBox
             label={t("crm.products.search")}
@@ -142,7 +206,7 @@ export function ProductsPage() {
             options={[
               ["", t("common.all")],
               ...(query.data?.facets ?? []).map(
-                (f) => [f.value, `${f.value} (${f.n})`] as [string, string],
+                (f) => [f.value, `${category(f.value)} (${f.n})`] as [string, string],
               ),
             ]}
           />
@@ -206,7 +270,7 @@ export function ProductsPage() {
             <EmptyState icon={Package}>{t("crm.empty.products")}</EmptyState>
           ) : (
             <ul
-              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
+              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
               data-testid="products-grid"
             >
               {query.data.results.map((row) => (
@@ -337,6 +401,7 @@ function Specifications({
   product: ProductDetail["product"];
 }) {
   const { t, i18n } = useTranslation();
+  const category = useCategoryLabel();
   const en = i18n.language === "en";
   const pick = (ar?: string | null, english?: string | null) =>
     plainText(en ? english || ar : ar || english) || null;
@@ -344,7 +409,7 @@ function Specifications({
     [t("crm.products.materials"), pick(detail?.materials_ar, detail?.materials_en)],
     [t("crm.products.dimensions"), pick(detail?.dimensions_ar, detail?.dimensions_en)],
     [t("crm.products.care"), pick(detail?.care_ar, detail?.care_en)],
-    [t("crm.columns.category"), product.product_type || product.category || null],
+    [t("crm.columns.category"), category(product.product_type || product.category) || null],
     [t("crm.products.collection"), product.collection || null],
     [t("crm.products.code"), product.product_code || null],
   ];
@@ -355,18 +420,18 @@ function Specifications({
     [t("crm.products.diameter"), detail?.diameter_cm],
   ].filter(([, v]) => v !== null && v !== undefined) as [string, number][];
   return (
-    <dl className="ui-dl">
+    <dl className={FACTS_CLASS}>
       {rows
         .filter(([, value]) => value)
         .map(([label, value]) => (
-          <Item key={label} label={label}>
+          <Fact key={label} label={label}>
             <span className="whitespace-pre-line">{value}</span>
-          </Item>
+          </Fact>
         ))}
       {sizes.map(([label, value]) => (
-        <Item key={label} label={label}>
+        <Fact key={label} label={label}>
           {t("crm.products.cm", { value })}
-        </Item>
+        </Fact>
       ))}
     </dl>
   );
@@ -406,7 +471,7 @@ export function ProductDetailView({
         : data.detail?.description_ar || data.detail?.description_en,
     );
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {page ? (
         <PageHeader
           title={title}
@@ -418,13 +483,14 @@ export function ProductDetailView({
       <AccessError error={query.error} />
       {query.isPending && <Spinner />}
       {data && (
-        <div className={page ? "grid gap-6 xl:grid-cols-3" : "grid gap-6"}>
-          <div className="space-y-6">
+        <div className={page ? "grid items-start gap-5 xl:grid-cols-3" : "grid gap-5"}>
+          <div className="min-w-0 space-y-5">
             <Card>
               <MediaGallery media={data.media} title={title} />
             </Card>
+            {page && <MasterCard data={data} canReview={can(PERM.review)} />}
           </div>
-          <div className={page ? "space-y-6 xl:col-span-2" : "space-y-6"}>
+          <div className={page ? "min-w-0 space-y-5 xl:col-span-2" : "space-y-5"}>
             <Card
               title={
                 <span className="flex flex-wrap items-center gap-2">
@@ -445,22 +511,24 @@ export function ProductDetailView({
                 </span>
               }
             >
-              <dl className="ui-dl mb-5">
-                <Item label={t("crm.columns.price")}>
+              <dl className={`${FACTS_CLASS} mb-4`}>
+                <Fact label={t("crm.columns.price")}>
                   <PriceRange row={data.product} />
-                </Item>
+                </Fact>
                 {data.product.available_qty !== null && (
-                  <Item label={t("crm.products.quantity")}>
+                  <Fact label={t("crm.products.quantity")}>
                     <Num value={data.product.available_qty} />
-                  </Item>
+                  </Fact>
                 )}
               </dl>
               {description && (
-                <p className="mb-5 text-sm leading-relaxed whitespace-pre-line text-fg">
+                <p className="mb-4 border-t border-line pt-3 text-sm leading-relaxed whitespace-pre-line text-fg">
                   {description}
                 </p>
               )}
-              <Specifications detail={data.detail} product={data.product} />
+              <div className="border-t border-line pt-3">
+                <Specifications detail={data.detail} product={data.product} />
+              </div>
             </Card>
 
             <ProductActivity data={data} />
@@ -473,8 +541,8 @@ export function ProductDetailView({
                       <tr>
                         <th>{t("crm.products.variant")}</th>
                         <th>{t("crm.products.sku")}</th>
-                        <th>{t("crm.columns.price")}</th>
                         <th>{t("crm.columns.availability")}</th>
+                        <th className="text-end">{t("crm.columns.price")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -498,17 +566,17 @@ export function ProductDetailView({
                           </td>
                           <td>{variant.sku ? <Ltr>{variant.sku}</Ltr> : "—"}</td>
                           <td>
-                            <Money value={variant.price} currency={data.product.price_currency} />
-                            {variant.price !== null && (
-                              <CurrencyNotRecorded currency={data.product.price_currency} />
-                            )}
-                          </td>
-                          <td>
                             <AvailabilityBadge state={variant.availability_state} />
                             {variant.available_qty !== null && (
                               <span className="ms-2 text-xs text-fg-muted">
                                 <Num value={variant.available_qty} />
                               </span>
+                            )}
+                          </td>
+                          <td className="text-end whitespace-nowrap">
+                            <Money value={variant.price} currency={data.product.price_currency} />
+                            {variant.price !== null && (
+                              <CurrencyNotRecorded currency={data.product.price_currency} />
                             )}
                           </td>
                         </tr>
@@ -558,7 +626,7 @@ export function ProductDetailView({
               </Card>
             )}
 
-            <MasterCard data={data} canReview={can(PERM.review)} />
+            {!page && <MasterCard data={data} canReview={can(PERM.review)} />}
           </div>
         </div>
       )}
@@ -628,6 +696,15 @@ function MasterCard({ data, canReview }: { data: ProductDetail; canReview: boole
   );
 }
 
+/** The channel listings linked to one master product (exact filter, B044). */
+function masterListingsPath(catalogueKey: string): string {
+  const params = new URLSearchParams({
+    master: catalogueKey.replace(/^master:/, ""),
+    status: "all",
+  });
+  return `/crm/products?${params.toString()}`;
+}
+
 export function CataloguePage() {
   const { t } = useTranslation();
   const name = useBilingual();
@@ -640,6 +717,7 @@ export function CataloguePage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t("crm.nav.catalogue")} description={t("crm.catalogue.subtitle")} />
+      <ProductTabs active="catalogue" />
       <Card>
         <Filters>
           <SearchBox
@@ -661,9 +739,9 @@ export function CataloguePage() {
                     <th>{t("crm.columns.product")}</th>
                     <th>{t("crm.products.kind")}</th>
                     <th>{t("crm.columns.channels")}</th>
-                    <th>{t("crm.catalogue.listings")}</th>
-                    <th>{t("crm.columns.price")}</th>
                     <th>{t("crm.catalogue.identity")}</th>
+                    <th className="text-end">{t("crm.catalogue.listings")}</th>
+                    <th className="text-end">{t("crm.columns.price")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -671,7 +749,13 @@ export function CataloguePage() {
                     <tr key={row.catalogue_key}>
                       <td className="font-medium">
                         {row.is_master ? (
-                          name(row.name_ar, row.name_en)
+                          <Link
+                            to={masterListingsPath(row.catalogue_key)}
+                            className="ui-link"
+                            data-testid="catalogue-master-link"
+                          >
+                            {name(row.name_ar, row.name_en)}
+                          </Link>
                         ) : (
                           <RecordLink to={{ kind: "product", key: row.catalogue_key }}>
                             {name(row.name_ar, row.name_en)}
@@ -691,9 +775,16 @@ export function CataloguePage() {
                         </span>
                       </td>
                       <td>
+                        {row.is_master ? (
+                          <Badge tone="green">{t("crm.catalogue.master")}</Badge>
+                        ) : (
+                          <Badge>{t("crm.catalogue.single")}</Badge>
+                        )}
+                      </td>
+                      <td className="text-end tabular-nums">
                         <Num value={row.listings} />
                       </td>
-                      <td>
+                      <td className="text-end whitespace-nowrap">
                         <PriceRange
                           row={{
                             price_min: row.price_min,
@@ -702,13 +793,6 @@ export function CataloguePage() {
                             price_currency: null,
                           }}
                         />
-                      </td>
-                      <td>
-                        {row.is_master ? (
-                          <Badge tone="green">{t("crm.catalogue.master")}</Badge>
-                        ) : (
-                          <Badge>{t("crm.catalogue.single")}</Badge>
-                        )}
                       </td>
                     </tr>
                   ))}

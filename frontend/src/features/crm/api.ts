@@ -1773,3 +1773,98 @@ export function mergeCustomers(
     { method: "POST", json: input },
   );
 }
+
+// --- acceptance-test cleanup (B042 final decision; B044 screen) ---------------------------------
+/** Reason limits of a cleanup or restore (backend UAT_REASON_MIN / UAT_REASON_MAX). */
+export const UAT_REASON_MIN = 10;
+export const UAT_REASON_MAX = 500;
+
+export type UatRecordKind = "sale" | "quote_request" | "customer";
+export interface UatRecordRef {
+  kind: UatRecordKind;
+  key: string;
+}
+
+const uatIssueSchema = z.object({ kind: z.string(), key: z.string(), code: z.string() });
+export type UatIssue = z.infer<typeof uatIssueSchema>;
+
+export const uatPreviewSchema = z.object({
+  records: z.array(
+    z.looseObject({
+      kind: z.string(),
+      key: z.string(),
+      source_system: text,
+      financial_class: text,
+      net_amount: amount,
+      collected_amount: amount,
+      currency: text,
+      customer_id: nullableUuid,
+      has_opportunity: z.boolean().optional(),
+      status: text,
+      lifecycle_stage: text,
+      unselected_sales: z.number().optional(),
+      unselected_quote_requests: z.number().optional(),
+      engagement_history: z.record(z.string(), z.number()).optional(),
+    }),
+  ),
+  blockers: z.array(uatIssueSchema),
+  warnings: z.array(uatIssueSchema),
+  impact: z.object({
+    sales: int,
+    order_value: amount,
+    confirmed_sales: int,
+    confirmed_sales_value: amount,
+    collected_value: amount,
+    receivables_value: amount,
+    purchases: int,
+    quote_requests: int,
+    customers: int,
+  }),
+  confirmation_token: z.string(),
+});
+export type UatPreview = z.infer<typeof uatPreviewSchema>;
+
+export const uatBatchSchema = z.object({
+  batch_id: z.string(),
+  cleaned_at: z.string(),
+  reason: z.string(),
+  sales: int,
+  quote_requests: int,
+  customers: int,
+  restored: z.boolean(),
+});
+export type UatBatch = z.infer<typeof uatBatchSchema>;
+
+/** Cleanup batches, newest first (empty until the cleanup is installed). */
+export function fetchUatBatches() {
+  return requestJson(`${API}/uat-cleanup/`, z.object({ results: z.array(uatBatchSchema) }));
+}
+
+/** Read-only check of an explicit selection: blockers, warnings, impact and confirmation token. */
+export function previewUatCleanup(records: UatRecordRef[]) {
+  return requestJson(`${API}/uat-cleanup/preview/`, uatPreviewSchema, {
+    method: "POST",
+    json: { records },
+  });
+}
+
+/** Remove the previewed selection from the business figures (nothing is deleted). */
+export function applyUatCleanup(input: {
+  records: UatRecordRef[];
+  reason: string;
+  confirmation_token: string;
+}) {
+  return requestJson(`${API}/uat-cleanup/`, z.looseObject({ batch_id: z.string(), records: int }), {
+    method: "POST",
+    json: input,
+  });
+}
+
+/** Bring one cleanup batch back into the business figures (reason required). */
+export function restoreUatBatch(batchId: string, reason: string) {
+  return requestJson(
+    `${API}/uat-cleanup/${batchId}/restore/`,
+    z.looseObject({ batch_id: z.string(), records: int }),
+    { method: "POST", json: { reason } },
+  );
+}

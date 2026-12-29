@@ -748,3 +748,13 @@ class ProviderEventsView(APIView):
                 }
             )
         )
+
+
+class TelephonyStateView(APIView):
+    """GET agent/telephony/ - whether calls can be placed (B044 D6: the interface hides calling
+    controls while no provider is configured). Same safe summary as the workspace payload."""
+
+    permission_classes = [CanHandleCalls | CanViewOperations]
+
+    def get(self, request: Request) -> Response:
+        return _no_store(Response(_telephony_state()))

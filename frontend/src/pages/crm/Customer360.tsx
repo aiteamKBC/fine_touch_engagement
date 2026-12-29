@@ -19,6 +19,8 @@ import {
   fetchQuotes,
   fetchTimeline,
   type OpportunityRow,
+  type SaleRow,
+  type SalesPage,
 } from "../../features/crm/api";
 import { useChannel } from "../../features/crm/channel";
 import {
@@ -29,14 +31,23 @@ import {
   Num,
   OrderStatusBadge,
   Pagination,
-  PaymentStatusBadge,
+  RemovedFromWebsiteBadge,
   TestBadge,
   useBilingual,
   useCan,
 } from "../../features/crm/components";
 import { RecordLink } from "../../features/crm/drill";
 import { FinancialClassBadge, Incomplete } from "../../features/crm/finance";
-import { CollectionBasisBadge } from "../../features/crm/OrderFinancial";
+import {
+  CollectionBasisBadge,
+  NATIVE_SOURCE,
+  PaymentRecordStatus,
+  SaleOrderStatusBadge,
+  SalePaymentStatusBadge,
+  SaleVerification,
+  SourceStatusText,
+  UnifiedPaymentStatusBadge,
+} from "../../features/crm/OrderFinancial";
 import { CustomerFollowUp } from "./CustomerFollowUp";
 import { useMethodLabel } from "./SalesPages";
 import { unrecognised } from "../../lib/labels";
@@ -176,7 +187,136 @@ function Source({ code, source }: { code: string | null | undefined; source?: st
   );
 }
 
-// --- orders --------------------------------------------------------------------------------------
+// --- purchases -----------------------------------------------------------------------------------
+/**
+ * One row per sale key. The unified sales view already holds every source once — website orders
+ * (`<channel>:…`), historical sales (`historical_import:…`) and direct Engagement Center orders
+ * (`engagement_center:<order id>`, unified.0005) — and maps a merged customer's records to the
+ * surviving customer (unified.0006). Native orders are therefore never fetched a second time from
+ * the sales documents; this guard only protects the screen against a repeated row.
+ */
+export function uniquePurchases(rows: SaleRow[]): SaleRow[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    if (seen.has(row.sale_key)) return false;
+    seen.add(row.sale_key);
+    return true;
+  });
+}
+
+/** Order status: the website's or the direct order's own status, never "Completed" for "Delivered". */
+function PurchaseOrderStatus({ row }: { row: SaleRow }) {
+  const native = row.source_system === NATIVE_SOURCE;
+  if (!row.channel_code && !native) {
+    return <FinancialClassBadge value={row.financial_class} source={row.source_system} />;
+  }
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <SaleOrderStatusBadge sale={row} />
+      {/* The website's own wording (e.g. Delivered) where the unified status groups it. */}
+      {!native && row.source_order_status && (
+        <span className="text-xs text-fg-muted">
+          <SourceStatusText code={row.source_order_status} domain="order" />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Payment status, kept apart from verification:
+ * - an owner-approved historical settlement is shown as such (never as money received now);
+ * - money recorded as paid but not verified is never shown as "Paid";
+ * - a partly paid order is never shown as unpaid (when the amounts are not visible, the grouped
+ *   "Unpaid or partly paid" label is used).
+ */
+function PurchasePaymentStatus({ row }: { row: SaleRow }) {
+  const { t } = useTranslation();
+  const native = row.source_system === NATIVE_SOURCE;
+  const shownStatus = native
+    ? (row.source_payment_status ?? row.payment_status)
+    : row.payment_status;
+  let status: ReactNode;
+  if (row.collection_basis === "historical_settlement") {
+    status = (
+      <>
+        <Badge tone="sky">
+          <span data-testid="purchase-settlement">
+            {t("crm.customer360.purchases.settledHistorical")}
+          </span>
+        </Badge>
+        <span className="text-xs text-fg-muted">
+          {t("crm.customer360.purchases.originalPaymentStatus")}:{" "}
+          {t(`crm.paymentStatus.${row.payment_status}`, {
+            defaultValue: unrecognised(t, row.payment_status),
+          })}
+        </span>
+      </>
+    );
+  } else if (shownStatus === "paid" && row.collection_basis === "recorded_unverified") {
+    status = (
+      <Badge tone="amber">
+        <span data-testid="purchase-recorded-unverified">
+          {t("crm.customer360.purchases.recordedPaidUnverified")}
+        </span>
+      </Badge>
+    );
+  } else if (!native && row.payment_status === "unpaid") {
+    status =
+      row.collected_amount === null ? (
+        <UnifiedPaymentStatusBadge status="unpaid" />
+      ) : row.collected_amount > 0 ? (
+        <Badge tone="amber">
+          <span data-testid="purchase-partly-paid">
+            {t("crm.nativePaymentStatus.partially_paid")}
+          </span>
+        </Badge>
+      ) : (
+        <SalePaymentStatusBadge sale={row} />
+      );
+  } else {
+    status = <SalePaymentStatusBadge sale={row} />;
+  }
+  return (
+    <span className="flex flex-col items-start gap-1" data-testid="purchase-payment">
+      <span className="flex flex-wrap items-center gap-1">
+        {status}
+        {row.collection_basis !== "historical_settlement" && (
+          <SaleVerification status={row.verification_status} />
+        )}
+      </span>
+    </span>
+  );
+}
+
+function PurchasesSummary({ data }: { data: SalesPage }) {
+  const { t } = useTranslation();
+  const summary = data.summary;
+  const parts = [
+    ["websiteOrders", summary.website_orders],
+    ["directOrders", summary.direct_orders],
+    ["historicalSales", summary.historical_sales],
+  ] as const;
+  return (
+    <Summary>
+      <SummaryItem label={t("crm.drill.records")} testId="customer-orders-count">
+        <Num value={data.count} />
+      </SummaryItem>
+      {parts
+        .filter(([, value]) => (value ?? 0) > 0)
+        .map(([key, value]) => (
+          <SummaryItem
+            key={key}
+            label={t(`crm.customer360.purchases.${key}`)}
+            testId={`customer-orders-${key}`}
+          >
+            <Num value={value} />
+          </SummaryItem>
+        ))}
+    </Summary>
+  );
+}
+
 export function CustomerOrders({
   customerId,
   showSales,
@@ -193,88 +333,92 @@ export function CustomerOrders({
     placeholderData: keepPreviousData,
   });
   const data = query.data;
+  const rows = data ? uniquePurchases(data.results) : [];
   return (
-    <div data-testid="customer-orders">
-      {data && data.count > 0 && (
-        <Summary>
-          <SummaryItem label={t("crm.drill.records")} testId="customer-orders-count">
-            <Num value={data.count} />
-          </SummaryItem>
-        </Summary>
-      )}
+    <div className="space-y-3" data-testid="customer-orders">
+      <p className="ui-hint">{t("crm.customer360.purchases.scope")}</p>
+      {data && data.count > 0 && <PurchasesSummary data={data} />}
       <Loading query={query} />
       {data && data.count === 0 && <EmptyState>{t("crm.customer360.noOrders")}</EmptyState>}
-      {data && data.results.length > 0 && (
+      {rows.length > 0 && (
         <div className="ui-table-wrap">
           <table className="ui-table" data-testid="customer-orders-table">
             <thead>
               <tr>
                 <th>{t("crm.columns.reference")}</th>
                 <th>{t("crm.columns.date")}</th>
-                <th>{t("crm.columns.source")}</th>
-                {showSales && <th>{t("crm.columns.amount")}</th>}
-                <th>{t("crm.columns.status")}</th>
-                {showSales && <th>{t("crm.orderFinance.recordedPaid")}</th>}
-                {showSales && <th>{t("crm.figures.outstanding")}</th>}
+                {showSales && <th className="text-end">{t("crm.columns.amount")}</th>}
+                <th>{t("crm.orderFinance.orderStatus")}</th>
+                <th>{t("crm.orderFinance.paymentStatus")}</th>
+                {showSales && <th className="text-end">{t("crm.orderFinance.recordedPaid")}</th>}
+                {showSales && <th className="text-end">{t("crm.figures.outstanding")}</th>}
               </tr>
             </thead>
             <tbody>
-              {data.results.map((row) => (
-                <tr key={row.sale_key} data-testid="customer-order-row">
+              {rows.map((row) => (
+                <tr
+                  key={row.sale_key}
+                  data-testid="customer-order-row"
+                  data-source={row.source_system}
+                >
                   <td>
-                    {/* Order details need the sales permission: agents see the reference only. */}
-                    {showSales ? (
-                      <RecordLink to={{ kind: "sale", key: row.sale_key }}>
-                        <Ltr>{row.source_reference || t("crm.drill.openRecord")}</Ltr>
-                      </RecordLink>
-                    ) : (
-                      <Ltr>{row.source_reference || "—"}</Ltr>
-                    )}
-                    {(row.is_test || row.is_suspected_test) && (
-                      <span className="ms-2">
-                        <TestBadge suspected={!row.is_test} />
+                    <span className="flex flex-col items-start gap-1">
+                      {/* Order details need the sales permission: agents see the reference only. */}
+                      <span className="flex flex-wrap items-center gap-1">
+                        {showSales ? (
+                          <RecordLink to={{ kind: "sale", key: row.sale_key }}>
+                            <Ltr>{row.source_reference || t("crm.drill.openRecord")}</Ltr>
+                          </RecordLink>
+                        ) : (
+                          <Ltr>{row.source_reference || "—"}</Ltr>
+                        )}
+                        {(row.is_test || row.is_suspected_test) && (
+                          <TestBadge suspected={!row.is_test} />
+                        )}
+                        {row.removed_at_source && <RemovedFromWebsiteBadge />}
                       </span>
-                    )}
+                      <Source code={row.channel_code} source={row.source_system} />
+                    </span>
                   </td>
                   <td>
                     <DateText value={row.sale_date} />
                   </td>
-                  <td>
-                    <Source code={row.channel_code} source={row.source_system} />
-                  </td>
                   {showSales && (
-                    <td>
+                    <td className="text-end">
                       <Money value={row.net_amount} currency={row.currency} />
+                      {row.net_amount !== null && !row.currency && (
+                        <p className="text-xs text-fg-muted" data-testid="purchase-no-currency">
+                          {t("crm.customer360.purchases.currencyMissing")}
+                        </p>
+                      )}
                     </td>
                   )}
                   <td>
-                    <span className="flex flex-wrap gap-1">
-                      {row.channel_code ? (
-                        <OrderStatusBadge status={row.order_status} />
-                      ) : (
-                        <FinancialClassBadge
-                          value={row.financial_class}
-                          source={row.source_system}
-                        />
-                      )}
-                      <PaymentStatusBadge status={row.payment_status} />
-                    </span>
+                    <PurchaseOrderStatus row={row} />
+                  </td>
+                  <td>
+                    <PurchasePaymentStatus row={row} />
                     {row.payment_method && (
                       <p className="mt-1 text-xs text-fg-muted">{method(row.payment_method)}</p>
                     )}
                   </td>
                   {showSales && (
-                    <td>
+                    <td className="text-end">
                       <Money value={row.collected_amount} currency={row.currency} />
                       {row.collection_basis && (
                         <p className="mt-1">
                           <CollectionBasisBadge basis={row.collection_basis} />
                         </p>
                       )}
+                      {row.collection_basis === "historical_settlement" && (
+                        <p className="mt-1 text-xs text-fg-muted">
+                          {t("crm.customer360.purchases.settlementNotCash")}
+                        </p>
+                      )}
                     </td>
                   )}
                   {showSales && (
-                    <td>
+                    <td className="text-end">
                       {row.financial_class === "confirmed" ? (
                         <>
                           <Money value={row.receivable_amount} currency={row.currency} />
@@ -310,24 +454,34 @@ export function CustomerPayments({ customerId }: { customerId: string }) {
   });
   const data = query.data;
   const summary = data?.summary;
+  // Collections in more than one currency are never added together into one total.
+  const mixed =
+    !!summary &&
+    !summary.collections_currency &&
+    summary.collections_without_currency === 0 &&
+    summary.gross_collections > 0;
+  const total = (value: number | null | undefined) => (mixed ? null : value);
   return (
-    <div data-testid="customer-payments">
+    <div className="space-y-3" data-testid="customer-payments">
       {summary && (
         <Summary>
           <SummaryItem label={t("crm.figures.grossCollections")} testId="customer-gross">
             <Money
-              value={summary.gross_collections_value}
+              value={total(summary.gross_collections_value)}
               currency={summary.collections_currency}
             />
           </SummaryItem>
           <SummaryItem label={t("crm.figures.confirmedRefunds")} testId="customer-refunds">
             <Money
-              value={summary.confirmed_refunds_value}
+              value={total(summary.confirmed_refunds_value)}
               currency={summary.collections_currency}
             />
           </SummaryItem>
           <SummaryItem label={t("crm.figures.netCollections")} testId="customer-net">
-            <Money value={summary.net_collections_value} currency={summary.collections_currency} />
+            <Money
+              value={total(summary.net_collections_value)}
+              currency={summary.collections_currency}
+            />
           </SummaryItem>
           {summary.payments_to_verify > 0 && (
             <SummaryItem label={t("crm.customer360.toVerify")} testId="customer-to-verify">
@@ -335,6 +489,11 @@ export function CustomerPayments({ customerId }: { customerId: string }) {
             </SummaryItem>
           )}
           <Incomplete reasons={summary.incomplete.net_collections_value} />
+          {mixed && (
+            <p className="w-full text-xs text-fg-muted" data-testid="customer-mixed-currency">
+              {t("crm.customer360.purchases.mixedCurrency")}
+            </p>
+          )}
         </Summary>
       )}
       <Loading query={query} />
@@ -375,12 +534,8 @@ export function CustomerPayments({ customerId }: { customerId: string }) {
                     {row.method && <p className="text-xs text-fg-muted">{method(row.method)}</p>}
                   </td>
                   <td>
-                    <PaymentStatusBadge status={row.payment_status} />
-                    {row.verification && (
-                      <p className="mt-1">
-                        <CollectionBasisBadge basis={row.verification} />
-                      </p>
-                    )}
+                    {/* A payment recorded here is "awaiting verification" until verified. */}
+                    <PaymentRecordStatus row={row} />
                   </td>
                   <td>
                     <Money

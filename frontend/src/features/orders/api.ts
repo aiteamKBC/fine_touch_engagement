@@ -42,7 +42,7 @@ export const personSchema = z.object({ id: z.string(), full_name: z.string() });
 export type Person = z.infer<typeof personSchema>;
 const ref = z.object({ id: z.string(), number: z.string() });
 
-const customerRefSchema = z.object({
+export const customerRefSchema = z.object({
   id: z.string(),
   display_name: z.string().nullable(),
   status: z.string(),
@@ -190,6 +190,8 @@ export const quotationSummarySchema = z.object({
   ...totalsShape,
   revision: int,
   valid_until: text,
+  /** B044: `expiring` (within the validity window) or `past` (date passed, decision pending). */
+  validity: z.enum(["expiring", "past"]).nullable().optional().default(null),
   sent_at: text,
   decided_at: text,
 });
@@ -335,7 +337,12 @@ export const orderSummarySchema = z.object({
   paid: amount,
   verified: amount,
   balance_due: amount,
+  /** B044 D2: payment state from the recorded money, kept apart from the order status. */
+  payment_state: z.enum(["unpaid", "partly_paid", "paid"]).nullable().optional().default(null),
+  /** Recorded money still awaiting verification by a second employee. */
+  awaiting_verification: amount,
   scheduled_delivery_date: text,
+  delivery_address: text,
   delivered_at: text,
 });
 export type OrderSummary = z.infer<typeof orderSummarySchema>;
@@ -358,6 +365,11 @@ export const paymentSchema = z.object({
   voided_at: text,
   void_reason: text,
   replaces_id: text,
+  /** B044: the server's own answer to "may I verify / void this record?" (segregation of
+   * duties: nobody verifies a payment they recorded). */
+  recorded_by_me: z.boolean().optional().default(false),
+  can_verify: z.boolean().optional().default(false),
+  can_void: z.boolean().optional().default(false),
 });
 export type OrderPayment = z.infer<typeof paymentSchema>;
 
@@ -530,6 +542,7 @@ export const caseSummarySchema = z.object({
   number: z.string(),
   customer: customerRefSchema,
   order_id: text,
+  order_number: text,
   sale_key: text,
   category: z.string(),
   priority: z.string(),

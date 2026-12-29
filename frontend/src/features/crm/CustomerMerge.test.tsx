@@ -186,10 +186,10 @@ describe("MergeComparison", () => {
       />,
     );
     expect(screen.getByTestId("merge-blocker-source_already_merged")).toHaveTextContent(
-      "The duplicate record was already combined into another customer.",
+      "The duplicate customer was already merged into another customer.",
     );
     expect(screen.getByTestId("merge-blocker-unexpected_code")).toHaveTextContent(
-      "These records cannot be combined.",
+      "These customers cannot be merged.",
     );
     expect(screen.getByTestId("merge-warning-both_have_website_accounts")).toBeInTheDocument();
   });
@@ -198,7 +198,7 @@ describe("MergeComparison", () => {
     await i18n.changeLanguage("ar");
     renderWithRouter(<MergeComparison preview={preview({ blockers: ["same_customer"] })} />);
     expect(screen.getByTestId("merge-blocker-same_customer")).toHaveTextContent(
-      "اختر سجل عميل مختلفًا.",
+      "اختر عميلًا مختلفًا.",
     );
     expect(screen.getByText("المبيعات السابقة")).toBeInTheDocument();
   });
@@ -235,7 +235,7 @@ describe("merged customer", () => {
     );
     expect(screen.getByTestId("customer-merged")).toHaveTextContent("Kept Customer");
     const history = screen.getByTestId("merge-history");
-    expect(history).toHaveTextContent("Combined from");
+    expect(history).toHaveTextContent("Merged from");
     expect(history).toHaveTextContent("Duplicate Customer");
     expect(history).toHaveTextContent("Same person registered twice");
   });
@@ -408,10 +408,10 @@ describe("IdentityReviewItem", () => {
     expect(screen.queryByRole("button", { name: "Create new customer" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Same customer" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Confirm as test record" })).toBeNull();
-    expect(screen.getByTestId("review-dismiss")).toHaveTextContent("Not a test record");
+    expect(screen.getByTestId("review-dismiss")).toHaveTextContent("Close check");
     await userEvent.setup().click(screen.getByTestId("review-dismiss"));
     await waitFor(() =>
-      expect(screen.getByText("Why is this not a test record?")).toBeInTheDocument(),
+      expect(screen.getByText("Why is this check being closed?")).toBeInTheDocument(),
     );
   });
 });

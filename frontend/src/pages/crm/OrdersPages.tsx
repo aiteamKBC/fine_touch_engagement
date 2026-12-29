@@ -5,7 +5,7 @@
  * never decides a transition or computes a balance itself.
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, ShoppingCart } from "lucide-react";
+import { Pencil, Plus, ShoppingCart, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -23,14 +23,7 @@ import {
   Spinner,
 } from "../../components/ui";
 import { AccessError } from "../../features/crm/access";
-import {
-  Filters,
-  Item,
-  Money,
-  Pagination,
-  SearchBox,
-  SelectFilter,
-} from "../../features/crm/components";
+import { Filters, Money, Pagination, SearchBox, SelectFilter } from "../../features/crm/components";
 import {
   changeOrderStatus,
   fetchOrder,
@@ -48,13 +41,19 @@ import {
   useVocabulary,
 } from "../../features/orders/api";
 import {
+  ActionBar,
   ActionError,
   CodeBadge,
+  CollapsibleCard,
   CustomerName,
+  Fact,
+  FACTS_CLASS,
+  FormActions,
   History,
   LinesTable,
   PersonName,
   SelectField,
+  sortActions,
   TextArea,
   TimeText,
   TotalsBox,
@@ -63,30 +62,89 @@ import {
   useOptions,
 } from "../../features/orders/components";
 import { DateText } from "../../features/crm/components";
-import { businessNowInput, fromBusinessInput } from "../../lib/format";
+import { useLang } from "../../features/calls/components";
+import { businessNowInput, formatMoney, fromBusinessInput } from "../../lib/format";
 import { pageFrom, useUrlState } from "../../lib/urlState";
 import { BackLink } from "./CustomersPages";
+import {
+  ResponsibleFilter,
+  useCanFilterPeople,
+  withCurrentStatus,
+} from "../../features/orders/listFilters";
 import { DocumentForm } from "./DocumentForm";
 import { ReassignControl } from "./SalesDeskShared";
 
 const PAGE_SIZE = 25;
 /** Statuses whose change needs a reason (same list as the server). */
 const REASON_REQUIRED = ["cancelled", "delivery_failed", "delivery_postponed"];
+/** Transitions whose consequences the confirmation explains (B044). */
+const EXPLAINED = ["delivered", "completed", "cancelled", "delivery_failed", "delivery_postponed"];
+const DANGER = ["cancelled", "delivery_failed"];
+
+const PAYMENT_FILTERS = ["unpaid", "partly_paid", "paid", "awaiting_verification"];
+const DELIVERY_FILTERS = ["overdue", "today", "exceptions"];
+
+type OrderFilters = {
+  status: string;
+  mine: string;
+  responsible_id: string;
+  awaiting: string;
+  payment: string;
+  delivery: string;
+  sort: string;
+  q: string;
+  page: string;
+};
+
+/** An edited link never sends an unknown filter value. */
+function sanitizeOrderFilters(values: OrderFilters): OrderFilters {
+  return {
+    ...values,
+    payment: PAYMENT_FILTERS.includes(values.payment) ? values.payment : "",
+    delivery: DELIVERY_FILTERS.includes(values.delivery) ? values.delivery : "",
+    sort: values.sort === "delivery" ? "delivery" : "",
+  };
+}
 
 export function OrdersPage() {
   const { t } = useTranslation();
   const vocabulary = useVocabulary();
   const perms = useDeskPermissions();
   const options = useOptions();
-  const { values, update } = useUrlState({ status: "", mine: "", awaiting: "", q: "", page: "1" });
+  const { values, update } = useUrlState<OrderFilters>(
+    {
+      status: "",
+      mine: "",
+      responsible_id: "",
+      awaiting: "",
+      payment: "",
+      delivery: "",
+      sort: "",
+      q: "",
+      page: "1",
+    },
+    sanitizeOrderFilters,
+  );
   const page = pageFrom(values.page);
+  // Progressive disclosure: the less used filters stay folded unless one of them is in use.
+  const canFilterPeople = useCanFilterPeople();
+  const responsible = canFilterPeople ? values.responsible_id : "";
+  const secondaryActive = Boolean(
+    values.awaiting || values.delivery || values.sort || values.mine || responsible,
+  );
+  const [moreOpen, setMoreOpen] = useState(false);
+  const showMore = moreOpen || secondaryActive;
   const query = useQuery({
-    queryKey: ["orders", "orders", values],
+    queryKey: ["orders", "orders", values, responsible],
     queryFn: () =>
       fetchOrders({
         status: values.status,
         mine: values.mine === "1",
+        responsible_id: responsible,
         awaiting_fulfilment: values.awaiting === "1",
+        payment_state: values.payment,
+        delivery: values.delivery,
+        sort: values.sort,
         q: values.q,
         page,
         page_size: PAGE_SIZE,
@@ -118,30 +176,79 @@ export function OrdersPage() {
             label={t("orders.list.status")}
             value={values.status}
             onChange={(status) => update({ status, page: "1" })}
-            options={[
-              ["", t("common.all")],
-              ...options("orderStatus", vocabulary.data?.order_statuses ?? []),
-            ]}
+            options={withCurrentStatus(
+              values.status,
+              [
+                ["", t("common.all")],
+                ...options("orderStatus", vocabulary.data?.order_statuses ?? []),
+              ],
+              t("orders.list.selectedStatuses"),
+            )}
           />
           <SelectFilter
-            label={t("orders.list.fulfilment")}
-            value={values.awaiting}
-            onChange={(awaiting) => update({ awaiting, page: "1" })}
-            options={[
-              ["", t("common.all")],
-              ["1", t("orders.list.awaitingFulfilment")],
-            ]}
+            label={t("orders.list.payment")}
+            value={values.payment}
+            onChange={(payment) => update({ payment, page: "1" })}
+            options={[["", t("common.all")], ...options("orderPayment", PAYMENT_FILTERS)]}
           />
-          {perms.view_all && (
-            <SelectFilter
-              label={t("orders.list.responsible")}
-              value={values.mine}
-              onChange={(mine) => update({ mine, page: "1" })}
-              options={[
-                ["", t("orders.list.everyone")],
-                ["1", t("orders.list.mine")],
-              ]}
-            />
+          {!secondaryActive && (
+            <Button
+              variant="secondary"
+              aria-expanded={showMore}
+              onClick={() => setMoreOpen((open) => !open)}
+              data-testid="orders-more-filters"
+            >
+              <SlidersHorizontal aria-hidden className="size-4" />
+              {showMore ? t("orders.common.fewerFilters") : t("orders.common.moreFilters")}
+            </Button>
+          )}
+          {showMore && (
+            <>
+              <SelectFilter
+                label={t("orders.list.fulfilment")}
+                value={values.awaiting}
+                onChange={(awaiting) => update({ awaiting, page: "1" })}
+                options={[
+                  ["", t("common.all")],
+                  ["1", t("orders.list.awaitingFulfilment")],
+                ]}
+              />
+              <SelectFilter
+                label={t("orders.list.delivery")}
+                value={values.delivery}
+                onChange={(delivery) => update({ delivery, page: "1" })}
+                options={[
+                  ["", t("common.all")],
+                  ["overdue", t("orders.list.deliveryOverdue")],
+                  ["today", t("orders.list.deliveryToday")],
+                  ["exceptions", t("orders.list.deliveryExceptions")],
+                ]}
+              />
+              <SelectFilter
+                label={t("orders.list.sort")}
+                value={values.sort}
+                onChange={(sort) => update({ sort, page: "1" })}
+                options={[
+                  ["", t("orders.list.sortNewest")],
+                  ["delivery", t("orders.list.sortDelivery")],
+                ]}
+              />
+              {perms.view_all && (
+                <SelectFilter
+                  label={t("orders.list.responsible")}
+                  value={values.mine}
+                  onChange={(mine) => update({ mine, page: "1" })}
+                  options={[
+                    ["", t("orders.list.everyone")],
+                    ["1", t("orders.list.mine")],
+                  ]}
+                />
+              )}
+              <ResponsibleFilter
+                value={values.responsible_id}
+                onChange={(responsible_id) => update({ responsible_id, page: "1" })}
+              />
+            </>
           )}
         </Filters>
         <ErrorAlert error={query.error} />
@@ -154,18 +261,24 @@ export function OrdersPage() {
               <table className="ui-table" data-testid="orders-table">
                 <thead>
                   <tr>
-                    <th>{t("orders.list.number")}</th>
                     <th>{t("orders.list.date")}</th>
+                    <th>{t("orders.list.number")}</th>
                     <th>{t("orders.list.customer")}</th>
                     <th>{t("orders.list.status")}</th>
+                    <th>{t("orders.list.payment")}</th>
+                    <th>{t("orders.list.scheduledDelivery")}</th>
+                    <th>{t("orders.list.deliveryAddress")}</th>
                     <th>{t("orders.list.responsible")}</th>
-                    <th>{t("orders.totals.total")}</th>
-                    <th>{t("orders.financial.balance_due")}</th>
+                    <th className="text-end">{t("orders.totals.total")}</th>
+                    <th className="text-end">{t("orders.financial.balance_due")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {query.data.items.map((row) => (
                     <tr key={row.id}>
+                      <td className="whitespace-nowrap">
+                        <DateText value={row.created_at} />
+                      </td>
                       <td>
                         <Link
                           to={`/crm/orders/${row.id}`}
@@ -176,21 +289,31 @@ export function OrdersPage() {
                         </Link>
                       </td>
                       <td>
-                        <DateText value={row.created_at} />
-                      </td>
-                      <td>
-                        <CustomerName customer={row.customer} />
+                        <CustomerName customer={row.customer} drill />
                       </td>
                       <td>
                         <CodeBadge group="orderStatus" code={row.status} />
                       </td>
+                      <td data-testid="order-payment-state">
+                        {row.payment_state ? (
+                          <CodeBadge group="orderPayment" code={row.payment_state} />
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td>
+                        <DateText value={row.scheduled_delivery_date} />
+                      </td>
+                      <td className="max-w-56 truncate" title={row.delivery_address ?? undefined}>
+                        {row.delivery_address || "—"}
+                      </td>
                       <td>
                         <PersonName person={row.responsible} />
                       </td>
-                      <td>
+                      <td className="text-end whitespace-nowrap">
                         <Money value={row.total} currency={row.currency} />
                       </td>
-                      <td>
+                      <td className="text-end font-medium whitespace-nowrap">
                         <Money value={row.balance_due} currency={row.currency} />
                       </td>
                     </tr>
@@ -272,6 +395,11 @@ function OrderView({ order }: { order: OrderDetail }) {
   const queryClient = useQueryClient();
   const apply = useOrderUpdate(order.id);
   const [confirm, dialog] = useConfirm();
+  /** The action that moves the order to a status ("Mark as shipped", never "Shipped"). */
+  const actionLabel = (next: string) =>
+    t(`orders.orders.action.${next}`, {
+      defaultValue: t("orders.orders.changeStatusTo", { status: label("orderStatus", next) }),
+    });
   const status = useMutation({
     mutationFn: (input: { status: string; reason: string }) =>
       changeOrderStatus(order.id, { ...input, expected_version: order.version }),
@@ -280,10 +408,10 @@ function OrderView({ order }: { order: OrderDetail }) {
   const askStatus = (next: string) => {
     const needsReason = REASON_REQUIRED.includes(next);
     void confirm({
-      title: t("orders.orders.changeStatusTo", { status: label("orderStatus", next) }),
-      message: next === "cancelled" ? t("orders.orders.cancelWarning") : undefined,
-      confirmLabel: label("orderStatus", next),
-      tone: next === "cancelled" ? "danger" : "primary",
+      title: actionLabel(next),
+      message: EXPLAINED.includes(next) ? t(`orders.orders.confirmAction.${next}`) : undefined,
+      confirmLabel: actionLabel(next),
+      tone: DANGER.includes(next) ? "danger" : "primary",
       reason: needsReason ? { label: t("orders.common.reason"), required: true } : undefined,
     }).then((answer) => {
       if (answer.confirmed) status.mutate({ status: next, reason: answer.reason });
@@ -304,8 +432,8 @@ function OrderView({ order }: { order: OrderDetail }) {
   }
   const actionsVisible = perms.manage_orders && order.allowed_transitions.length > 0;
   return (
-    <div className="grid gap-6 xl:grid-cols-3" data-testid="order-detail">
-      <div className="space-y-6 xl:col-span-2">
+    <div className="grid items-start gap-5 xl:grid-cols-3" data-testid="order-detail">
+      <div className="min-w-0 space-y-5 xl:col-span-2">
         <Card
           title={
             <span className="flex flex-wrap items-center gap-2">
@@ -322,73 +450,72 @@ function OrderView({ order }: { order: OrderDetail }) {
             ) : undefined
           }
         >
-          <dl className="ui-dl">
-            <Item label={t("orders.list.customer")}>
+          <dl className={FACTS_CLASS}>
+            <Fact label={t("orders.list.customer")}>
               <CustomerName customer={order.customer} />
-            </Item>
-            <Item label={t("orders.form.salesChannel")}>
-              {label("salesChannel", order.sales_channel)}
-            </Item>
-            <Item label={t("orders.form.responsible")}>
-              <PersonName person={order.responsible} />
-            </Item>
-            <Item label={t("orders.common.createdBy")}>
-              <PersonName person={order.created_by} />
-            </Item>
-            <Item label={t("orders.list.date")}>
+            </Fact>
+            <Fact label={t("orders.list.date")}>
               <TimeText value={order.created_at} />
-            </Item>
-            <Item label={t("orders.form.scheduledDelivery")}>
+            </Fact>
+            <Fact label={t("orders.form.scheduledDelivery")}>
               <DateText value={order.scheduled_delivery_date} />
-            </Item>
-            <Item label={t("orders.form.deliveryAddress")}>
-              <span className="whitespace-pre-wrap">{order.delivery_address || "—"}</span>
-            </Item>
+            </Fact>
             {order.delivered_at && (
-              <Item label={t("orders.orders.deliveredAt")}>
+              <Fact label={t("orders.orders.deliveredAt")}>
                 <TimeText value={order.delivered_at} />
-              </Item>
+              </Fact>
             )}
+            <Fact label={t("orders.form.salesChannel")}>
+              {label("salesChannel", order.sales_channel)}
+            </Fact>
+            <Fact label={t("orders.form.responsible")}>
+              <PersonName person={order.responsible} />
+            </Fact>
+            <Fact label={t("orders.common.createdBy")}>
+              <PersonName person={order.created_by} />
+            </Fact>
             {order.quotation && (
-              <Item label={t("orders.orders.fromQuotation")}>
+              <Fact label={t("orders.orders.fromQuotation")}>
                 <Link to={`/crm/quotations/${order.quotation.id}`} className="ui-link">
                   <bdi dir="ltr">{order.quotation.number}</bdi>
                 </Link>
-              </Item>
+              </Fact>
             )}
             {order.reservation && (
-              <Item label={t("orders.orders.fromReservation")}>
+              <Fact label={t("orders.orders.fromReservation")}>
                 <Link to={`/crm/reservations/${order.reservation.id}`} className="ui-link">
                   <bdi dir="ltr">{order.reservation.number}</bdi>
                 </Link>
-              </Item>
+              </Fact>
             )}
+            <Fact label={t("orders.form.deliveryAddress")} wide>
+              <span className="whitespace-pre-wrap">{order.delivery_address || "—"}</span>
+            </Fact>
             {order.cancel_reason && (
-              <Item label={t("orders.orders.cancelReason")}>{order.cancel_reason}</Item>
+              <Fact label={t("orders.orders.cancelReason")} wide>
+                {order.cancel_reason}
+              </Fact>
             )}
             {order.notes && (
-              <Item label={t("orders.form.notes")}>
+              <Fact label={t("orders.form.notes")} wide>
                 <span className="whitespace-pre-wrap">{order.notes}</span>
-              </Item>
+              </Fact>
             )}
           </dl>
           {actionsVisible && (
-            <div
-              className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4"
-              data-testid="order-transitions"
-            >
-              {order.allowed_transitions.map((next) => (
+            <ActionBar testId="order-transitions">
+              {sortActions(order.allowed_transitions, DANGER).map((next, index) => (
                 <Button
                   key={next}
-                  variant={next === "cancelled" ? "danger" : "secondary"}
+                  variant={DANGER.includes(next) ? "danger" : index === 0 ? "primary" : "secondary"}
                   disabled={status.isPending}
                   onClick={() => askStatus(next)}
                   data-testid={`order-status-${next}`}
                 >
-                  {t("orders.orders.moveTo", { status: label("orderStatus", next) })}
+                  {actionLabel(next)}
                 </Button>
               ))}
-            </div>
+            </ActionBar>
           )}
           <div className="mt-3">
             <ActionError error={status.error} />
@@ -413,7 +540,7 @@ function OrderView({ order }: { order: OrderDetail }) {
         <PaymentsCard order={order} />
         <RefundsCard order={order} />
 
-        <Card title={t("orders.history.title")}>
+        <CollapsibleCard title={t("orders.history.title")} count={order.events.length}>
           <History
             entries={order.events.map((event) => ({
               id: event.id,
@@ -428,9 +555,9 @@ function OrderView({ order }: { order: OrderDetail }) {
               detail: event.reason,
             }))}
           />
-        </Card>
+        </CollapsibleCard>
       </div>
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-5">
         <FinancialPanel order={order} />
         {order.actions.reassign && order.allowed_transitions.length > 0 && (
           <ReassignControl
@@ -493,8 +620,30 @@ const FINANCIAL_KEYS = [
 
 function FinancialPanel({ order }: { order: OrderDetail }) {
   const { t } = useTranslation();
+  const lang = useLang();
+  const awaiting = order.awaiting_verification ?? 0;
   return (
     <Card title={t("orders.financial.title")}>
+      {/* Payment state from the recorded money, kept apart from the fulfilment status. */}
+      <div className="mb-4 space-y-2" data-testid="order-payment-summary">
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-fg-muted">{t("orders.orders.paymentState")}</span>
+          {order.payment_state ? (
+            <CodeBadge group="orderPayment" code={order.payment_state} />
+          ) : (
+            "—"
+          )}
+        </p>
+        {awaiting > 0 && (
+          <p data-testid="order-awaiting-verification">
+            <Badge tone="amber">
+              {t("orders.orders.awaitingVerification", {
+                amount: formatMoney(awaiting, lang, order.currency),
+              })}
+            </Badge>
+          </p>
+        )}
+      </div>
       <dl className="space-y-2 text-sm" data-testid="order-financial">
         {FINANCIAL_KEYS.filter((key) => key in order.financial).map((key) => (
           <div key={key} className="flex justify-between gap-3">
@@ -599,6 +748,7 @@ function PaymentFields({
 function PaymentsCard({ order }: { order: OrderDetail }) {
   const { t } = useTranslation();
   const label = useLabel();
+  const perms = useDeskPermissions();
   const apply = useOrderUpdate(order.id);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<PaymentDraft>(emptyPayment);
@@ -618,6 +768,7 @@ function PaymentsCard({ order }: { order: OrderDetail }) {
     mutationFn: (input: { id: string; note: string }) => verifyPayment(input.id, input.note),
     onSuccess: apply,
   });
+  const mayVerify = order.actions.verify_payments || perms.verify_payments;
   return (
     <Card
       title={t("orders.payments.title")}
@@ -636,7 +787,7 @@ function PaymentsCard({ order }: { order: OrderDetail }) {
     >
       {open && (
         <form
-          className="mb-5 space-y-4 rounded-card border border-line p-4"
+          className="mb-4 space-y-3 rounded-card border border-line bg-surface-2/40 p-4"
           onSubmit={(event) => {
             event.preventDefault();
             record.mutate();
@@ -645,7 +796,10 @@ function PaymentsCard({ order }: { order: OrderDetail }) {
         >
           <PaymentFields draft={draft} onChange={setDraft} idPrefix="payment" />
           <ActionError error={record.error} />
-          <div className="flex gap-2">
+          <FormActions>
+            <Button variant="secondary" onClick={() => setOpen(false)}>
+              {t("common.cancel")}
+            </Button>
             <Button
               type="submit"
               disabled={record.isPending || !draft.amount}
@@ -653,10 +807,7 @@ function PaymentsCard({ order }: { order: OrderDetail }) {
             >
               {record.isPending ? t("common.working") : t("orders.payments.save")}
             </Button>
-            <Button variant="secondary" onClick={() => setOpen(false)}>
-              {t("common.cancel")}
-            </Button>
-          </div>
+          </FormActions>
         </form>
       )}
       <ActionError error={verify.error} />
@@ -707,43 +858,45 @@ function PaymentsCard({ order }: { order: OrderDetail }) {
                     <PersonName person={payment.recorded_by} />
                   </td>
                   <td>
-                    {order.actions.verify_payments && payment.state === "recorded" && (
+                    {/* The server answers whether this employee may verify or void this record
+                        (nobody verifies a payment they recorded). */}
+                    {(payment.can_verify || payment.can_void) && (
                       <span className="flex flex-wrap gap-2">
-                        <Button
-                          variant="secondary"
-                          disabled={verify.isPending}
-                          data-testid="payment-verify"
-                          onClick={() =>
-                            void confirm({
-                              title: t("orders.payments.verify"),
-                              message: t("orders.payments.verifyMessage"),
-                              confirmLabel: t("orders.payments.verify"),
-                              reason: { label: t("orders.payments.verifyNote") },
-                            }).then((answer) => {
-                              if (answer.confirmed)
-                                verify.mutate({ id: payment.id, note: answer.reason });
-                            })
-                          }
-                        >
-                          {t("orders.payments.verify")}
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          onClick={() => setVoiding(payment)}
-                          data-testid="payment-void"
-                        >
-                          {t("orders.payments.void")}
-                        </Button>
+                        {payment.can_verify && (
+                          <Button
+                            variant="secondary"
+                            disabled={verify.isPending}
+                            data-testid="payment-verify"
+                            onClick={() =>
+                              void confirm({
+                                title: t("orders.payments.verify"),
+                                message: t("orders.payments.verifyMessage"),
+                                confirmLabel: t("orders.payments.verify"),
+                                reason: { label: t("orders.payments.verifyNote") },
+                              }).then((answer) => {
+                                if (answer.confirmed)
+                                  verify.mutate({ id: payment.id, note: answer.reason });
+                              })
+                            }
+                          >
+                            {t("orders.payments.verify")}
+                          </Button>
+                        )}
+                        {payment.can_void && (
+                          <Button
+                            variant="secondary"
+                            onClick={() => setVoiding(payment)}
+                            data-testid="payment-void"
+                          >
+                            {t("orders.payments.void")}
+                          </Button>
+                        )}
                       </span>
                     )}
-                    {order.actions.verify_payments && payment.state === "verified" && (
-                      <Button
-                        variant="secondary"
-                        onClick={() => setVoiding(payment)}
-                        data-testid="payment-void"
-                      >
-                        {t("orders.payments.void")}
-                      </Button>
+                    {mayVerify && payment.state === "recorded" && payment.recorded_by_me && (
+                      <p className="mt-1 text-xs text-fg-muted" data-testid="payment-own-note">
+                        {t("orders.payments.ownPayment")}
+                      </p>
                     )}
                   </td>
                 </tr>
@@ -785,6 +938,7 @@ function VoidPaymentForm({
     method: payment.method,
   }));
   const [requestKey] = useState(newRequestKey);
+  const [confirm, dialog] = useConfirm();
   const submit = useMutation({
     mutationFn: () =>
       voidPayment(payment.id, {
@@ -794,7 +948,10 @@ function VoidPaymentForm({
     onSuccess: onDone,
   });
   return (
-    <div className="mt-5 space-y-4 rounded-card border border-line p-4" data-testid="void-form">
+    <div
+      className="mt-4 space-y-3 rounded-card border border-danger/25 p-4"
+      data-testid="void-form"
+    >
       <p className="font-medium">{t("orders.payments.voidTitle")}</p>
       <p className="ui-hint">{t("orders.payments.voidNote")}</p>
       <TextArea
@@ -816,19 +973,29 @@ function VoidPaymentForm({
       </label>
       {replace && <PaymentFields draft={draft} onChange={setDraft} idPrefix="replacement" />}
       <ActionError error={submit.error} />
-      <div className="flex gap-2">
+      <FormActions>
+        <Button variant="secondary" onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
         <Button
           variant="danger"
           disabled={submit.isPending || !reason.trim()}
-          onClick={() => submit.mutate()}
+          onClick={() =>
+            void confirm({
+              title: t("orders.payments.voidTitle"),
+              message: t("orders.payments.voidConfirm"),
+              confirmLabel: t("orders.payments.void"),
+              tone: "danger",
+            }).then((answer) => {
+              if (answer.confirmed) submit.mutate();
+            })
+          }
           data-testid="void-save"
         >
           {t("orders.payments.void")}
         </Button>
-        <Button variant="secondary" onClick={onCancel}>
-          {t("common.cancel")}
-        </Button>
-      </div>
+      </FormActions>
+      {dialog}
     </div>
   );
 }
@@ -902,10 +1069,10 @@ function RefundsCard({ order }: { order: OrderDetail }) {
     >
       {open && (
         <div
-          className="mb-5 space-y-4 rounded-card border border-line p-4"
+          className="mb-4 space-y-3 rounded-card border border-line bg-surface-2/40 p-4"
           data-testid="refund-form"
         >
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field
               label={t("orders.payments.amount")}
               type="number"
@@ -936,17 +1103,17 @@ function RefundsCard({ order }: { order: OrderDetail }) {
             required
           />
           <ActionError error={create.error} />
-          <div className="flex gap-2">
+          <FormActions>
+            <Button variant="secondary" onClick={() => setOpen(false)}>
+              {t("common.cancel")}
+            </Button>
             <Button
               disabled={create.isPending || !amount || !reason.trim()}
               onClick={() => create.mutate()}
             >
               {t("orders.refunds.submit")}
             </Button>
-            <Button variant="secondary" onClick={() => setOpen(false)}>
-              {t("common.cancel")}
-            </Button>
-          </div>
+          </FormActions>
         </div>
       )}
       <ActionError error={move.error} />
