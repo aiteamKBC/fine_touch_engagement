@@ -305,6 +305,8 @@ export const callerSchema = z.object({
       lifecycle_stage: z.string(),
       status: z.string(),
       preferred_language: z.string(),
+      // Set only when the number resolved to one active customer record (B044); else null.
+      customer_id: z.string().nullish(),
     })
     .nullable(),
 });

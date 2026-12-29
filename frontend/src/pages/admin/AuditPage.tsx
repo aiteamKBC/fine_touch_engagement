@@ -2,14 +2,14 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useUrlState } from "../../lib/urlState";
 import { useTranslation } from "react-i18next";
 
-import { Badge, Button, Card, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
+import { Button, Card, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
 import { useSession } from "../../features/auth/api";
 import { useLang } from "../../features/calls/components";
 import { RecordLink, type RecordTarget } from "../../features/crm/drill";
 import { type AuditEvent, listAuditEvents } from "../../features/users/api";
 import { formatDateTime } from "../../lib/format";
-import { AuditTable } from "./UsersPages";
-import { unrecognised } from "../../lib/labels";
+import { auditActionLabel, humanise } from "./auditLabels";
+import { AuditTable, OutcomeBadge } from "./UsersPages";
 
 const ACTION_GROUPS = [
   ["", "all"],
@@ -100,27 +100,72 @@ export function AuditPage() {
   );
 }
 
-/** Readable label for a recorded detail key ("failed_attempts" → "Failed attempts"). */
-function humanise(key: string): string {
-  const text = key.replace(/[_.]+/g, " ").trim();
-  return text.charAt(0).toUpperCase() + text.slice(1);
+type Simple = string | number | boolean | null | undefined;
+
+function isSimple(value: unknown): value is Simple {
+  return value === null || ["string", "number", "boolean", "undefined"].includes(typeof value);
 }
 
-function DetailValue({ value }: { value: unknown }) {
+function SimpleValue({ value }: { value: Simple }) {
   const { t } = useTranslation();
   if (value === null || value === undefined || value === "") return <>—</>;
   if (typeof value === "boolean") return <>{value ? t("common.yes") : t("common.no")}</>;
-  if (typeof value === "string" || typeof value === "number") {
-    return (
+  return (
+    <span dir="auto" className="break-words">
+      {String(value)}
+    </span>
+  );
+}
+
+const fieldLabel = (t: ReturnType<typeof useTranslation>["t"], key: string) =>
+  t(`audit.fields.${key}`, { defaultValue: humanise(key) });
+
+/**
+ * A recorded value: simple values as text, a list of simple values as one line, and an object of
+ * simple values as readable key/value pairs. Only deeper structures stay as raw data, folded away
+ * under "Technical details".
+ */
+function DetailValue({ value }: { value: unknown }) {
+  const { t } = useTranslation();
+  if (isSimple(value)) return <SimpleValue value={value} />;
+  if (Array.isArray(value) && value.every(isSimple)) {
+    return value.length === 0 ? (
+      <>—</>
+    ) : (
       <span dir="auto" className="break-words">
-        {String(value)}
+        {value.map((item) => (item === null || item === undefined ? "—" : String(item))).join(", ")}
       </span>
     );
   }
+  if (!Array.isArray(value) && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.every(([, item]) => isSimple(item))) {
+      return (
+        <dl className="space-y-1 text-sm" data-testid="audit-detail-pairs">
+          {entries.map(([key, item]) => (
+            <div key={key} className="flex flex-wrap gap-x-2">
+              <dt className="text-fg-muted">{fieldLabel(t, key)}:</dt>
+              <dd>
+                <SimpleValue value={item as Simple} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      );
+    }
+  }
   return (
-    <pre dir="ltr" className="overflow-x-auto rounded-control bg-surface-2 p-2 text-xs text-start">
-      {JSON.stringify(value, null, 2)}
-    </pre>
+    <details data-testid="audit-technical">
+      <summary className="cursor-pointer text-sm text-fg-muted">
+        {t("audit.technicalDetails")}
+      </summary>
+      <pre
+        dir="ltr"
+        className="mt-2 overflow-x-auto rounded-control bg-surface-2 p-2 text-xs text-start"
+      >
+        {JSON.stringify(value, null, 2)}
+      </pre>
+    </details>
   );
 }
 
@@ -171,16 +216,8 @@ export function AuditEventView({ event }: { event: AuditEvent }) {
   const details = Object.entries(metadata).filter(([key]) => !key.endsWith("_id"));
   return (
     <div className="space-y-6" data-testid="audit-detail">
-      <h3 className="text-base font-semibold text-fg">
-        {t(`audit.actions.${event.action}`, { defaultValue: humanise(event.action) })}
-      </h3>
-      <Card
-        title={
-          <Badge tone={event.outcome === "success" ? "green" : "red"}>
-            {t(`audit.outcomes.${event.outcome}`, { defaultValue: unrecognised(t, event.outcome) })}
-          </Badge>
-        }
-      >
+      <h3 className="text-base font-semibold text-fg">{auditActionLabel(t, event.action)}</h3>
+      <Card title={<OutcomeBadge outcome={event.outcome} />}>
         <dl className="ui-dl">
           <div>
             <dt>{t("audit.time")}</dt>
@@ -222,7 +259,7 @@ export function AuditEventView({ event }: { event: AuditEvent }) {
           <dl className="ui-dl" data-testid="audit-details">
             {details.map(([key, value]) => (
               <div key={key}>
-                <dt>{t(`audit.fields.${key}`, { defaultValue: humanise(key) })}</dt>
+                <dt>{fieldLabel(t, key)}</dt>
                 <dd>
                   <DetailValue value={value} />
                 </dd>

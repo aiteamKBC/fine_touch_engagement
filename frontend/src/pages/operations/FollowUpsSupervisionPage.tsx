@@ -69,7 +69,7 @@ function usePageParam(name: string) {
 export function FollowUpsSupervisionPage() {
   const { t } = useTranslation();
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader title={t("supervision.title")} description={t("supervision.subtitle")} />
       <TeamFollowUps />
       <TeamCallbacks />
@@ -81,7 +81,7 @@ export function FollowUpsSupervisionPage() {
 // --- follow-ups ----------------------------------------------------------------------------------
 type Action = { id: string; mode: "reassign" | "schedule" | "cancel" } | null;
 
-function TeamFollowUps() {
+export function TeamFollowUps() {
   const { t } = useTranslation();
   const lang = useLang();
   const [params, setParams] = useSearchParams();
@@ -405,7 +405,7 @@ function FollowUpActionForm({
 }
 
 // --- callbacks -----------------------------------------------------------------------------------
-function TeamCallbacks() {
+export function TeamCallbacks() {
   const { t } = useTranslation();
   const lang = useLang();
   const [, setParams] = useSearchParams();

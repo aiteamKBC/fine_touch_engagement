@@ -10,7 +10,7 @@
  * discount ceiling, permissions) and is authoritative; totals shown here are an estimate.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Plus, RotateCcw } from "lucide-react";
+import { ChevronDown, ExternalLink, Plus, RotateCcw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useBlocker, useSearchParams } from "react-router";
@@ -41,6 +41,7 @@ import {
   CodeBadge,
   CustomerPicker,
   emptyCustomLine,
+  FormActions,
   type LineDraft,
   LinesEditor,
   linesToInput,
@@ -59,8 +60,6 @@ import {
 } from "../../features/orders/components";
 import {
   fetchWorkspaceContext,
-  identifyPhone,
-  type IdentifyResult,
   type InterestLine,
   saveWorkspaceOutcome,
   type WorkspaceContext,
@@ -75,7 +74,7 @@ import {
   type StoredDraft,
 } from "../../features/orders/workspaceDraft";
 import { businessNowInput, fromBusinessInput } from "../../lib/format";
-import { validateNewCustomer } from "./CustomersPages";
+import { usePhoneOwnerCheck, validateNewCustomer } from "./CustomersPages";
 
 const HANDLE_CALLS = "calls.handle_calls";
 const CHANNEL_FALLBACK = [
@@ -141,6 +140,10 @@ interface Draft {
   deliveryDate: string;
   /** Responsible employee of a new document ("" = the signed-in employee). */
   responsible: string;
+}
+
+function pick(doc: { id: string; number: string; version: number; status: string }) {
+  return { id: doc.id, number: doc.number, version: doc.version, status: doc.status };
 }
 
 function emptyDraft(customer: PickedCustomer | null = null): Draft {
@@ -242,13 +245,12 @@ function RegisterCustomer({
     email: "",
   });
   const [attempted, setAttempted] = useState(false);
-  const [owner, setOwner] = useState<IdentifyResult | null>(null);
+  const phoneOwner = usePhoneOwnerCheck();
   const problems = attempted ? validateNewCustomer(form) : {};
   const set = (patch: Partial<typeof form>) => {
     setForm((current) => ({ ...current, ...patch }));
-    if ("phone" in patch) setOwner(null);
+    if ("phone" in patch) phoneOwner.clear();
   };
-  const check = useMutation({ mutationFn: (phone: string) => identifyPhone(phone) });
   const create = useMutation({
     mutationFn: () => createCustomer({ ...form, idempotency_key: idempotencyKey }),
     onSuccess: async (result) => {
@@ -271,20 +273,17 @@ function RegisterCustomer({
   const submit = async () => {
     setAttempted(true);
     if (Object.keys(validateNewCustomer(form)).length > 0) return;
-    if (form.phone.trim()) {
-      const found = await check.mutateAsync(form.phone.trim()).catch(() => null);
-      if (found?.customer) {
-        setOwner(found);
-        return;
-      }
-    }
+    if (await phoneOwner.findOwner(form.phone)) return;
     create.mutate();
   };
-  const found = owner?.customer;
+  const found = phoneOwner.owner;
   return (
-    <div className="space-y-4 rounded-card border border-line p-4" data-testid="ws-register">
+    <div
+      className="space-y-3 rounded-card border border-line bg-surface-2/40 p-3"
+      data-testid="ws-register"
+    >
       <p className="ui-label">{t("salesWorkspace.customer.register")}</p>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2">
         <SelectField
           label={t("crm.columns.type")}
           value={form.customer_type}
@@ -360,20 +359,20 @@ function RegisterCustomer({
         </Alert>
       )}
       <ActionError error={create.error} />
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={create.isPending || check.isPending}
-          onClick={() => void submit()}
-          data-testid="ws-register-save"
-        >
-          {create.isPending || check.isPending
-            ? t("common.working")
-            : t("orders.form.saveCustomer")}
-        </Button>
+      <FormActions>
         <Button variant="secondary" onClick={onCancel}>
           {t("common.cancel")}
         </Button>
-      </div>
+        <Button
+          disabled={create.isPending || phoneOwner.checking}
+          onClick={() => void submit()}
+          data-testid="ws-register-save"
+        >
+          {create.isPending || phoneOwner.checking
+            ? t("common.working")
+            : t("orders.form.saveCustomer")}
+        </Button>
+      </FormActions>
     </div>
   );
 }
@@ -442,7 +441,38 @@ function CustomerCard({
 }
 
 // --- what is already open --------------------------------------------------------------------
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  children,
+  count,
+  collapsible = false,
+}: {
+  title: string;
+  children: ReactNode;
+  /** Shown beside the title of a folded section, so the employee knows what it holds. */
+  count?: number;
+  /** Reference sections (recent orders, conversations) start folded to keep the column short. */
+  collapsible?: boolean;
+}) {
+  if (collapsible) {
+    return (
+      <details className="group border-t border-line pt-3">
+        <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 rounded-control focus-visible:outline-2 focus-visible:outline-gold [&::-webkit-details-marker]:hidden">
+          <h3 className="text-sm font-semibold text-fg">
+            {title}
+            {count !== undefined && (
+              <span className="ms-1.5 font-normal text-fg-muted tabular-nums">({count})</span>
+            )}
+          </h3>
+          <ChevronDown
+            aria-hidden
+            className="size-4 shrink-0 text-fg-muted transition-transform group-open:rotate-180"
+          />
+        </summary>
+        <div className="mt-2">{children}</div>
+      </details>
+    );
+  }
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-semibold text-fg">{title}</h3>
@@ -482,7 +512,7 @@ function HistoryPanel({
   const orders = (documents?.orders ?? []).slice(0, 5);
   return (
     <Card title={t("salesWorkspace.context.title")}>
-      <div className="space-y-6" data-testid="ws-history">
+      <div className="space-y-4" data-testid="ws-history">
         <Section title={t("salesWorkspace.context.opportunities")}>
           {context.opportunities.length === 0 ? (
             <p className="ui-hint">{t("salesWorkspace.context.noOpportunities")}</p>
@@ -493,7 +523,7 @@ function HistoryPanel({
                 return (
                   <li
                     key={o.id}
-                    className={`space-y-1.5 rounded-card border p-3 text-sm ${selected ? "border-walnut" : "border-line"}`}
+                    className={`space-y-1.5 rounded-card border p-2.5 text-sm ${selected ? "border-walnut bg-surface-2/50" : "border-line"}`}
                     data-testid={`ws-opportunity-${o.id}`}
                   >
                     <div className="flex flex-wrap items-center gap-2">
@@ -598,7 +628,11 @@ function HistoryPanel({
         )}
 
         {documents && (
-          <Section title={t("salesWorkspace.context.recentOrders")}>
+          <Section
+            title={t("salesWorkspace.context.recentOrders")}
+            count={orders.length}
+            collapsible
+          >
             {orders.length === 0 ? (
               <p className="ui-hint">{t("salesWorkspace.context.noOrders")}</p>
             ) : (
@@ -623,7 +657,11 @@ function HistoryPanel({
           </Section>
         )}
 
-        <Section title={t("salesWorkspace.context.conversations")}>
+        <Section
+          title={t("salesWorkspace.context.conversations")}
+          count={Math.min(context.interactions.length, 5)}
+          collapsible
+        >
           {context.interactions.length === 0 ? (
             <p className="ui-hint">{t("salesWorkspace.context.noConversations")}</p>
           ) : (
@@ -693,7 +731,7 @@ function OpenDocument({
   const path = kind === "quotation" ? "quotations" : "reservations";
   return (
     <li
-      className={`space-y-2 rounded-card border p-3 ${selected ? "border-walnut" : "border-line"}`}
+      className={`space-y-2 rounded-card border p-2.5 ${selected ? "border-walnut bg-surface-2/50" : "border-line"}`}
       data-testid={`ws-document-${id}`}
     >
       <div className="flex flex-wrap items-center gap-3">
@@ -783,11 +821,24 @@ export function SalesWorkspacePage() {
   const userId = me?.id ?? "";
   const staff = useStaff(perms.supervise_work);
   const initialCustomer = params.get("customer");
+  // Context handed over from a call, follow-up, enquiry or document (B044 D4): the customer, the
+  // enquiry to continue, the conversation channel and direction, and a document to convert.
+  // Each is only a starting value: the employee can change it, and the server checks it.
+  const requestedOpportunity = params.get("opportunity");
+  const requestedDocument = params.get("quotation") ?? params.get("reservation");
   // An unfinished conversation of this employee in this tab: offered before anything else.
   const [recovery, setRecovery] = useState(() => readDraft<Partial<Draft>>(userId));
-  const [draft, setDraft] = useState<Draft>(() =>
-    emptyDraft(initialCustomer ? { id: initialCustomer, name: "" } : null),
-  );
+  const [draft, setDraft] = useState<Draft>(() => {
+    const start = emptyDraft(initialCustomer ? { id: initialCustomer, name: "" } : null);
+    const channel = params.get("channel");
+    const direction = params.get("direction");
+    return {
+      ...start,
+      channel: channel && /^[a-z_]{2,32}$/.test(channel) ? channel : start.channel,
+      direction: direction === "inbound" || direction === "outbound" ? direction : start.direction,
+    };
+  });
+  const [documentApplied, setDocumentApplied] = useState(false);
   const [requestKey, setRequestKey] = useState(newRequestKey);
   const [registering, setRegistering] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -807,7 +858,25 @@ export function SalesWorkspacePage() {
   const effectiveCustomerId = data?.customer.id ?? customerId;
   const opportunityId = draft.opportunityChosen
     ? draft.opportunityId
-    : (data?.opportunities.find((o) => o.can_continue)?.id ?? null);
+    : (data?.opportunities.find((o) => o.id === requestedOpportunity && o.can_continue)?.id ??
+      data?.opportunities.find((o) => o.can_continue)?.id ??
+      null);
+  // A quotation or reservation opened "for an order" is selected once its customer's documents
+  // are loaded, only when the existing conversion rule allows it (sent or accepted quotation,
+  // confirmed reservation); otherwise nothing is preselected.
+  if (data && requestedDocument && !documentApplied && can(ORDER_PERM.manage)) {
+    setDocumentApplied(true);
+    const quotation = data.documents?.quotations.find((q) => q.id === requestedDocument);
+    const reservation = data.documents?.reservations.find((r) => r.id === requestedDocument);
+    const target: ConvertTarget | null =
+      quotation && (quotation.status === "sent" || quotation.status === "accepted")
+        ? { kind: "quotation", ...pick(quotation) }
+        : reservation && reservation.status === "confirmed"
+          ? { kind: "reservation", ...pick(reservation) }
+          : null;
+    if (target && !draft.convert)
+      setDraft((current) => ({ ...current, convert: target, outcome: "order" }));
+  }
 
   const dirty = isDirty(draft) && !result;
   const blocker = useBlocker(
@@ -1061,7 +1130,7 @@ export function SalesWorkspacePage() {
   }
 
   return (
-    <div className="space-y-6" data-testid="sales-workspace">
+    <div className="space-y-5" data-testid="sales-workspace">
       <PageHeader
         title={t("salesWorkspace.title")}
         description={t("salesWorkspace.subtitle")}
@@ -1072,8 +1141,10 @@ export function SalesWorkspacePage() {
           </Button>
         }
       />
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-6 lg:col-span-5">
+      {/* Customer and what is already open on the side; the conversation and its outcome get
+          the wider column. One column on phones and tablets. */}
+      <div className="grid items-start gap-5 lg:grid-cols-12">
+        <div className="min-w-0 space-y-5 lg:col-span-5 xl:col-span-4">
           <Card title={t("salesWorkspace.customer.title")}>
             {draft.customer ? (
               <>
@@ -1119,10 +1190,10 @@ export function SalesWorkspacePage() {
           )}
         </div>
 
-        <div className="space-y-6 lg:col-span-7">
+        <div className="min-w-0 space-y-5 lg:col-span-7 xl:col-span-8">
           <Card title={t("salesWorkspace.conversation.title")}>
-            <div className="space-y-5" data-testid="ws-conversation">
-              <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-4" data-testid="ws-conversation">
+              <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
                 <SelectField
                   label={t("salesWorkspace.conversation.channel")}
                   value={draft.channel}
@@ -1220,21 +1291,22 @@ export function SalesWorkspacePage() {
                 value={draft.notes}
                 onChange={(value) => set({ notes: value })}
                 maxLength={1000}
-                rows={3}
+                rows={2}
               />
-              <p className="ui-hint -mt-3">{t("salesWorkspace.conversation.notesHint")}</p>
+              <p className="ui-hint -mt-2">{t("salesWorkspace.conversation.notesHint")}</p>
             </div>
           </Card>
 
           <Card title={t("salesWorkspace.outcome.title")}>
-            <div className="space-y-5" data-testid="ws-outcome">
+            <div className="space-y-4" data-testid="ws-outcome">
               <fieldset>
                 <legend className="sr-only">{t("salesWorkspace.outcome.title")}</legend>
-                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {/* Compact choice tiles: two per row on phones, three on desktops. */}
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
                   {WORKSPACE_OUTCOMES.filter((o) => allowed.includes(o)).map((o) => (
                     <label
                       key={o}
-                      className={`flex cursor-pointer flex-col gap-1 rounded-card border p-3 text-sm ${outcome === o ? "border-walnut bg-surface-2" : "border-line"}`}
+                      className={`flex min-h-11 cursor-pointer flex-col gap-0.5 rounded-card border px-3 py-2 text-sm transition-colors focus-within:outline-2 focus-within:outline-gold hover:border-walnut/60 ${outcome === o ? "border-walnut bg-surface-2" : "border-line"}`}
                     >
                       <span className="flex items-center gap-2 font-medium">
                         <input
@@ -1249,153 +1321,179 @@ export function SalesWorkspacePage() {
                         />
                         {t(`salesWorkspace.outcome.${o}`)}
                       </span>
-                      <span className="ui-hint">{t(`salesWorkspace.outcome.hint.${o}`)}</span>
+                      <span className="text-xs leading-snug text-fg-muted">
+                        {t(`salesWorkspace.outcome.hint.${o}`)}
+                      </span>
                     </label>
                   ))}
                 </div>
               </fieldset>
 
-              {outcome === "follow_up" && (
-                <Field
-                  label={t("salesWorkspace.outcome.followUpAt")}
-                  type="datetime-local"
-                  value={draft.followUpAt}
-                  min={businessNowInput()}
-                  onChange={(event) => set({ followUpAt: event.target.value })}
-                  error={fieldErrors(save.error, "follow_up_due_at")?.map((c) =>
-                    t(`errors.${c}`, { defaultValue: t("errors.invalid_value") }),
-                  )}
-                  data-testid="ws-follow-up-at"
-                />
-              )}
-
-              {outcome === "no_sale" && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <SelectField
-                    label={t("salesWorkspace.outcome.lostReason")}
-                    value={draft.lostReason}
-                    onChange={(value) => set({ lostReason: value })}
-                    empty={t("salesWorkspace.outcome.chooseReason")}
-                    options={options("lostReason", vocabulary.data?.lost_reasons ?? LOST_REASONS)}
-                    testId="ws-lost-reason"
-                  />
-                  <TextArea
-                    label={t("salesWorkspace.outcome.lostNote")}
-                    value={draft.lostNote}
-                    onChange={(value) => set({ lostNote: value })}
-                    maxLength={500}
-                    rows={2}
-                  />
-                </div>
-              )}
-
-              {outcome === "quotation" && (
-                <Field
-                  label={t("orders.quotations.validUntil")}
-                  type="date"
-                  value={draft.validUntil}
-                  onChange={(event) => set({ validUntil: event.target.value })}
-                  hint={t("orders.quotations.validityHint")}
-                />
-              )}
-
               {outcome === "reservation" && (
-                <>
-                  <Alert tone="info">{t("orders.reservations.noStockNote")}</Alert>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <SelectField
-                      label={t("orders.reservations.initialStatus")}
-                      value={draft.resStatus}
-                      onChange={(value) => set({ resStatus: value })}
-                      options={options("reservationStatus", RESERVATION_START)}
-                      testId="ws-reservation-status"
-                    />
-                    <Field
-                      label={t("orders.reservations.reservedUntil")}
-                      type="datetime-local"
-                      value={draft.reservedUntil}
-                      min={businessNowInput()}
-                      max={plusDaysInput(MAX_HOLD_DAYS)}
-                      required={draft.resStatus === "confirmed"}
-                      hint={t("orders.reservations.reservedUntilHint")}
-                      onChange={(event) => set({ reservedUntil: event.target.value })}
-                      data-testid="ws-reserved-until"
-                    />
-                  </div>
-                </>
+                <Alert tone="info">{t("orders.reservations.noStockNote")}</Alert>
               )}
 
-              {moneyExtras && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {perms.apply_discount && (
+              {/* The chosen outcome's fields in one grid (only those of the outcome are shown). */}
+              {(outcome === "follow_up" ||
+                outcome === "no_sale" ||
+                outcome === "quotation" ||
+                outcome === "reservation" ||
+                outcome === "order" ||
+                moneyExtras) && (
+                <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2 xl:grid-cols-3">
+                  {outcome === "follow_up" && (
                     <Field
-                      label={t("orders.form.documentDiscount")}
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      dir="ltr"
-                      value={draft.discount}
-                      onChange={(event) => set({ discount: event.target.value })}
-                      data-testid="ws-discount"
+                      label={t("salesWorkspace.outcome.followUpAt")}
+                      type="datetime-local"
+                      value={draft.followUpAt}
+                      min={businessNowInput()}
+                      onChange={(event) => set({ followUpAt: event.target.value })}
+                      error={fieldErrors(save.error, "follow_up_due_at")?.map((c) =>
+                        t(`errors.${c}`, { defaultValue: t("errors.invalid_value") }),
+                      )}
+                      data-testid="ws-follow-up-at"
                     />
                   )}
-                  <Field
-                    label={t("orders.form.deliveryCharge")}
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    dir="ltr"
-                    value={draft.delivery}
-                    onChange={(event) => set({ delivery: event.target.value })}
-                    data-testid="ws-delivery"
-                  />
-                </div>
-              )}
 
-              {outcome === "order" && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <TextArea
-                    label={t("orders.form.deliveryAddress")}
-                    value={draft.address}
-                    onChange={(value) => set({ address: value })}
-                    maxLength={500}
-                    rows={2}
-                  />
-                  <Field
-                    label={t("orders.form.scheduledDelivery")}
-                    type="date"
-                    value={draft.deliveryDate}
-                    onChange={(event) => set({ deliveryDate: event.target.value })}
-                  />
-                </div>
-              )}
+                  {outcome === "no_sale" && (
+                    <>
+                      <SelectField
+                        label={t("salesWorkspace.outcome.lostReason")}
+                        value={draft.lostReason}
+                        onChange={(value) => set({ lostReason: value })}
+                        empty={t("salesWorkspace.outcome.chooseReason")}
+                        options={options(
+                          "lostReason",
+                          vocabulary.data?.lost_reasons ?? LOST_REASONS,
+                        )}
+                        testId="ws-lost-reason"
+                      />
+                      <div className="xl:col-span-2">
+                        <TextArea
+                          label={t("salesWorkspace.outcome.lostNote")}
+                          value={draft.lostNote}
+                          onChange={(value) => set({ lostNote: value })}
+                          maxLength={500}
+                          rows={2}
+                        />
+                      </div>
+                    </>
+                  )}
 
-              {!converting && draft.lines.length > 0 && (
-                <TotalsBox
-                  totals={totals}
-                  currency={currency}
-                  estimate
-                  showDelivery={moneyExtras}
-                />
+                  {outcome === "quotation" && (
+                    <Field
+                      label={t("orders.quotations.validUntil")}
+                      type="date"
+                      value={draft.validUntil}
+                      onChange={(event) => set({ validUntil: event.target.value })}
+                      hint={t("orders.quotations.validityHint")}
+                    />
+                  )}
+
+                  {outcome === "reservation" && (
+                    <>
+                      <SelectField
+                        label={t("orders.reservations.initialStatus")}
+                        value={draft.resStatus}
+                        onChange={(value) => set({ resStatus: value })}
+                        options={options("reservationStatus", RESERVATION_START)}
+                        testId="ws-reservation-status"
+                      />
+                      <Field
+                        label={t("orders.reservations.reservedUntil")}
+                        type="datetime-local"
+                        value={draft.reservedUntil}
+                        min={businessNowInput()}
+                        max={plusDaysInput(MAX_HOLD_DAYS)}
+                        required={draft.resStatus === "confirmed"}
+                        hint={t("orders.reservations.reservedUntilHint")}
+                        onChange={(event) => set({ reservedUntil: event.target.value })}
+                        data-testid="ws-reserved-until"
+                      />
+                    </>
+                  )}
+
+                  {moneyExtras && (
+                    <>
+                      {perms.apply_discount && (
+                        <Field
+                          label={t("orders.form.documentDiscount")}
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          dir="ltr"
+                          value={draft.discount}
+                          onChange={(event) => set({ discount: event.target.value })}
+                          data-testid="ws-discount"
+                        />
+                      )}
+                      <Field
+                        label={t("orders.form.deliveryCharge")}
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        dir="ltr"
+                        value={draft.delivery}
+                        onChange={(event) => set({ delivery: event.target.value })}
+                        data-testid="ws-delivery"
+                      />
+                    </>
+                  )}
+
+                  {outcome === "order" && (
+                    <>
+                      <div className="sm:col-span-2">
+                        <TextArea
+                          label={t("orders.form.deliveryAddress")}
+                          value={draft.address}
+                          onChange={(value) => set({ address: value })}
+                          maxLength={500}
+                          rows={2}
+                        />
+                      </div>
+                      <Field
+                        label={t("orders.form.scheduledDelivery")}
+                        type="date"
+                        value={draft.deliveryDate}
+                        onChange={(event) => set({ deliveryDate: event.target.value })}
+                      />
+                    </>
+                  )}
+                </div>
               )}
 
               {problem && <Alert>{problem}</Alert>}
               <ActionError error={save.error} />
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  disabled={save.isPending || !outcome}
-                  onClick={() => void submit()}
-                  data-testid="ws-save"
-                >
-                  {save.isPending
-                    ? t("common.working")
-                    : outcome
-                      ? t(`salesWorkspace.outcome.save.${outcome}`)
-                      : t("salesWorkspace.outcome.saveGeneric")}
-                </Button>
-                {outcome && opportunityId && OPPORTUNITY_OUTCOMES.includes(outcome) && (
-                  <span className="ui-hint">{t("salesWorkspace.outcome.continuingHint")}</span>
-                )}
+              {/* Footer: the estimate and the one save action, always at the end. */}
+              <div className="flex flex-wrap items-end justify-between gap-4 border-t border-line pt-4">
+                <div className="min-w-0 flex-1">
+                  {outcome && opportunityId && OPPORTUNITY_OUTCOMES.includes(outcome) && (
+                    <p className="ui-hint">{t("salesWorkspace.outcome.continuingHint")}</p>
+                  )}
+                </div>
+                <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:min-w-72 sm:items-end">
+                  {!converting && draft.lines.length > 0 && (
+                    <div className="w-full">
+                      <TotalsBox
+                        totals={totals}
+                        currency={currency}
+                        estimate
+                        showDelivery={moneyExtras}
+                      />
+                    </div>
+                  )}
+                  <Button
+                    disabled={save.isPending || !outcome}
+                    onClick={() => void submit()}
+                    data-testid="ws-save"
+                  >
+                    {save.isPending
+                      ? t("common.working")
+                      : outcome
+                        ? t(`salesWorkspace.outcome.save.${outcome}`)
+                        : t("salesWorkspace.outcome.saveGeneric")}
+                  </Button>
+                </div>
               </div>
             </div>
           </Card>

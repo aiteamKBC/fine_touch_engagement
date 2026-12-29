@@ -287,7 +287,8 @@ describe("dashboard figures", () => {
     expect(confirmed).toHaveTextContent("18,500");
     expect(confirmed).toHaveTextContent("Sales: 2");
     expect(confirmed).toHaveTextContent("includes 1 suspected test");
-    expect(screen.getByTestId("figure-contacts")).toHaveTextContent("525");
+    await userEvent.click(screen.getByTestId("dashboard-view-customers"));
+    expect(await screen.findByTestId("figure-contacts")).toHaveTextContent("525");
     expect(screen.getByTestId("figure-buyers")).toHaveTextContent("1");
     expect(screen.getByTestId("figure-repeat-buyers")).toHaveTextContent("0");
     expect(screen.getByTestId("buyers-reconciliation")).toHaveTextContent(
@@ -308,7 +309,7 @@ describe("dashboard figures", () => {
 
   it("shows the order-status breakdown with counts, values and shares", async () => {
     mockApi(userWith(ALL_PERMS), dashboardApi());
-    renderApp();
+    renderApp("/crm?view=sources");
     const table = await screen.findByTestId("status-breakdown-website");
     const rows = within(table).getAllByTestId("status-row");
     expect(rows).toHaveLength(3);
@@ -319,11 +320,14 @@ describe("dashboard figures", () => {
     expect(rows[2]).toHaveTextContent("12.5%");
     expect(table).toHaveTextContent("100%");
     expect(screen.queryByTestId("status-breakdown-historical")).not.toBeInTheDocument();
+    // Website status codes are shown with their business label, never as bare codes.
+    expect(rows[0]).toHaveTextContent("Delivered");
+    expect(rows[0]).not.toHaveTextContent("DELIVERED");
   });
 
   it("shows data freshness without update diagnostics (System status only)", async () => {
     mockApi(userWith(ALL_PERMS), dashboardApi());
-    renderApp();
+    renderApp("/crm?view=freshness");
     const source = await screen.findByTestId("data-source");
     expect(source).not.toHaveTextContent(/pending changes|automatic updates/i);
   });
@@ -415,7 +419,7 @@ describe("drill-down drawer", () => {
         return undefined;
       }),
     );
-    renderApp();
+    renderApp("/crm?view=sources");
     const table = await screen.findByTestId("status-breakdown-website");
     await user.click(within(within(table).getAllByTestId("status-row")[1]!).getByRole("button"));
     await screen.findByTestId("drill-drawer");
@@ -428,7 +432,8 @@ describe("drill-down drawer", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByTestId("drill-drawer")).not.toBeInTheDocument());
 
-    await user.click(screen.getByTestId("figure-repeat-buyers"));
+    await user.click(screen.getByTestId("dashboard-view-customers"));
+    await user.click(await screen.findByTestId("figure-repeat-buyers"));
     // An empty selection says so rather than showing a blank panel.
     expect(await screen.findByText("No records match this figure.")).toBeInTheDocument();
     expect(
@@ -437,7 +442,8 @@ describe("drill-down drawer", () => {
     await user.click(screen.getByTestId("drill-drawer-close"));
     await waitFor(() => expect(screen.queryByTestId("drill-drawer")).not.toBeInTheDocument());
 
-    await user.click(screen.getByTestId("figure-net-collections"));
+    await user.click(screen.getByTestId("dashboard-view-sales"));
+    await user.click(await screen.findByTestId("figure-net-collections"));
     // The backend refused: the drawer shows the permission state, not an empty list.
     expect(await screen.findByTestId("permission-denied")).toHaveTextContent(
       "You do not have permission to view these records.",
@@ -475,9 +481,13 @@ describe("drill-down drawer", () => {
     renderApp();
     const confirmed = await screen.findByTestId("figure-confirmed");
     expect(confirmed.tagName).toBe("DIV");
-    expect(screen.getByTestId("figure-buyers").tagName).toBe("DIV");
-    expect(within(screen.getByTestId("status-breakdown-website")).queryByRole("button")).toBeNull();
-    expect(screen.queryByTestId("work-items")).not.toHaveTextContent("Quotation requests");
+    expect(screen.queryByTestId("work-items")).not.toHaveTextContent(/quote requests/i);
+    await userEvent.click(screen.getByTestId("dashboard-view-customers"));
+    expect((await screen.findByTestId("figure-buyers")).tagName).toBe("DIV");
+    await userEvent.click(screen.getByTestId("dashboard-view-sources"));
+    expect(
+      within(await screen.findByTestId("status-breakdown-website")).queryByRole("button"),
+    ).toBeNull();
   });
 
   it("opens in Arabic from the left with Arabic labels", async () => {
@@ -489,9 +499,10 @@ describe("drill-down drawer", () => {
         url.pathname === "/api/v1/crm/sales/" ? { status: 200, body: salesPage } : undefined,
       ),
     );
-    renderApp();
+    renderApp("/crm?view=customers");
     expect(await screen.findByTestId("figure-buyers")).toHaveTextContent("المشترون");
-    await user.click(screen.getByTestId("figure-confirmed"));
+    await user.click(screen.getByTestId("dashboard-view-sales"));
+    await user.click(await screen.findByTestId("figure-confirmed"));
     const drawer = await screen.findByTestId("drill-drawer");
     expect(drawer).toHaveAttribute("dir", "rtl");
     expect(drawer.className).toContain("left-0");

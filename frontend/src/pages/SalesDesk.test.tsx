@@ -466,7 +466,7 @@ describe("order page", () => {
       within(transitions)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Preparing", "Ready for dispatch", "Delivered"]);
+    ).toEqual(["Start preparing", "Mark ready for dispatch", "Mark as delivered"]);
     expect(screen.queryByTestId("order-status-cancelled")).toBeNull();
     expect(screen.getByTestId("price-overridden")).toHaveTextContent("Catalogue price");
     expect(screen.getByTestId("order-financial")).toHaveTextContent("Balance due");
@@ -508,10 +508,16 @@ describe("order page", () => {
   it("shows verification to employees who may verify payments", async () => {
     mockApi(
       AGENT_PERMS,
-      api(() => order({ actions: { ...order().actions, verify_payments: true } })),
+      api(() =>
+        order({
+          actions: { ...order().actions, verify_payments: true },
+          payments: [{ ...order().payments[0], can_verify: true, can_void: true }],
+        }),
+      ),
     );
     renderApp(`/crm/orders/${ORDER_ID}`);
     expect(await screen.findByTestId("payment-verify")).toBeInTheDocument();
+    expect(screen.getByTestId("payment-void")).toBeInTheDocument();
   });
 
   it("reports a record changed by someone else", async () => {

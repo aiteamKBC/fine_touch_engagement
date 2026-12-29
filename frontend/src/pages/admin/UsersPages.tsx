@@ -45,6 +45,8 @@ import {
 import { isAppLanguage } from "../../i18n";
 import { BUSINESS_TIME_ZONE, formatDateTime } from "../../lib/format";
 import { WorkHandoverCard } from "../crm/WorkHandover";
+import { unrecognised } from "../../lib/labels";
+import { auditActionLabel, OUTCOME_TONES } from "./auditLabels";
 
 const STATUS_TONE: Record<AccountStatus, "green" | "sky" | "amber" | "red"> = {
   active: "green",
@@ -55,7 +57,21 @@ const STATUS_TONE: Record<AccountStatus, "green" | "sky" | "amber" | "red"> = {
 
 export function StatusBadge({ status }: { status: AccountStatus }) {
   const { t } = useTranslation();
-  return <Badge tone={STATUS_TONE[status]}>{t(`status.${status}`)}</Badge>;
+  return (
+    <Badge tone={STATUS_TONE[status] ?? "neutral"}>
+      {t(`status.${status}`, { defaultValue: unrecognised(t, status) })}
+    </Badge>
+  );
+}
+
+/** Outcome of an audit event: success green, denied amber, failure red (B044). */
+export function OutcomeBadge({ outcome }: { outcome: string }) {
+  const { t } = useTranslation();
+  return (
+    <Badge tone={OUTCOME_TONES[outcome] ?? "neutral"}>
+      {t(`audit.outcomes.${outcome}`, { defaultValue: unrecognised(t, outcome) })}
+    </Badge>
+  );
 }
 
 function useLang() {
@@ -676,7 +692,7 @@ export function AuditTable({ events }: { events: AuditEvent[] }) {
               </td>
               <td>
                 <RecordLink to={{ kind: "audit", event }} testId="audit-open">
-                  {t(`audit.actions.${event.action}`, { defaultValue: event.action })}
+                  {auditActionLabel(t, event.action)}
                 </RecordLink>
               </td>
               <td dir="ltr" className="text-fg-muted">
@@ -685,9 +701,7 @@ export function AuditTable({ events }: { events: AuditEvent[] }) {
                 </span>
               </td>
               <td>
-                <Badge tone={event.outcome === "success" ? "green" : "red"}>
-                  {t(`audit.outcomes.${event.outcome}`)}
-                </Badge>
+                <OutcomeBadge outcome={event.outcome} />
               </td>
             </tr>
           ))}

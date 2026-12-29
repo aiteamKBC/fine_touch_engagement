@@ -335,7 +335,21 @@
     "recordings": "Recordings",
     "followUps": "Follow-ups and callbacks",
     "menu": "Menu",
-    "closeMenu": "Close menu"
+    "closeMenu": "Close menu",
+    "myWork": "My work",
+    "myCalls": "My calls",
+    "paymentsToVerify": "Payments to verify",
+    "teamWorkload": "Team workload",
+    "callOperations": "Call operations",
+    "groups": {
+      "work": "My work",
+      "customers": "Customers",
+      "sales": "Sales",
+      "finance": "Finance",
+      "products": "Products",
+      "management": "Management and reports",
+      "administration": "Administration"
+    }
   },
   "account": {
     "details": "Account information",
@@ -656,7 +670,8 @@
         "quote_assigned": "Quotation request assigned",
         "quote_reassigned": "Quotation request reassigned"
       }
-    }
+    },
+    "technicalDetails": "Technical details"
   },
   "brand": {
     "logoAlt": "Kent Fine Touch"
@@ -804,7 +819,10 @@
       "transfer": "Transferred call from {{name}}",
       "consult": "Consultation request from {{name}}"
     },
-    "previewDialling": "Calls are placed only when you start them."
+    "previewDialling": "Calls are placed only when you start them.",
+    "titleNoCalls": "My follow-ups and calls",
+    "subtitleNoCalls": "Your follow-ups and call history.",
+    "newConversation": "New conversation"
   },
   "operations": {
     "subtitle": "Live view of agent availability and today's calls.",
@@ -863,7 +881,8 @@
     "waiting": "Waiting {{time}}",
     "simQueued": "The test call is waiting in the queue for an available agent.",
     "simRejected": "All lines are busy: the test call was recorded as missed and a callback was created.",
-    "callsTodayTitle": "Today's calls · {{name}}"
+    "callsTodayTitle": "Today's calls · {{name}}",
+    "telephonyNotConnected": "The telephone service is not connected. Live call figures will appear once it is connected."
   },
   "history": {
     "subtitleAll": "All calls handled in the Engagement Center.",
@@ -919,7 +938,8 @@
     "mediaNotConnected": "Call audio is not connected to this browser yet. Use the call controls to record what happens on the call.",
     "unavailable": "The telephone service cannot be reached at the moment. Calls cannot be placed or answered until it is back; you can still end or decline calls.",
     "unavailableOperations": "The telephone service cannot be reached at the moment. Agents cannot place or answer calls until it is back.",
-    "dialUnreachable": "Calls cannot be placed while the telephone service is unreachable."
+    "dialUnreachable": "Calls cannot be placed while the telephone service is unreachable.",
+    "notConfiguredWork": "Calls are not available because no telephone service is connected. Follow-ups and call history are still available."
   },
   "wrapUp": {
     "active": "After-call work: {{time}} remaining. No new calls are offered to you meanwhile.",
@@ -1011,7 +1031,9 @@
       "prospect": "Prospect",
       "customer": "Customer",
       "repeat_customer": "Repeat customer"
-    }
+    },
+    "openCustomer": "Open customer profile",
+    "openWorkspace": "Continue in sales workspace (new tab)"
   },
   "outcome": {
     "title": "Call outcome",
@@ -1050,7 +1072,8 @@
     },
     "openCustomer": "Open customer profile",
     "opportunity": "Opportunity",
-    "openOpportunity": "Open opportunity"
+    "openOpportunity": "Open opportunity",
+    "continueInWorkspace": "Continue in sales workspace"
   },
   "callbacks": {
     "title": "Callbacks",
@@ -1076,7 +1099,9 @@
     "save": "Save",
     "quoteRequest": "Quotation request",
     "viewRequest": "View request",
-    "hideRequest": "Hide request"
+    "hideRequest": "Hide request",
+    "openCustomer": "Open customer",
+    "openWorkspace": "Continue in sales workspace"
   },
   "performance": {
     "title": "Performance",
@@ -1086,19 +1111,19 @@
     "testIncluded": "Test calls are included: these figures do not describe real customer activity.",
     "arrived": "Incoming calls",
     "answered": "Answered",
-    "lost": "Lost before answer",
-    "averageWait": "Average wait",
-    "longestWait": "Longest wait",
-    "serviceLevel": "Answered within {{seconds}} s",
+    "lost": "Caller hung up before an answer",
+    "averageWait": "Average waiting time",
+    "longestWait": "Longest waiting time",
+    "serviceLevel": "Answered within {{seconds}} seconds",
     "callbacks": "Callbacks: {{created}} created, {{completed}} completed, {{open}} open now.",
     "agents": "Agents",
     "noAgents": "No agents yet.",
-    "offered": "Offered",
-    "handled": "Handled",
+    "offered": "Calls received",
+    "handled": "Calls handled",
     "missedOffers": "Not answered",
-    "outbound": "Outgoing (connected / placed)",
-    "averageTalk": "Avg. talk",
-    "averageHandle": "Avg. handling",
+    "outbound": "Outgoing calls (connected / placed)",
+    "averageTalk": "Average talk time",
+    "averageHandle": "Average call handling time",
     "leads": "Leads saved",
     "quality": "Quality",
     "note": "Internal consultations between colleagues are not counted. Averages cover handled calls that have ended; handling time is talk time plus after-call work. Quality is the average of submitted evaluations.",
@@ -1170,7 +1195,8 @@
       "mixed": "Mixed"
     },
     "aiNotice": "Generated automatically from the recording. Check important details against the recording.",
-    "resultInvalid": "This result cannot be shown."
+    "resultInvalid": "This result cannot be shown.",
+    "offNotice": "Call recording is not enabled. Recordings will appear here once recording is switched on."
   },
   "quality": {
     "title": "Quality evaluation",
@@ -1210,7 +1236,8 @@
     "evaluatorColumn": "Evaluator",
     "scoreColumn": "Score",
     "myTitle": "My quality evaluations",
-    "myNone": "You have no evaluations yet."
+    "myNone": "You have no evaluations yet.",
+    "nothingYet": "There are no calls awaiting evaluation and no evaluations yet. They will appear here once answered calls are recorded."
   },
   "diagnostics": {
     "telephony": "Telephone service",
@@ -1296,7 +1323,7 @@
       "sales": "Sales",
       "payments": "Payments",
       "reports": "Reports",
-      "quotes": "Quotation requests",
+      "quotes": "Website quote requests",
       "opportunities": "Opportunities",
       "review": "Data review"
     },
@@ -1357,7 +1384,7 @@
       "viewSuspected": "View suspected orders",
       "openReview": "Open identity review",
       "statusBreakdown": "Orders by status",
-      "sourceStatus": "Status in source",
+      "sourceStatus": "Status as recorded",
       "salesColumn": "Sales",
       "shareOfOrders": "Share of orders",
       "total": "Total",
@@ -1383,7 +1410,7 @@
       "lastUpdateFailed": "The latest changes may not be included yet.",
       "salesSection": "Sales and collections",
       "overviewSection": "Order overview",
-      "actionSection": "Action required",
+      "actionSection": "Needs attention",
       "collectionRateDetail": "Share of completed-sales value recorded as collected",
       "averageDetail": "Completed-sales value divided by the number of completed sales",
       "recordedNote": "Collected amounts are shown as recorded. Each amount states its evidence: verified by the payment gateway, from historical records, or recorded by the website without verification. Returned and cancelled orders are not counted in completed sales.",
@@ -1395,18 +1422,42 @@
       "toVerifyDetail": "Payments the website recorded as received without gateway confirmation",
       "refundReview": "Returned orders for refund review",
       "refundReviewDetail": "Returned orders with money recorded as received and no refund recorded",
-      "openQuotes": "Open quotation requests",
+      "openQuotes": "Open website quote requests",
       "openQuotesDetail_one": "{{count}} request in total",
       "openQuotesDetail_other": "{{count}} requests in total",
       "suspectedItems": "Suspected test orders",
       "suspectedItemsDetail": "Pending a decision; included in the figures until then",
-      "actionNote": "Order items follow the selected period. Quotation and review items are current open items.",
+      "actionNote": "Order and payment items follow the selected period. Open work, quotation requests and review items are current open items for the whole company.",
       "receivablesUnverified": "Amount due cannot be verified: {{count}}",
       "undatedRecords": "Records without a sale date",
       "undatedDetail": "The date was not recorded. It is never estimated.",
       "undatedExcluded": "Not included in the selected period because the date was not recorded.",
       "verifiedNotRecorded": "Verified cash not recorded on the website",
-      "verifiedNotRecordedDetail": "Staff verified more cash than the website records for these orders. Update the payment on the website."
+      "verifiedNotRecordedDetail": "Staff verified more cash than the website records for these orders. Update the payment on the website.",
+      "includesUnverified": "Includes amounts awaiting verification",
+      "recordedCollectionsHint": "Recorded collections (includes amounts awaiting verification)",
+      "verifiedCollections": "Verified collections",
+      "awaitingVerification": "Awaiting verification",
+      "historicalCollections": "Historical records",
+      "openList": "Open list",
+      "notAvailable": "Not available",
+      "viewsLabel": "Dashboard views",
+      "views": {
+        "sales": "Sales and collections",
+        "customers": "Customers",
+        "sources": "Sources",
+        "operations": "Operations",
+        "freshness": "Data freshness"
+      },
+      "attentionGroups": {
+        "money": "Payments and collections",
+        "sales": "Sales follow-up",
+        "service": "Customer service",
+        "review": "Requests and data review"
+      },
+      "openQuotesDetail_two": "{{count}} requests in total",
+      "openQuotesDetail_few": "{{count}} requests in total",
+      "openQuotesDetail_many": "{{count}} requests in total"
     },
     "figures": {
       "orders": "Orders",
@@ -1420,14 +1471,14 @@
       "customers": "Customers",
       "repeatBuyers": "Repeat buyers / buyers",
       "note": "Confirmed sales: delivered channel orders that were not returned, whether paid or not, and historical sales recorded as paid with a value above zero. Collections count only recorded payments; unpaid confirmed orders appear as outstanding receivables. Cancelled and returned orders are never confirmed sales. Confirmed test records are excluded.",
-      "grossCollections": "Gross collections",
-      "netCollections": "Net collections",
+      "grossCollections": "Gross recorded collections",
+      "netCollections": "Net recorded collections",
       "confirmedRefunds": "Confirmed refunds",
       "receivables": "Outstanding receivables",
       "notConfirmed": "Not confirmed as sales",
       "paymentUnknown": "Payment status unknown",
       "registerRecords": "Customer-register records",
-      "completedCollected": "Collected from completed sales",
+      "completedCollected": "Recorded collections from completed sales",
       "outstanding": "Outstanding",
       "collectionRate": "Collection rate",
       "averageCompleted": "Average completed order",
@@ -1466,7 +1517,8 @@
       "availability": "Availability",
       "type": "Type",
       "financialClass": "Classification",
-      "websiteAccount": "Website account"
+      "websiteAccount": "Website account",
+      "verification": "Verification"
     },
     "sort": {
       "label": "Sort by",
@@ -1550,7 +1602,8 @@
         "contactRequired": "Enter a phone number or an e-mail address.",
         "phoneInvalid": "Enter an Egyptian mobile number (for example 01001234567) or an international number starting with +.",
         "emailInvalid": "Enter a valid e-mail address."
-      }
+      },
+      "openExisting": "Open customer profile"
     },
     "activity": {
       "sale": "Order",
@@ -1626,7 +1679,7 @@
       "notes": "Customer notes",
       "history": "Order history",
       "noEvents": "No history recorded.",
-      "collected": "Collected",
+      "collected": "Recorded as collected",
       "notVerifiable": "Cannot be verified from the source",
       "removedAtSource": "This order was removed from the website. It is kept here with its last recorded details. Removal is not a cancellation, return or refund.",
       "sourceReviewBadge": "Needs review",
@@ -1634,7 +1687,10 @@
         "payment_removed": "A payment record of this order was removed from the website while the order still exists. The payment is kept with its last recorded details and is not treated as reversed or refunded. Please review it with the website team.",
         "lines_mismatch": "Items were removed from this order on the website, and the remaining items no longer match the order amount. No adjustment has been made. Please review the order with the website team."
       },
-      "lineRemoved": "Removed from the order"
+      "lineRemoved": "Removed from the order",
+      "paymentFilterUnpaid": "Unpaid or partly paid",
+      "paymentHint": "Payment status compares the money recorded with the order total. Whether that money has been verified is shown separately.",
+      "websiteStatus": "Website status"
     },
     "payments": {
       "subtitle": "Payments and refunds recorded on the sales channels and in the historical records.",
@@ -1718,7 +1774,14 @@
       "hasSuggestion": "A possible match with the other channel is waiting for review.",
       "createMaster": "Add to the master catalogue",
       "setUnknown": "Set",
-      "currencyNotRecorded": "currency not recorded"
+      "currencyNotRecorded": "currency not recorded",
+      "tabs": {
+        "listings": "Channel listings",
+        "catalogue": "Master catalogue"
+      },
+      "tabsHint": "Channel listings are the products as each website shows them; the master catalogue lists each product once, with its listings on both channels matched together.",
+      "masterFilterActive": "Showing the website listings linked to one master product.",
+      "masterFilterClear": "Show all listings"
     },
     "productStatus": {
       "active": "Published",
@@ -1758,7 +1821,7 @@
       }
     },
     "quotes": {
-      "subtitle": "Quotation requests received through the sales channels.",
+      "subtitle": "Quote requests that customers sent through the websites.",
       "assignmentNote": "Assign each request to an employee who follows it up; it then appears in their follow-up list. Prices and the request's status stay with the website.",
       "show": "Show",
       "businessOnly": "Business requests",
@@ -1766,8 +1829,8 @@
       "awaiting": "Awaiting assignment",
       "unmatched": "Not matched to a customer",
       "general": "General request",
-      "request": "Quotation request {{reference}}",
-      "details": "Quotation request",
+      "request": "Website quote request {{reference}}",
+      "details": "Website quote request",
       "finish": "Finish",
       "confidential": "Confidential",
       "message": "Message",
@@ -1778,7 +1841,14 @@
       "personalisation": "Personalisation",
       "opportunity": "Opportunity",
       "viewOpportunity": "View opportunity",
-      "noOpportunity": "Not assigned to an opportunity yet"
+      "noOpportunity": "Not assigned to an opportunity yet",
+      "createQuotation": "Create quotation",
+      "continueWorkspace": "Continue in sales workspace",
+      "createQuotationNote": "A quotation is prepared here in the Engagement Center. The website request itself is not changed.",
+      "search": "Search by reference, customer or product",
+      "openOnly": "Open requests only",
+      "dateFrom": "Requested from",
+      "dateTo": "Requested to"
     },
     "opportunities": {
       "subtitle": "Sales opportunities recorded by the team.",
@@ -1804,7 +1874,13 @@
         "followUpDue": "Follow-up due",
         "followUpDone": "Follow-up completed",
         "closed": "Closed: {{status}}"
-      }
+      },
+      "documents": "Sales documents",
+      "documentsHint": "Quotations, reservations and orders prepared for this opportunity. The next follow-up date is shown above and is separate from these documents.",
+      "noDocuments": "No quotations, reservations or orders for this opportunity yet.",
+      "nextFollowUp": "Next follow-up",
+      "continueWorkspace": "Continue in sales workspace",
+      "allStatuses": "All statuses"
     },
     "opportunityKind": {
       "product_interest": "Product interest",
@@ -1819,12 +1895,12 @@
     },
     "review": {
       "subtitle": "Records that need a decision before they are added to the customer and product records.",
-      "identities": "Customer matching",
-      "identitiesHint": "Customer details from the sales channels that could not be matched with certainty. Choose an existing customer, create a new customer, or confirm the record as a test record.",
+      "identities": "Duplicate check",
+      "identitiesHint": "Customer details from the websites that could not be matched with certainty to one customer. Link the record to the same existing customer, create a new customer, or dismiss it with a reason.",
       "products": "Product matching",
-      "productsHint": "Products that appear to be the same item on both sales channels. Confirm only when they are the same product.",
-      "testRecords": "Test records",
-      "testRecordsHint": "Earlier test confirmations. They no longer remove records from reports and can be withdrawn.",
+      "productsHint": "Products that appear to be the same item on both websites. Confirm only when they are the same product.",
+      "testRecords": "Earlier test marks",
+      "testRecordsHint": "Records confirmed as tests before the current rules. They no longer change any figures. Withdraw an entry to remove the old mark.",
       "historical": "Historical rows on hold",
       "historicalHint": "Rows from the historical sales records that were held because a detail was missing or inconsistent. They are not included in reports.",
       "record": "Record",
@@ -1839,17 +1915,35 @@
       "reason": "Reason",
       "actions": "Actions",
       "withdraw": "Withdraw",
-      "sheet": "Sheet",
+      "sheet": "Source file sheet",
       "invoice": "Invoice",
       "row": "row {{n}}",
       "relatedCustomersHint": "Existing customers share contact details with this record. Check them before deciding; no customer is changed until a decision is made.",
       "sharedContact": "Shared: {{kinds}}",
-      "dismissReason": "Why is this identity being dismissed?",
+      "dismissReason": "Why is this record being dismissed?",
       "markTestReason": "Why is this a test record?",
       "confirmDismiss": "Confirm",
       "linkedTo": "Already added to customer:",
-      "clearTestFlag": "Not a test record",
-      "clearTestFlagReason": "Why is this not a test record?"
+      "clearTestFlag": "Close check",
+      "clearTestFlagReason": "Why is this check being closed?",
+      "linkConfirmTitle": "Link to an existing customer?",
+      "linkConfirmMessage": "Link this website record to {{name}}? Its orders and contact details will appear in that customer's history.",
+      "linkConfirm": "Link to this customer",
+      "createConfirmTitle": "Create a new customer?",
+      "createConfirmMessage": "Create a new customer from this record? Use this only when no existing customer is the same person.",
+      "createConfirm": "Create customer",
+      "sameConfirmTitle": "Treat as the same product?",
+      "sameConfirmMessage": "The website listings will be treated as one product in the master catalogue and in reports. Confirm only when they are the same item.",
+      "differentConfirmTitle": "Keep as different products?",
+      "differentConfirmMessage": "The suggestion will be closed and the listings stay separate products in the catalogue and in reports.",
+      "note": "Note",
+      "openOrder": "Open order",
+      "withdrawConfirmTitle": "Withdraw the old test mark?",
+      "withdrawConfirmMessage": "Withdraw the old test mark from this record ({{record}})? No figure changes, because these marks no longer affect any figure. The withdrawal is recorded.",
+      "historicalProtected": "These rows are protected and kept for a future review. Nothing can be changed here.",
+      "rowInFile": "Row in file",
+      "cleanup": "Acceptance test cleanup",
+      "cleanupHint": "Remove records created during acceptance testing from the business figures. You choose each record yourself; nothing is selected automatically."
     },
     "reviewReason": {
       "name_conflict_for_phone": "Phone registered under a different name",
@@ -1858,7 +1952,7 @@
       "email_on_other_customer": "Email belongs to another customer",
       "multiple_candidates": "Several possible customers",
       "conflicting_evidence": "Conflicting details",
-      "suspected_test_record": "Possible test record"
+      "suspected_test_record": "Flagged in an earlier check"
     },
     "reviewStatus": {
       "open": "Waiting",
@@ -1881,13 +1975,13 @@
       "shared_image": "same image"
     },
     "testEntity": {
-      "order": "Order",
-      "quote_request": "Quotation request",
-      "customer_account": "Customer account",
-      "payment": "Payment"
+      "order": "Website order",
+      "quote_request": "Website quote request",
+      "customer_account": "Website customer account",
+      "payment": "Website payment"
     },
     "testStatus": {
-      "active": "Confirmed",
+      "active": "Marked",
       "withdrawn": "Withdrawn"
     },
     "heldReason": {
@@ -1904,7 +1998,7 @@
       "products": "No products match the filters.",
       "sales": "No sales match the filters.",
       "payments": "No payments match the filters.",
-      "quotes": "No quotation requests.",
+      "quotes": "No website quote requests.",
       "opportunities": "No opportunities recorded.",
       "reviews": "Nothing is waiting for review.",
       "testRecords": "No records have been confirmed as tests.",
@@ -1996,11 +2090,11 @@
       "historicalReturned": "Historical return entries"
     },
     "collectionBasis": {
-      "gateway_verified": "Verified by payment gateway",
-      "historical_ledger": "Historical record",
-      "recorded_unverified": "Not verified",
+      "gateway_verified": "Verified by the payment gateway",
+      "historical_ledger": "Historical sales record",
+      "recorded_unverified": "Not verified (recorded only)",
       "staff_verified": "Cash collection verified by staff",
-      "historical_settlement": "Historical settlement (owner approved)"
+      "historical_settlement": "Historical balance settled (owner-approved)"
     },
     "refundStatus": {
       "none": "No refund",
@@ -2122,6 +2216,21 @@
         "customer_account": "Customer account",
         "order_contact": "Order contact",
         "quote_contact": "Quotation contact"
+      },
+      "startConversation": "Start a conversation",
+      "moreActions": "More actions",
+      "purchases": {
+        "tab": "Purchases",
+        "scope": "Website orders, direct orders and historical sales for this customer, each listed once.",
+        "websiteOrders": "Website orders",
+        "directOrders": "Direct orders",
+        "historicalSales": "Historical sales",
+        "settledHistorical": "Settled (historical balance)",
+        "originalPaymentStatus": "Original payment status",
+        "recordedPaidUnverified": "Recorded as paid – awaiting verification",
+        "settlementNotCash": "Owner-approved historical settlement. No new payment was received.",
+        "currencyMissing": "Currency not recorded",
+        "mixedCurrency": "Amounts are recorded in more than one currency, so no combined total is shown."
       }
     },
     "opportunitySource": {
@@ -2364,7 +2473,7 @@
     },
     "verificationStatus": {
       "unverified": "Not verified",
-      "partially_verified": "Partially verified",
+      "partially_verified": "Partly verified",
       "verified": "Verified"
     },
     "verification": {
@@ -2447,43 +2556,43 @@
       }
     },
     "merge": {
-      "mergedNotice": "This customer record was combined with another record. Its contact details, orders and history are now shown on the kept customer.",
-      "history": "Combined records",
-      "receivedFrom": "Combined from",
-      "mergedInto": "Combined into",
-      "open": "Combine duplicate",
-      "title": "Combine a duplicate customer record",
-      "hint": "Choose the duplicate record. Its contact details, addresses and website links move to this customer; its orders, payments and history stay unchanged and are shown here. A Super Admin can separate the records again if they were combined by mistake.",
+      "mergedNotice": "This customer was merged into another customer. Its contact details, orders and history are now shown on the kept customer.",
+      "history": "Merge history",
+      "receivedFrom": "Merged from",
+      "mergedInto": "Merged into",
+      "open": "Merge customers",
+      "title": "Merge customers",
+      "hint": "Choose the duplicate customer. Its contact details, addresses and website links move to this customer; its orders, payments and history stay unchanged and are shown here. A Super Admin can undo the merge if it was made by mistake.",
       "search": "Search by name, phone or email",
       "noResults": "No matching customers.",
-      "reason": "Reason for combining",
+      "reason": "Reason for the merge",
       "reasonHint": "At least {{min}} characters. The reason is kept in the customer history.",
-      "confirm": "Combine records",
-      "confirmTitle": "Combine customer records?",
-      "confirmMessage": "{{merged}} will be combined into {{kept}}. The duplicate record is kept for reference but can no longer be used.",
-      "done": "The records were combined.",
-      "duplicate": "Duplicate record",
+      "confirm": "Merge customers",
+      "confirmTitle": "Merge these customers?",
+      "confirmMessage": "{{merged}} will be merged into {{kept}}. The duplicate record is kept for reference but can no longer be used. The merge can be undone later.",
+      "done": "The customers were merged.",
+      "duplicate": "Duplicate customer",
       "kept": "Kept customer",
       "field": "Detail",
       "phone": "Phone",
       "email": "Email",
       "stage": "Customer stage",
-      "resultingStage": "Customer stage after combining:",
+      "resultingStage": "Customer stage after the merge:",
       "keepsHistory": "Orders, payments, quotations and history are never deleted or changed.",
       "blocker": {
-        "same_customer": "Choose a different customer record.",
-        "source_already_merged": "The duplicate record was already combined into another customer.",
-        "target_already_merged": "This customer was already combined into another customer.",
-        "source_not_active": "The duplicate record is archived or not active.",
+        "same_customer": "Choose a different customer.",
+        "source_already_merged": "The duplicate customer was already merged into another customer.",
+        "target_already_merged": "This customer was already merged into another customer.",
+        "source_not_active": "The duplicate customer is archived or not active.",
         "target_not_active": "This customer is archived or not active.",
-        "merge_not_installed": "Combining records is not available yet.",
-        "other": "These records cannot be combined."
+        "merge_not_installed": "Merging customers is not available yet.",
+        "other": "These customers cannot be merged."
       },
       "warning": {
-        "different_customer_type": "The two records are of different customer types. Check that they are the same customer.",
-        "both_have_website_accounts": "Both records have website accounts. Both links are kept on this customer.",
-        "open_identity_reviews": "The duplicate record has customer matching decisions waiting.",
-        "other": "Check the records before combining."
+        "different_customer_type": "The two customers are of different customer types. Check that they are the same customer.",
+        "both_have_website_accounts": "Both customers have website accounts. Both links are kept on this customer.",
+        "open_identity_reviews": "The duplicate customer has duplicate checks waiting.",
+        "other": "Check both customers before merging."
       },
       "relationship": {
         "contact_points": "Contact details",
@@ -2501,30 +2610,30 @@
         "call_outcomes": "Call outcomes",
         "notes": "Internal notes",
         "interactions": "Conversations",
-        "open_identity_reviews": "Matching decisions waiting"
+        "open_identity_reviews": "Duplicate checks waiting"
       },
       "reversal": {
-        "open": "Separate records",
-        "hint": "Separating restores the duplicate record as an active customer and returns the contact details, addresses and website links it had. Its orders, payments and history follow it again. Nothing is deleted and the action is recorded.",
+        "open": "Undo merge",
+        "hint": "Undoing the merge restores the duplicate as an active customer and returns the contact details, addresses and website links it had. Its orders, payments and history follow it again. Nothing is deleted and the action is recorded.",
         "restored": "Returned",
         "notRestored": "Not returned",
-        "recordsReturn": "Orders, payments, quotations and history recorded under the duplicate record are shown on it again.",
-        "confirm": "Separate records",
-        "confirmTitle": "Separate the combined records?",
+        "recordsReturn": "Orders, payments, quotations and history recorded under the duplicate customer are shown on it again.",
+        "confirm": "Undo merge",
+        "confirmTitle": "Undo this merge?",
         "confirmMessage": "{{restored}} will become an active customer again, separate from {{kept}}.",
-        "done": "The records were separated.",
-        "reversedOn": "Separated on {{date}}",
+        "done": "The merge was undone.",
+        "reversedOn": "Merge undone on {{date}}",
         "blocker": {
-          "merge_already_reversed": "These records were already separated.",
-          "merge_not_current": "The records were changed after they were combined, so they cannot be separated here.",
+          "merge_already_reversed": "This merge was already undone.",
+          "merge_not_current": "The customers changed after the merge, so it cannot be undone here.",
           "target_not_active": "The kept customer is archived or not active.",
-          "unmerge_not_installed": "Separating records is not available yet.",
-          "contact_in_use": "A phone number of the duplicate record now belongs to another customer."
+          "unmerge_not_installed": "Undoing a merge is not available yet.",
+          "contact_in_use": "A phone number of the duplicate customer now belongs to another customer."
         },
         "warning": {
-          "copies_removed_since_merge": "Some contact details or links were removed after combining and will not be returned.",
-          "links_added_after_merge": "Records linked to the kept customer after combining stay with the kept customer.",
-          "stage_kept": "The kept customer's stage changed after combining, so it is not changed back."
+          "copies_removed_since_merge": "Some contact details or links were removed after the merge and will not be returned.",
+          "links_added_after_merge": "Records linked to the kept customer after the merge stay with the kept customer.",
+          "stage_kept": "The kept customer's stage changed after the merge, so it is not changed back."
         }
       }
     },
@@ -2546,6 +2655,165 @@
         "inbound": "Received",
         "outbound": "Sent"
       }
+    },
+    "nativePaymentStatus": {
+      "paid": "Paid",
+      "partially_paid": "Partly paid",
+      "unpaid": "Unpaid",
+      "refunded": "Refunded"
+    },
+    "paymentRecord": {
+      "recorded": "Recorded – awaiting verification",
+      "verified": "Verified",
+      "voided": "Voided"
+    },
+    "uat": {
+      "aboutTitle": "What this cleanup does",
+      "whatTitle": "What happens",
+      "what1": "The records you select are removed from every business figure, list, report and export.",
+      "what2": "Nothing is deleted: the records stay on the websites and in the customer records.",
+      "what3": "Every cleanup can be restored later with a reason.",
+      "what4": "Each cleanup and restore is recorded with your name, the time and the reason.",
+      "protectedTitle": "What is protected",
+      "protected1": "Historical sales imported from the earlier records are the approved starting figures and cannot be removed.",
+      "protected2": "A customer can be removed only together with all of their counted sales and website quote requests, and never when they have historical sales.",
+      "protected3": "Customers that were merged into another customer cannot be removed.",
+      "searchTitle": "Find records",
+      "searchHint": "Search the existing lists and add each record yourself. Nothing is selected or suggested automatically.",
+      "sourceSales": "Sales",
+      "sourceQuotes": "Website quote requests",
+      "sourceCustomers": "Customers",
+      "searchLabel": "Search",
+      "channelLabel": "Source",
+      "dateFrom": "From date",
+      "dateTo": "To date",
+      "noResults": "No matching records.",
+      "add": "Add to selection",
+      "added": "Added",
+      "remove": "Remove",
+      "sale": "Sale",
+      "saleWithReference": "Sale {{reference}}",
+      "quote": "Website quote request",
+      "quoteWithReference": "Website quote request {{reference}}",
+      "customer": "Customer",
+      "kind": {
+        "sale": "Sale",
+        "quote_request": "Website quote request",
+        "customer": "Customer"
+      },
+      "selectionTitle": "Selected records",
+      "selectionEmpty": "No records selected. Use the search above to add records one by one.",
+      "check": "Check impact",
+      "previewStale": "The selection changed after the last check. Check the impact again before continuing.",
+      "impactTitle": "Impact on the business figures",
+      "impactHint": "Removed from the figures:",
+      "impactSales": "Sales",
+      "impactConfirmed": "Confirmed sales",
+      "impactPurchases": "Purchases",
+      "impactQuotes": "Website quote requests",
+      "impactCustomers": "Customers",
+      "currency": "Currency",
+      "currencyUnknown": "Not recorded",
+      "orderValue": "Order value",
+      "collected": "Collected",
+      "confirmedValue": "Confirmed sales value:",
+      "receivables": "Amount due:",
+      "statusReady": "Can be removed",
+      "statusProtected": "Protected",
+      "blocked": "Some selected records are protected. Remove them from the selection, then check the impact again.",
+      "notInstalled": "The cleanup becomes available after the current release is installed. You can review the selection, but nothing can be removed yet.",
+      "reason": "Reason for the cleanup",
+      "reasonHint": "Between {{min}} and {{max}} characters. The reason is kept with the cleanup record.",
+      "reasonTooShort": "The reason must have at least {{min}} characters.",
+      "apply": "Remove from figures",
+      "confirmTitle": "Remove these records from the business figures?",
+      "confirmMessage": "{{sales}} sales, {{quotes}} website quote requests and {{customers}} customers will be removed from every figure, list and report. Nothing is deleted and the cleanup can be restored later.",
+      "applied": "{{count}} records were removed from the business figures.",
+      "unselectedCounts": "Not selected: {{sales}} sales and {{quotes}} website quote requests.",
+      "historyTitle": "Earlier cleanups",
+      "historyEmpty": "No cleanup has been made.",
+      "reasonColumn": "Reason",
+      "recordsColumn": "Records",
+      "batchCounts": "{{sales}} sales · {{quotes}} website quote requests · {{customers}} customers",
+      "removed": "Removed from figures",
+      "restored": "Restored",
+      "restore": "Restore",
+      "restoreTitle": "Restore this cleanup?",
+      "restoreMessage": "{{sales}} sales, {{quotes}} website quote requests and {{customers}} customers will count in the business figures again. Customers archived by this cleanup are restored.",
+      "restoreReason": "Reason for restoring (at least 10 characters)",
+      "blocker": {
+        "historical_record": "Historical sales are the approved starting figures and cannot be removed.",
+        "not_found": "This record no longer exists in the business records.",
+        "already_cleaned": "This record was already removed from the figures by an earlier cleanup.",
+        "customer_merged": "This customer was merged into another customer and cannot be removed.",
+        "customer_has_historical_sales": "This customer has historical sales, which are the approved starting figures, so the customer cannot be removed.",
+        "customer_has_unselected_records": "This customer still has counted sales or website quote requests that are not in the selection. Add them too, or leave the customer out.",
+        "cleanup_not_installed": "The cleanup becomes available after the current release is installed.",
+        "other": "This record cannot be removed."
+      },
+      "warning": {
+        "has_collected_money": "Money was collected for this sale. Removing it also removes the collected amount from the figures.",
+        "has_opportunity": "This request is linked to an opportunity. The opportunity stays and is not changed.",
+        "customer_has_engagement_history": "This customer has work recorded in the Engagement Center (for example opportunities, quotations or notes). It stays in the customer's history and is not changed.",
+        "other": "Check this record before continuing."
+      },
+      "error": {
+        "preview_changed": "The records changed since the last check. Check the impact again.",
+        "records_required": "Add at least one record.",
+        "too_many_records": "Select at most 500 records at a time.",
+        "invalid_record": "A selected record is not valid. Remove it and add it again.",
+        "reason_required": "Enter a reason of at least 10 characters.",
+        "too_long": "The reason is too long.",
+        "cleanup_batch_not_found": "This cleanup was already restored or no longer exists."
+      },
+      "searchQuotesLabel": "Reference, customer or product"
+    },
+    "sourceStatus": {
+      "order": {
+        "pending": "Pending",
+        "confirmed": "Confirmed",
+        "preparing": "Preparing",
+        "shipped": "Shipped",
+        "delivered": "Delivered",
+        "cancelled": "Cancelled",
+        "returned": "Returned",
+        "refunded": "Refunded",
+        "invoiced": "Invoiced"
+      },
+      "payment": {
+        "paid": "Paid",
+        "unpaid": "Unpaid",
+        "not_paid": "Not paid",
+        "succeeded": "Payment succeeded",
+        "pending": "Payment pending",
+        "failed": "Payment failed",
+        "returned": "Returned",
+        "unknown": "Not recorded"
+      }
+    },
+    "productCategory": {
+      "living_room": "Living room",
+      "bedroom": "Bedroom",
+      "dining_room": "Dining room",
+      "dining": "Dining",
+      "kitchen": "Kitchen",
+      "office": "Office",
+      "outdoor": "Outdoor",
+      "kids": "Kids",
+      "decor": "Decor",
+      "accessories": "Accessories",
+      "lighting": "Lighting",
+      "sofa": "Sofas",
+      "sofas": "Sofas",
+      "chair": "Chairs",
+      "chairs": "Chairs",
+      "table": "Tables",
+      "tables": "Tables",
+      "bed": "Beds",
+      "beds": "Beds",
+      "storage": "Storage",
+      "set": "Sets",
+      "sets": "Sets"
     }
   },
   "sync": {
@@ -2757,7 +3025,10 @@
       "directSale": "Direct sale",
       "edit": "Edit",
       "createdBy": "Created by",
-      "actions": "Actions"
+      "actions": "Actions",
+      "allStatuses": "All statuses",
+      "moreFilters": "More filters",
+      "fewerFilters": "Fewer filters"
     },
     "list": {
       "search": "Search by number or customer",
@@ -2769,7 +3040,25 @@
       "mine": "Mine",
       "number": "Number",
       "date": "Date",
-      "customer": "Customer"
+      "customer": "Customer",
+      "payment": "Payment",
+      "delivery": "Delivery",
+      "deliveryOverdue": "Delivery overdue",
+      "deliveryToday": "Delivery due today",
+      "deliveryExceptions": "Delivery problems",
+      "sort": "Sort by",
+      "sortNewest": "Newest first",
+      "sortDelivery": "Delivery date",
+      "scheduledDelivery": "Delivery date",
+      "deliveryAddress": "Delivery address",
+      "validity": "Validity",
+      "validityExpiring": "Expiring soon",
+      "validityPast": "Past validity",
+      "open": "Open",
+      "active": "Active",
+      "selectedStatuses": "Selected statuses",
+      "selectedEmployee": "Selected employee",
+      "responsibleEmployee": "Employee"
     },
     "form": {
       "customer": "Customer",
@@ -2794,7 +3083,12 @@
       },
       "customerRequired": "Choose a customer.",
       "linesRequired": "Add at least one item.",
-      "reservedUntilRequired": "Enter the date until which the products are held."
+      "reservedUntilRequired": "Enter the date until which the products are held.",
+      "fromQuotation": "Created from quotation {{number}}.",
+      "fromQuote": "Prepared from website quote request {{reference}}. The website request itself is not changed.",
+      "linkedOpportunity": "Linked opportunity",
+      "openOpportunity": "View opportunity",
+      "addressFromCustomer": "Filled in from the customer's default address. You can change it."
     },
     "lines": {
       "title": "Items",
@@ -2846,7 +3140,27 @@
       "fromReservation": "From reservation",
       "cancelReason": "Cancellation reason",
       "open": "Open order",
-      "nativeSaleNote": "This sale was created in the Engagement Center. Payments, refunds and status changes are managed on its order page."
+      "nativeSaleNote": "This sale was created in the Engagement Center. Payments, refunds and status changes are managed on its order page.",
+      "action": {
+        "confirmed": "Mark as confirmed",
+        "preparing": "Start preparing",
+        "ready_for_dispatch": "Mark ready for dispatch",
+        "shipped": "Mark as shipped",
+        "delivered": "Mark as delivered",
+        "delivery_failed": "Record failed delivery",
+        "delivery_postponed": "Postpone delivery",
+        "completed": "Mark as completed",
+        "cancelled": "Cancel order"
+      },
+      "confirmAction": {
+        "delivered": "The order counts as a confirmed sale. This does not record or verify any payment.",
+        "completed": "The order is closed as completed and counts as a confirmed sale. This does not record or verify any payment.",
+        "cancelled": "A cancelled order cannot be reopened. Payments already received stay recorded and may need a refund.",
+        "delivery_failed": "The delivery is recorded as failed. Enter the reason so the team can arrange the next attempt.",
+        "delivery_postponed": "The delivery is recorded as postponed. Enter the reason."
+      },
+      "paymentState": "Payment",
+      "awaitingVerification": "Awaiting verification: {{amount}}"
     },
     "financial": {
       "title": "Payment summary",
@@ -2874,12 +3188,14 @@
       "recordedBy": "Recorded by",
       "verifiedBy": "Verified by {{name}}",
       "verify": "Verify",
-      "verifyMessage": "Confirm that this amount was received. Verification must be done by an employee other than the one who recorded it.",
+      "verifyMessage": "Confirm that this amount was received. It then counts as a verified collection. Verification must be done by an employee other than the one who recorded it.",
       "verifyNote": "Verification note (optional)",
       "void": "Void",
       "voidTitle": "Void payment",
-      "voidNote": "A voided payment stays in the record for reference and is no longer counted.",
-      "replaceWithCorrected": "Record a corrected payment in its place"
+      "voidNote": "A voided payment is removed from the collected and verified totals. It stays in the history for reference. A reason is required.",
+      "replaceWithCorrected": "Record a corrected payment in its place",
+      "ownPayment": "Another employee must verify this payment.",
+      "voidConfirm": "Void this payment? It is removed from the collected and verified totals and stays in the history."
     },
     "refunds": {
       "title": "Refunds",
@@ -2923,7 +3239,11 @@
         "accepted": "Record that the customer accepted this quotation.",
         "rejected": "Record that the customer rejected this quotation.",
         "cancelled": "Cancel this quotation. This cannot be undone."
-      }
+      },
+      "createReservation": "Create reservation",
+      "reviseConfirm": "A new revision is created as a draft with the same items. This quotation is replaced by the revision and can no longer be accepted.",
+      "validityExpiring": "This quotation expires soon.",
+      "validityPast": "The validity date has passed. Record the customer's decision or create a revision."
     },
     "convert": {
       "title": "Create order",
@@ -2947,10 +3267,15 @@
       "convertedTo": "This reservation became order",
       "convert": "Convert to order",
       "action": {
-        "requested": "Mark as requested",
+        "requested": "Mark as awaiting confirmation",
         "confirmed": "Confirm reservation",
         "expired": "Mark as expired",
         "cancelled": "Cancel reservation"
+      },
+      "confirm": {
+        "cancelled": "The reservation is cancelled and cannot be reopened. Website stock was never held, so nothing changes on the website.",
+        "expired": "The reservation is closed as expired. Website stock was never held, so nothing changes on the website.",
+        "requested": "The reservation is marked as awaiting confirmation."
       }
     },
     "cases": {
@@ -2963,7 +3288,7 @@
       "details": "Service case",
       "linked": "Service cases",
       "noneLinked": "No service cases for this order.",
-      "unresolved": "Not resolved",
+      "unresolved": "Unresolved",
       "priority": "Priority",
       "due": "Due date",
       "overdueOnly": "Overdue only",
@@ -2994,7 +3319,15 @@
         "resolved": "Resolve",
         "closed": "Close",
         "cancelled": "Cancel case"
-      }
+      },
+      "assignToMe": "Assign to me",
+      "assignedToYou": "The case is assigned to you.",
+      "linkedOrder": "Linked order",
+      "noOrder": "No order",
+      "orderLabel": "Order {{number}}",
+      "orderHint": "Only orders of the chosen customer are listed.",
+      "viewOrder": "View order",
+      "highOrUrgent": "High or urgent"
     },
     "reassign": {
       "title": "Reassign",
@@ -3068,8 +3401,8 @@
       "orders": "Orders",
       "confirmedSales": "Confirmed sales",
       "confirmedSalesCount": "{{count}} confirmed",
-      "collected": "Received",
-      "verified": "Verified",
+      "collected": "Recorded collections",
+      "verified": "Verified collections",
       "receivables": "Balance due",
       "openOrders": "In progress",
       "cancelled": "Cancelled",
@@ -3098,7 +3431,7 @@
     },
     "reservationStatus": {
       "inquiry": "Inquiry",
-      "requested": "Requested",
+      "requested": "Awaiting confirmation",
       "confirmed": "Confirmed",
       "expired": "Expired",
       "converted": "Converted to order",
@@ -3122,7 +3455,7 @@
       "cancelled": "Cancelled"
     },
     "paymentState": {
-      "recorded": "Awaiting verification",
+      "recorded": "Recorded – awaiting verification",
       "verified": "Verified",
       "voided": "Voided"
     },
@@ -3220,6 +3553,16 @@
       "assignment": "Owner changed",
       "priority": "Priority changed",
       "priorityTo": "Priority: {{priority}}"
+    },
+    "orderPayment": {
+      "unpaid": "Unpaid",
+      "partly_paid": "Partly paid",
+      "paid": "Paid",
+      "awaiting_verification": "Awaiting verification"
+    },
+    "validity": {
+      "expiring": "Expires soon",
+      "past": "Validity passed – decide or revise"
     }
   },
   "salesWorkspace": {
@@ -3287,11 +3630,11 @@
     },
     "outcome": {
       "title": "Outcome",
-      "lead": "Interested",
-      "follow_up": "Follow-up required",
-      "quotation": "Quotation requested",
-      "reservation": "Reservation requested",
-      "order": "Purchase confirmed",
+      "lead": "Interested — save the enquiry",
+      "follow_up": "Needs a follow-up",
+      "quotation": "Prepare a quotation",
+      "reservation": "Reserve products",
+      "order": "Place an order",
       "no_sale": "Not interested",
       "hint": {
         "lead": "Saves the customer and their interest. No order is created.",
@@ -3349,5 +3692,153 @@
       "recover": "Recover conversation",
       "discard": "Discard conversation"
     }
+  },
+  "myWork": {
+    "title": "My work",
+    "subtitle": "What needs your attention today.",
+    "summaryClear": "Nothing is overdue. Your open work is listed below.",
+    "newConversation": "New conversation",
+    "nothing": "There is no work assigned to you at the moment.",
+    "followUps": {
+      "title": "Follow-ups",
+      "overdue": "Overdue follow-ups",
+      "today": "Due today",
+      "upcoming": "Upcoming",
+      "callbacks": "Callbacks to return"
+    },
+    "sales": {
+      "title": "My sales work",
+      "hint": "Documents and enquiries for which you are the responsible employee.",
+      "quotationsPast": "Quotations past their validity",
+      "quotationsExpiring": "Quotations expiring within 3 days",
+      "quotationsAccepted": "Accepted quotations to convert",
+      "quotationsOpen": "Draft and sent quotations",
+      "reservationsPast": "Reservations past their hold date",
+      "reservationsExpiring": "Reservations ending within 48 hours",
+      "reservationsActive": "Active reservations",
+      "deliveryOverdue": "Deliveries overdue",
+      "deliveryToday": "Deliveries due today",
+      "deliveryExceptions": "Delivery problems",
+      "awaitingFulfilment": "Orders awaiting fulfilment",
+      "opportunities": "Open sales enquiries"
+    },
+    "payments": {
+      "title": "Payments I recorded",
+      "hint": "Another employee verifies each payment you record.",
+      "recorded": "Awaiting verification"
+    },
+    "cases": {
+      "title": "My service cases",
+      "overdue": "Overdue cases",
+      "urgent": "Urgent cases",
+      "unresolved": "Unresolved cases"
+    },
+    "finance": {
+      "title": "Finance",
+      "native": "Direct sales payments to verify",
+      "website": "Website payments awaiting verification",
+      "refunds": "Refunds in progress",
+      "ownHint": "Payments you recorded are not counted here (another employee must verify them): {{count}}"
+    },
+    "review": {
+      "title": "Data review",
+      "identities": "Possible duplicate customers",
+      "products": "Product matches to confirm",
+      "quoteRequests": "Open website quote requests"
+    },
+    "team": {
+      "title": "Team",
+      "hint": "Work across all employees.",
+      "followUpsOverdue": "Overdue follow-ups",
+      "quotationsPast": "Quotations past their validity",
+      "deliveryExceptions": "Delivery problems",
+      "ordersAwaiting": "Orders awaiting fulfilment",
+      "casesOverdue": "Overdue cases",
+      "casesUnresolved": "Unresolved cases"
+    },
+    "summaryUrgent": "Overdue or needing action now: {{count}}",
+    "needsAction": "Needs action: {{count}}"
+  },
+  "financeQueue": {
+    "title": "Payments to verify",
+    "titleOwn": "My recorded payments",
+    "subtitle": "Confirm each payment received before it counts as verified money. Amounts are shown in their own currency.",
+    "subtitleOwn": "Payments you recorded that another employee still has to verify.",
+    "tabs": {
+      "payments": "Direct sales payments",
+      "website": "Website payments",
+      "refunds": "Refunds"
+    },
+    "totals": {
+      "payments": "Payments: {{count}} —",
+      "refunds": "Refunds: {{count}} —"
+    },
+    "search": "Search",
+    "searchHint": "Order number, customer or reference",
+    "method": "Payment method",
+    "allMethods": "All methods",
+    "clearEmployee": "Show all employees",
+    "verifyHint": "Check the money was received, then verify each payment individually. You cannot verify a payment you recorded yourself.",
+    "ownHint": "These payments are counted as recorded, not verified, until another employee verifies them.",
+    "emptyPayments": "No payments are waiting for verification.",
+    "col": {
+      "received": "Received",
+      "requested": "Requested",
+      "customer": "Customer",
+      "order": "Order",
+      "amount": "Amount",
+      "method": "Method",
+      "recordedBy": "Recorded by",
+      "requestedBy": "Requested by",
+      "status": "Status",
+      "action": "Action",
+      "howVerified": "How it is verified"
+    },
+    "verify": "Verify payment",
+    "verifyTitle": "Verify this payment?",
+    "verifyMessage": "Confirm that the money for order {{order}} ({{customer}}) was received. Once verified, it counts as verified collected money.",
+    "verifyNote": "Note (optional)",
+    "recordedByYou": "Recorded by you",
+    "awaiting": "Awaiting verification",
+    "websiteHint": "Website payments recorded as received without verification. Cash on delivery is verified from the order's payment panel; online payments are verified only by the payment provider.",
+    "emptyWebsite": "No website payments are awaiting verification.",
+    "openOrder": "Open order",
+    "noAmount": "Order total due",
+    "cashOnDelivery": "Cash on delivery",
+    "methodUnknown": "Not specified",
+    "verifyCash": "Open the order and verify the cash collection",
+    "gatewayOnly": "Verified by the payment provider only",
+    "refundStatus": "Refund status",
+    "allOpenRefunds": "All open refunds",
+    "refundHint": "Refunds are processed on the order. Only cash that was verified can be refunded.",
+    "emptyRefunds": "No refunds are in progress.",
+    "processOnOrder": "Open order"
+  },
+  "team": {
+    "title": "Team workload",
+    "subtitle": "Open work per employee, follow-up supervision and work handover.",
+    "tabs": {
+      "workload": "Workload",
+      "follow-ups": "Follow-ups and callbacks",
+      "handover": "Work handover"
+    },
+    "empty": "No employees with assigned work.",
+    "workloadHint": "Each number opens the matching list.",
+    "col": {
+      "employee": "Employee",
+      "opportunities": "Enquiries",
+      "followUps": "Follow-ups",
+      "quotations": "Quotations",
+      "reservations": "Reservations",
+      "orders": "Orders to fulfil",
+      "cases": "Cases",
+      "payments": "Payments to verify",
+      "actions": "Actions"
+    },
+    "overdue": "{{count}} overdue",
+    "today": "{{count}} today",
+    "pastValidity": "{{count}} past validity",
+    "deliveryOverdue": "{{count}} delivery overdue",
+    "handOver": "Hand over work"
   }
 }

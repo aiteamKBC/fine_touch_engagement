@@ -14,6 +14,8 @@ import { Money } from "../../features/crm/components";
 import { loseOpportunity, updatePipeline, useVocabulary } from "../../features/orders/api";
 import {
   ActionError,
+  FACTS_CLASS,
+  FormActions,
   SelectField,
   TextArea,
   useDeskPermissions,
@@ -63,7 +65,7 @@ export function OpportunityPipelineCard({ data }: { data: OpportunityDetail }) {
   if (data.status !== "open") {
     return (
       <Card title={t("orders.pipeline.title")}>
-        <dl className="ui-dl" data-testid="opportunity-outcome">
+        <dl className={FACTS_CLASS} data-testid="opportunity-outcome">
           <div>
             <dt>{t("orders.pipeline.outcome")}</dt>
             <dd>{t(`crm.opportunityStatus.${data.status}`, { defaultValue: data.status })}</dd>
@@ -75,7 +77,7 @@ export function OpportunityPipelineCard({ data }: { data: OpportunityDetail }) {
             </div>
           )}
           {data.close_note && (
-            <div>
+            <div className="col-span-2">
               <dt>{t("orders.pipeline.note")}</dt>
               <dd className="whitespace-pre-wrap">{data.close_note}</dd>
             </div>
@@ -87,7 +89,7 @@ export function OpportunityPipelineCard({ data }: { data: OpportunityDetail }) {
   if (!perms.manage_orders) {
     return data.stage ? (
       <Card title={t("orders.pipeline.title")}>
-        <dl className="ui-dl">
+        <dl className={FACTS_CLASS}>
           <div>
             <dt>{t("orders.pipeline.stage")}</dt>
             <dd>{label("stage", data.stage)}</dd>
@@ -107,8 +109,8 @@ export function OpportunityPipelineCard({ data }: { data: OpportunityDetail }) {
   const noteRequired = reason === "other";
   return (
     <Card title={t("orders.pipeline.title")}>
-      <div className="space-y-4" data-testid="opportunity-pipeline">
-        <div className="grid gap-4 sm:grid-cols-2">
+      <div className="space-y-3" data-testid="opportunity-pipeline">
+        <div className="grid gap-3 sm:grid-cols-2">
           <SelectField
             label={t("orders.pipeline.stage")}
             value={stage}
@@ -135,7 +137,7 @@ export function OpportunityPipelineCard({ data }: { data: OpportunityDetail }) {
         </div>
         {saved && <Alert tone="success">{t("orders.pipeline.saved")}</Alert>}
         <ActionError error={pipeline.error} />
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3 max-sm:[&>*]:flex-1">
           <Button
             disabled={pipeline.isPending}
             onClick={() => pipeline.mutate()}
@@ -168,7 +170,10 @@ export function OpportunityPipelineCard({ data }: { data: OpportunityDetail }) {
           )}
         </div>
         {losing && (
-          <div className="space-y-3 rounded-card border border-line p-4" data-testid="lose-form">
+          <div
+            className="space-y-3 rounded-card border border-danger/25 p-3"
+            data-testid="lose-form"
+          >
             <SelectField
               label={t("orders.pipeline.lostReason")}
               value={reason}
@@ -187,7 +192,10 @@ export function OpportunityPipelineCard({ data }: { data: OpportunityDetail }) {
               testId="lose-note"
             />
             <ActionError error={lose.error} />
-            <div className="flex gap-2">
+            <FormActions>
+              <Button variant="secondary" onClick={() => setLosing(false)}>
+                {t("common.cancel")}
+              </Button>
               <Button
                 variant="danger"
                 disabled={!reason || (noteRequired && !note.trim()) || lose.isPending}
@@ -196,10 +204,7 @@ export function OpportunityPipelineCard({ data }: { data: OpportunityDetail }) {
               >
                 {t("orders.pipeline.markLost")}
               </Button>
-              <Button variant="secondary" onClick={() => setLosing(false)}>
-                {t("common.cancel")}
-              </Button>
-            </div>
+            </FormActions>
           </div>
         )}
       </div>

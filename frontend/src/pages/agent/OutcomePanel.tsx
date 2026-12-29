@@ -12,7 +12,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 
+import { ORDER_PERM, useHasAny } from "../../features/orders/components";
 import { Alert, Button, Card, ErrorAlert, fieldErrors, Spinner } from "../../components/ui";
 import {
   CALLBACKS_QUERY_KEY,
@@ -105,6 +107,7 @@ export function OutcomePanel({
     },
   });
   const recorded = existing.data?.outcome ?? null;
+  const canSell = useHasAny()([ORDER_PERM.manage]);
 
   const choose = (value: Outcome) => {
     setOutcome(value);
@@ -142,6 +145,29 @@ export function OutcomePanel({
           <p className="ui-hint">{formatDateTime(recorded.recorded_at, lang)}</p>
           {recorded.registration && (
             <p className="ui-hint">{t(`outcome.registration.${recorded.registration}`)}</p>
+          )}
+          {recorded.customer_id && (
+            // Carry the identified customer forward: no second search (B044 D4).
+            <p className="mt-2 flex flex-wrap gap-2">
+              {canSell && (
+                <Link
+                  to={`/crm/workspace?customer=${recorded.customer_id}${
+                    recorded.opportunity_id ? `&opportunity=${recorded.opportunity_id}` : ""
+                  }&channel=phone`}
+                  className="ui-btn-primary"
+                  data-testid="outcome-open-workspace"
+                >
+                  {t("outcome.continueInWorkspace")}
+                </Link>
+              )}
+              <Link
+                to={`/crm/customers/${recorded.customer_id}`}
+                className="ui-btn-secondary"
+                data-testid="outcome-open-customer"
+              >
+                {t("outcome.openCustomer")}
+              </Link>
+            </p>
           )}
         </div>
       </div>

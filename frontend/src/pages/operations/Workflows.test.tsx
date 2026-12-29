@@ -14,7 +14,9 @@ import { RecordingItem } from "../../features/operations/CallReviewPanels";
 import type { Recording } from "../../features/operations/api";
 import i18n from "../../i18n";
 import { PreviewDialer } from "../agent/PreviewPanels";
+import { OverviewPage } from "./OverviewPage";
 import { QualityPage } from "./QualityPage";
+import { RecordingsPage } from "./RecordingsPage";
 
 const NOW = "2026-12-14T10:00:00Z";
 interface Captured {
@@ -324,5 +326,123 @@ describe("Quality workflow", () => {
     expect(queue).toHaveTextContent("1:30");
     expect(within(queue).getByText("Draft")).toBeInTheDocument();
     expect(screen.getByText(/0–5, weight 1/)).toBeInTheDocument();
+  });
+});
+
+describe("Switched-off and not-connected states", () => {
+  const capture = { policy: "off", storage: "none", transcription: false, summary: false };
+
+  it("shows one notice and no filters while recording is off and nothing was recorded", async () => {
+    mockApi(["calls.view_operations"], ({ url }) =>
+      url.startsWith("/api/v1/operations/recordings/")
+        ? { status: 200, body: { capture, recordings: [], count: 0 } }
+        : undefined,
+    );
+    renderUi(<RecordingsPage />);
+    expect(await screen.findByTestId("recording-off")).toHaveTextContent(
+      "Call recording is not enabled. Recordings will appear here once recording is switched on.",
+    );
+    expect(screen.queryByLabelText("Status")).toBeNull();
+    expect(screen.queryByText("No recordings match these filters.")).toBeNull();
+    expect(screen.queryByText(/No recordings/)).toBeNull();
+  });
+
+  it("keeps earlier recordings and their filters listed under the notice", async () => {
+    mockApi(["calls.view_operations"], ({ url }) =>
+      url.startsWith("/api/v1/operations/recordings/")
+        ? {
+            status: 200,
+            body: {
+              capture,
+              recordings: [
+                {
+                  ...recording([]),
+                  call: {
+                    id: "c-1",
+                    direction: "inbound",
+                    status: "completed",
+                    started_at: NOW,
+                    agent: "Sara Agent",
+                  },
+                },
+              ],
+              count: 1,
+            },
+          }
+        : undefined,
+    );
+    renderUi(<RecordingsPage />);
+    expect(await screen.findByTestId("recording-off")).toBeInTheDocument();
+    expect(await screen.findByTestId("recording")).toBeInTheDocument();
+    expect(screen.getByLabelText("Status")).toBeInTheDocument();
+  });
+
+  it("shows one quality notice while the scorecard awaits approval and nothing exists yet", async () => {
+    mockApi(["calls.view_operations", "quality.evaluate_calls"], ({ url }) => {
+      if (url === "/api/v1/quality/scorecard/")
+        return {
+          status: 200,
+          body: { version: "v1", approved: false, criteria: [], comment_max_length: 2000 },
+        };
+      if (url.startsWith("/api/v1/operations/quality/queue/"))
+        return { status: 200, body: { calls: [] } };
+      if (url.startsWith("/api/v1/operations/quality/evaluations/"))
+        return { status: 200, body: { evaluations: [] } };
+      return undefined;
+    });
+    renderUi(<QualityPage />);
+    expect(await screen.findByTestId("quality-nothing-yet")).toBeInTheDocument();
+    expect(screen.getByTestId("scorecard-pending")).toBeInTheDocument();
+    expect(screen.queryByText("No answered calls are awaiting evaluation.")).toBeNull();
+    expect(screen.queryByText("No evaluations yet.")).toBeNull();
+  });
+
+  it("collapses the live figures when no telephone service is connected, keeping call history", async () => {
+    mockApi(["calls.view_operations"], ({ url }) =>
+      url === "/api/v1/operations/overview/"
+        ? {
+            status: 200,
+            body: {
+              server_time: NOW,
+              day_start: NOW,
+              simulation: false,
+              telephony: { configured: false, test_mode: false, state: "none", available: false },
+              settings: { max_concurrent_calls: 3, queue_max_length: 10, wrap_up_seconds: 60 },
+              agents: {
+                total: 2,
+                available: 0,
+                busy: 0,
+                on_call: 0,
+                on_break: 0,
+                wrap_up: 0,
+                offline: 2,
+              },
+              calls: {
+                incoming: 0,
+                outgoing: 0,
+                active: 0,
+                queued: 0,
+                completed: 0,
+                missed: 0,
+                test_calls_today: 0,
+                open_callbacks: 0,
+                average_talk_seconds: null,
+              },
+              agent_rows: [],
+              live_calls: [],
+              queued_calls: [],
+              recent_calls: [],
+            },
+          }
+        : undefined,
+    );
+    renderUi(<OverviewPage />);
+    expect(await screen.findByTestId("telephony-not-connected")).toHaveTextContent(
+      "The telephone service is not connected. Live call figures will appear once it is connected.",
+    );
+    expect(screen.queryByTestId("agents-total")).toBeNull();
+    expect(screen.queryByTestId("calls-incoming")).toBeNull();
+    // Recent call history stays visible.
+    expect(screen.getByText("Recent activity")).toBeInTheDocument();
   });
 });

@@ -5,7 +5,7 @@
  * amount and rule; the preview here only helps the employee while typing.
  */
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { ChevronDown, Plus, Search, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -18,6 +18,7 @@ import { useSession } from "../auth/api";
 import { useLang } from "../calls/components";
 import { fetchCustomer, fetchCustomers, fetchProduct, fetchProducts } from "../crm/api";
 import { Money, ProductImage, useBilingual } from "../crm/components";
+import { RecordLink } from "../crm/drill";
 import {
   type DocumentLine,
   type LineInput,
@@ -86,6 +87,7 @@ export type LabelGroup =
   | "orderStatus"
   | "refundStatus"
   | "paymentState"
+  | "orderPayment"
   | "caseStatus"
   | "casePriority"
   | "caseCategory"
@@ -106,10 +108,15 @@ export function useLabel() {
 }
 
 type Tone = "neutral" | "green" | "amber" | "red" | "sky";
+/**
+ * One tone scheme for every native status (B044): cancelled, closed and replaced are neutral,
+ * failures and past-due states red, anything waiting on someone amber, active work sky and
+ * finished outcomes green.
+ */
 const TONES: Partial<Record<LabelGroup, Record<string, Tone>>> = {
   quotationStatus: {
     draft: "neutral",
-    sent: "sky",
+    sent: "amber",
     accepted: "green",
     rejected: "red",
     expired: "neutral",
@@ -119,7 +126,7 @@ const TONES: Partial<Record<LabelGroup, Record<string, Tone>>> = {
   },
   reservationStatus: {
     inquiry: "neutral",
-    requested: "sky",
+    requested: "amber",
     confirmed: "green",
     expired: "neutral",
     converted: "green",
@@ -138,6 +145,12 @@ const TONES: Partial<Record<LabelGroup, Record<string, Tone>>> = {
   },
   refundStatus: { requested: "amber", initiated: "sky", completed: "green", cancelled: "neutral" },
   paymentState: { recorded: "amber", verified: "green", voided: "neutral" },
+  orderPayment: {
+    unpaid: "amber",
+    partly_paid: "sky",
+    paid: "green",
+    awaiting_verification: "amber",
+  },
   caseStatus: {
     open: "amber",
     in_progress: "sky",
@@ -152,6 +165,17 @@ const TONES: Partial<Record<LabelGroup, Record<string, Tone>>> = {
 export function CodeBadge({ group, code }: { group: LabelGroup; code: string | null | undefined }) {
   const label = useLabel();
   return <Badge tone={(code && TONES[group]?.[code]) || "neutral"}>{label(group, code)}</Badge>;
+}
+
+/** Validity of a quotation as the server reports it (`expiring` amber, `past` red; none: nothing). */
+export function ValidityBadge({ validity }: { validity: "expiring" | "past" | null | undefined }) {
+  const { t } = useTranslation();
+  if (!validity) return null;
+  return (
+    <span data-testid="validity-badge">
+      <Badge tone={validity === "past" ? "red" : "amber"}>{t(`orders.validity.${validity}`)}</Badge>
+    </span>
+  );
 }
 
 /** Options of a select from a code list. */
@@ -177,13 +201,18 @@ export function TimeText({ value }: { value: string | null | undefined }) {
 
 export function CustomerName({
   customer,
+  drill = false,
 }: {
   customer: { id: string; display_name: string | null };
+  /** Open the customer in the record drawer on a plain click (lists); a real link otherwise. */
+  drill?: boolean;
 }) {
   const { t } = useTranslation();
+  const text = customer.display_name || t("crm.customers.unnamed");
+  if (drill) return <RecordLink to={{ kind: "customer", id: customer.id }}>{text}</RecordLink>;
   return (
     <Link to={`/crm/customers/${customer.id}`} className="ui-link">
-      {customer.display_name || t("crm.customers.unnamed")}
+      {text}
     </Link>
   );
 }
@@ -1003,10 +1032,10 @@ export function LinesTable({ lines, currency }: { lines: DocumentLine[]; currenc
         <thead>
           <tr>
             <th>{t("orders.lines.item")}</th>
-            <th>{t("orders.lines.quantity")}</th>
-            <th>{t("orders.lines.unitPrice")}</th>
-            <th>{t("orders.lines.discount")}</th>
-            <th>{t("orders.lines.lineTotal")}</th>
+            <th className="text-end">{t("orders.lines.quantity")}</th>
+            <th className="text-end">{t("orders.lines.unitPrice")}</th>
+            <th className="text-end">{t("orders.lines.discount")}</th>
+            <th className="text-end">{t("orders.lines.lineTotal")}</th>
           </tr>
         </thead>
         <tbody>
@@ -1028,8 +1057,8 @@ export function LinesTable({ lines, currency }: { lines: DocumentLine[]; currenc
                 )}
                 {line.description && <p className="text-xs text-fg-muted">{line.description}</p>}
               </td>
-              <td className="tabular-nums">{line.quantity}</td>
-              <td>
+              <td className="text-end tabular-nums">{line.quantity}</td>
+              <td className="text-end">
                 <Money value={line.unit_price} currency={currency} />
                 {!line.is_custom && line.price_overridden && (
                   <p className="text-xs text-walnut" data-testid="price-overridden">
@@ -1038,10 +1067,10 @@ export function LinesTable({ lines, currency }: { lines: DocumentLine[]; currenc
                   </p>
                 )}
               </td>
-              <td>
+              <td className="text-end">
                 <Money value={line.discount_amount} currency={currency} />
               </td>
-              <td>
+              <td className="text-end font-medium">
                 <Money value={line.line_total} currency={currency} />
               </td>
             </tr>
@@ -1049,6 +1078,99 @@ export function LinesTable({ lines, currency }: { lines: DocumentLine[]; currenc
         </tbody>
       </table>
     </div>
+  );
+}
+
+// --- page layout (B044) ----------------------------------------------------------------------
+/**
+ * Dense key facts of a document page: two columns on phones, three on desktops and four on
+ * wide screens (overrides the looser `ui-dl` rhythm; utilities win over component classes).
+ */
+export const FACTS_CLASS = "ui-dl grid-cols-2 gap-x-6 gap-y-3 lg:grid-cols-3 2xl:grid-cols-4";
+
+/** One key fact; `wide` spans the whole row on phones and two columns elsewhere (notes, addresses). */
+export function Fact({
+  label,
+  children,
+  wide = false,
+}: {
+  label: string;
+  children: ReactNode;
+  wide?: boolean;
+}) {
+  return (
+    <div className={wide ? "col-span-2" : "min-w-0"}>
+      <dt>{label}</dt>
+      <dd className="break-words">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * Order of the action buttons on every document page: the forward actions keep the server's
+ * order and come first, the destructive ones (`danger`) always come last.
+ */
+export function sortActions(codes: readonly string[], danger: readonly string[]): string[] {
+  return [...codes.filter((c) => !danger.includes(c)), ...codes.filter((c) => danger.includes(c))];
+}
+
+/** The action row under a document's key facts (one placement on every document page). */
+export function ActionBar({ testId, children }: { testId?: string; children: ReactNode }) {
+  return (
+    <div
+      className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4 max-sm:[&>*]:flex-1"
+      data-testid={testId}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The buttons that end a form: cancel first, the primary submit last, both aligned to the end
+ * (the same place on every sales desk form); full width and stacked on phones.
+ */
+export function FormActions({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2 max-sm:[&>*]:flex-1">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A secondary card that starts folded (history, activity): the content stays in the page, so
+ * nothing is hidden from assistive technology once opened, and the count shows what it holds.
+ */
+export function CollapsibleCard({
+  title,
+  count,
+  children,
+  defaultOpen = false,
+  testId,
+}: {
+  title: ReactNode;
+  count?: number;
+  children: ReactNode;
+  defaultOpen?: boolean;
+  testId?: string;
+}) {
+  return (
+    <details className="group ui-card" open={defaultOpen} data-testid={testId}>
+      <summary className="-m-1 flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 rounded-control p-1 focus-visible:outline-2 focus-visible:outline-gold [&::-webkit-details-marker]:hidden">
+        <h2 className="ui-section-title">
+          {title}
+          {count !== undefined && (
+            <span className="ms-2 text-sm font-normal text-fg-muted tabular-nums">({count})</span>
+          )}
+        </h2>
+        <ChevronDown
+          aria-hidden
+          className="size-4 shrink-0 text-fg-muted transition-transform group-open:rotate-180"
+        />
+      </summary>
+      <div className="mt-4">{children}</div>
+    </details>
   );
 }
 

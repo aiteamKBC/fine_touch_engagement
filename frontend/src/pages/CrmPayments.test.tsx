@@ -234,6 +234,54 @@ describe("dashboard sales and collections", () => {
     expect(financial).toHaveTextContent("returned");
   });
 
+  it("keeps the production baseline's evidence apart (B044 financial verification)", async () => {
+    // Figures validated in production on 2026-12-28 (owner prompt), used as fixture values only:
+    // 3,575,458.52 recorded for confirmed sales = 3,219,893.52 historical ledger
+    // + 353,065.00 owner-approved settlement + 2,500.00 recorded but not verified.
+    // The currency of the historical records was not recorded: no currency may be implied.
+    mockApi(userWith(ALL_PERMS), ({ url }) =>
+      url.pathname === "/api/v1/crm/dashboard/"
+        ? {
+            status: 200,
+            body: dashboard({
+              confirmed_sales: 383,
+              confirmed_sales_value: 3599978.52,
+              completed_collected: 381,
+              completed_collected_value: 3575458.52,
+              completed_collected_ledger: 337,
+              completed_collected_ledger_value: 3219893.52,
+              completed_collected_settlement: 43,
+              completed_collected_settlement_value: 353065,
+              completed_collected_unverified: 1,
+              completed_collected_unverified_value: 2500,
+              receivables: 1,
+              receivables_value: 24520,
+              payments_to_verify: 3,
+              payments_to_verify_value: 19000,
+              currency: null,
+            }),
+          }
+        : undefined,
+    );
+    renderApp("/crm");
+    const section = await screen.findByTestId("section-sales");
+    const collected = within(section).getByTestId("figure-completed-collected");
+    expect(collected).toHaveTextContent("3,575,458.52");
+    // Historical money is grouped as historical, never as verified collections.
+    const historical = within(collected).getByTestId("basis-group-historicalCollections");
+    expect(within(historical).getByTestId("basis-ledger")).toHaveTextContent("3,219,893.52");
+    const settlement = within(historical).getByTestId("basis-settlement");
+    expect(settlement).toHaveTextContent("353,065");
+    expect(settlement).toHaveTextContent("owner-approved");
+    expect(within(collected).queryByTestId("basis-group-verifiedCollections")).toBeNull();
+    // The 2,500 recorded but not verified is shown as awaiting verification.
+    const awaiting = within(collected).getByTestId("basis-group-awaitingVerification");
+    expect(within(awaiting).getByTestId("basis-unverified")).toHaveTextContent("2,500");
+    expect(within(section).getByTestId("figure-receivables")).toHaveTextContent("24,520");
+    // No currency was recorded for these totals: none is shown.
+    expect(collected).not.toHaveTextContent("EGP");
+  });
+
   it("lists every order class so that the rows add up to the total", async () => {
     mockApi(userWith(ALL_PERMS), ({ url }) =>
       url.pathname === "/api/v1/crm/dashboard/" ? { status: 200, body: dashboard() } : undefined,
@@ -321,13 +369,6 @@ describe("dashboard sales and collections", () => {
     expect(params.get("basis")).toBe("to_verify");
     await close();
 
-    await user.click(within(screen.getByTestId("action-open-quotes")).getByRole("button"));
-    await screen.findByTestId("drill-drawer");
-    await waitFor(() =>
-      expect(last(calls, "/api/v1/crm/quotes/")!.url.searchParams.get("open_only")).toBe("true"),
-    );
-    await close();
-
     await user.click(within(screen.getByTestId("overview-returned")).getByRole("button"));
     await screen.findByTestId("drill-drawer");
     await waitFor(() => {
@@ -335,6 +376,14 @@ describe("dashboard sales and collections", () => {
       expect(sent.get("financial_classes")).toBe("returned");
       expect(sent.get("orders_only")).toBe("true");
     });
+    await close();
+
+    // The open requests count leads to the list with the same open-only rule (B044).
+    await user.click(within(screen.getByTestId("action-open-quotes")).getByRole("button"));
+    await waitFor(() =>
+      expect(last(calls, "/api/v1/crm/quotes/")!.url.searchParams.get("open_only")).toBe("true"),
+    );
+    expect(await screen.findByLabelText("Status")).toHaveValue("true");
   });
 
   it("shows the sections in Arabic", async () => {
@@ -344,8 +393,10 @@ describe("dashboard sales and collections", () => {
     );
     renderApp("/crm");
     expect(await screen.findByTestId("section-sales")).toHaveTextContent("المبيعات والتحصيل");
-    expect(screen.getByTestId("section-actions")).toHaveTextContent("إجراءات مطلوبة");
-    expect(screen.getByTestId("figure-completed-collected")).toHaveTextContent("غير متحقق منه");
+    expect(screen.getByTestId("section-actions")).toHaveTextContent("يحتاج إلى متابعة");
+    expect(screen.getByTestId("figure-completed-collected")).toHaveTextContent(
+      "غير مُتحقَّق منه (مسجَّل فقط)",
+    );
   });
 });
 

@@ -23,7 +23,6 @@ import { AccessError } from "../../features/crm/access";
 import {
   DateText,
   Filters,
-  Item,
   Money,
   Pagination,
   SearchBox,
@@ -31,6 +30,7 @@ import {
 } from "../../features/crm/components";
 import {
   convertReservation,
+  fetchQuotation,
   fetchReservation,
   fetchReservations,
   type ReservationDetail,
@@ -38,11 +38,17 @@ import {
   useVocabulary,
 } from "../../features/orders/api";
 import {
+  ActionBar,
   ActionError,
   CodeBadge,
   CustomerName,
+  draftsFromLines,
+  Fact,
+  FACTS_CLASS,
+  FormActions,
   LinesTable,
   PersonName,
+  sortActions,
   TimeText,
   useDeskPermissions,
   useLabel,
@@ -52,25 +58,42 @@ import { businessNowInput, fromBusinessInput } from "../../lib/format";
 import { pageFrom, useUrlState } from "../../lib/urlState";
 import { BackLink } from "./CustomersPages";
 import { DocumentForm } from "./DocumentForm";
-import { ConvertForm } from "./QuotationsPages";
+import { ConvertForm, sanitizeValidity, ValidityFilter } from "./QuotationsPages";
+import {
+  ResponsibleFilter,
+  useCanFilterPeople,
+  withCurrentStatus,
+} from "../../features/orders/listFilters";
 import { ReassignControl } from "./SalesDeskShared";
 
 const PAGE_SIZE = 25;
 const MAX_HOLD_MS = 90 * 86_400_000;
+/** Reservations still open (team workload links use the same list). */
+const ACTIVE_RESERVATIONS = "inquiry,requested,confirmed";
+/** Transitions whose consequences the confirmation explains. */
+const EXPLAINED = ["cancelled", "expired", "requested"];
+/** Shown last and in the destructive style (B044 action order). */
+const DESTRUCTIVE = ["cancelled"];
 
 export function ReservationsPage() {
   const { t } = useTranslation();
   const vocabulary = useVocabulary();
   const perms = useDeskPermissions();
   const options = useOptions();
-  const { values, update } = useUrlState({ status: "", mine: "", q: "", page: "1" });
+  const { values, update } = useUrlState(
+    { status: "", mine: "", responsible_id: "", validity: "", q: "", page: "1" },
+    sanitizeValidity,
+  );
   const page = pageFrom(values.page);
+  const responsible = useCanFilterPeople() ? values.responsible_id : "";
   const query = useQuery({
-    queryKey: ["orders", "reservations", values],
+    queryKey: ["orders", "reservations", values, responsible],
     queryFn: () =>
       fetchReservations({
         status: values.status,
         mine: values.mine === "1",
+        responsible_id: responsible,
+        validity: values.validity,
         q: values.q,
         page,
         page_size: PAGE_SIZE,
@@ -107,10 +130,19 @@ export function ReservationsPage() {
             label={t("orders.list.status")}
             value={values.status}
             onChange={(status) => update({ status, page: "1" })}
-            options={[
-              ["", t("common.all")],
-              ...options("reservationStatus", vocabulary.data?.reservation_statuses ?? []),
-            ]}
+            options={withCurrentStatus(
+              values.status,
+              [
+                ["", t("common.all")],
+                [ACTIVE_RESERVATIONS, t("orders.list.active")],
+                ...options("reservationStatus", vocabulary.data?.reservation_statuses ?? []),
+              ],
+              t("orders.list.selectedStatuses"),
+            )}
+          />
+          <ValidityFilter
+            value={values.validity}
+            onChange={(validity) => update({ validity, page: "1" })}
           />
           {perms.view_all && (
             <SelectFilter
@@ -123,6 +155,10 @@ export function ReservationsPage() {
               ]}
             />
           )}
+          <ResponsibleFilter
+            value={values.responsible_id}
+            onChange={(responsible_id) => update({ responsible_id, page: "1" })}
+          />
         </Filters>
         <ErrorAlert error={query.error} />
         {query.isPending && <Spinner />}
@@ -134,8 +170,8 @@ export function ReservationsPage() {
               <table className="ui-table" data-testid="reservations-table">
                 <thead>
                   <tr>
-                    <th>{t("orders.list.number")}</th>
                     <th>{t("orders.list.date")}</th>
+                    <th>{t("orders.list.number")}</th>
                     <th>{t("orders.list.customer")}</th>
                     <th>{t("orders.list.status")}</th>
                     <th>{t("orders.reservations.reservedUntil")}</th>
@@ -145,6 +181,9 @@ export function ReservationsPage() {
                 <tbody>
                   {query.data.items.map((row) => (
                     <tr key={row.id}>
+                      <td className="whitespace-nowrap">
+                        <DateText value={row.created_at} />
+                      </td>
                       <td>
                         <Link
                           to={`/crm/reservations/${row.id}`}
@@ -155,10 +194,7 @@ export function ReservationsPage() {
                         </Link>
                       </td>
                       <td>
-                        <DateText value={row.created_at} />
-                      </td>
-                      <td>
-                        <CustomerName customer={row.customer} />
+                        <CustomerName customer={row.customer} drill />
                       </td>
                       <td>
                         <CodeBadge group="reservationStatus" code={row.status} />
@@ -192,6 +228,14 @@ export function ReservationCreatePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const quotationId = params.get("quotation");
+  // A reservation made from a quotation starts with its customer, items, notes and opportunity.
+  const source = useQuery({
+    queryKey: ["orders", "quotation", quotationId],
+    queryFn: () => fetchQuotation(quotationId ?? ""),
+    enabled: Boolean(quotationId),
+  });
+  const quotation = source.data;
   return (
     <div className="space-y-6">
       <PageHeader
@@ -199,11 +243,29 @@ export function ReservationCreatePage() {
         description={t("orders.reservations.newSubtitle")}
         actions={<BackLink to="/crm/reservations" label={t("orders.nav.reservations")} />}
       />
-      <DocumentForm
-        kind="reservation"
-        prefill={{ customerId: params.get("customer"), opportunityId: params.get("opportunity") }}
-        onSaved={(id) => void navigate(`/crm/reservations/${id}`, { replace: true })}
-      />
+      <AccessError error={source.error} />
+      {quotationId && source.isPending ? (
+        <Spinner />
+      ) : (
+        <DocumentForm
+          kind="reservation"
+          prefill={
+            quotation
+              ? {
+                  customerId: quotation.customer.id,
+                  customerName: quotation.customer.display_name || t("crm.customers.unnamed"),
+                  opportunityId: quotation.opportunity_id ?? params.get("opportunity"),
+                  quotationId: quotation.id,
+                  lines: draftsFromLines(quotation.lines),
+                  notes: quotation.notes ?? undefined,
+                  salesChannel: quotation.sales_channel,
+                  sourceNote: t("orders.form.fromQuotation", { number: quotation.number }),
+                }
+              : { customerId: params.get("customer"), opportunityId: params.get("opportunity") }
+          }
+          onSaved={(id) => void navigate(`/crm/reservations/${id}`, { replace: true })}
+        />
+      )}
     </div>
   );
 }
@@ -256,7 +318,10 @@ function ReservationView({ reservation }: { reservation: ReservationDetail }) {
   const ask = (next: string) => {
     if (next === "confirmed") return setConfirming(true);
     void confirm({
-      title: label("reservationStatus", next),
+      title: t(`orders.reservations.action.${next}`, {
+        defaultValue: label("reservationStatus", next),
+      }),
+      message: EXPLAINED.includes(next) ? t(`orders.reservations.confirm.${next}`) : undefined,
       confirmLabel: t(`orders.reservations.action.${next}`),
       tone: next === "cancelled" ? "danger" : "primary",
       reason:
@@ -268,9 +333,15 @@ function ReservationView({ reservation }: { reservation: ReservationDetail }) {
   const manage = perms.manage_orders;
   const transitions = reservation.allowed_transitions.filter((s) => s !== "converted");
   const canConvert = manage && reservation.allowed_transitions.includes("converted");
+  const showConvert = canConvert && !converting;
+  const canReassign =
+    perms.supervise_work && ["inquiry", "requested", "confirmed"].includes(reservation.status);
   return (
-    <div className="grid gap-6 xl:grid-cols-3" data-testid="reservation-detail">
-      <div className="space-y-6 xl:col-span-2">
+    <div
+      className={canReassign ? "grid items-start gap-5 xl:grid-cols-3" : "space-y-5"}
+      data-testid="reservation-detail"
+    >
+      <div className={canReassign ? "min-w-0 space-y-5 xl:col-span-2" : "space-y-5"}>
         <Alert tone="info">{t("orders.reservations.noStockNote")}</Alert>
         {reservation.order && (
           <Alert tone="success">
@@ -281,50 +352,61 @@ function ReservationView({ reservation }: { reservation: ReservationDetail }) {
           </Alert>
         )}
         <Card title={<CodeBadge group="reservationStatus" code={reservation.status} />}>
-          <dl className="ui-dl">
-            <Item label={t("orders.list.customer")}>
+          <dl className={FACTS_CLASS}>
+            <Fact label={t("orders.list.customer")}>
               <CustomerName customer={reservation.customer} />
-            </Item>
-            <Item label={t("orders.form.salesChannel")}>
-              {label("salesChannel", reservation.sales_channel)}
-            </Item>
-            <Item label={t("orders.form.responsible")}>
-              <PersonName person={reservation.responsible} />
-            </Item>
-            <Item label={t("orders.list.date")}>
+            </Fact>
+            <Fact label={t("orders.list.date")}>
               <TimeText value={reservation.created_at} />
-            </Item>
-            <Item label={t("orders.reservations.reservedUntil")}>
+            </Fact>
+            <Fact label={t("orders.reservations.reservedUntil")}>
               <TimeText value={reservation.reserved_until} />
-            </Item>
-            <Item label={t("orders.reservations.estimatedTotal")}>
+            </Fact>
+            <Fact label={t("orders.reservations.estimatedTotal")}>
               <Money value={reservation.estimated_total} currency={reservation.currency} />
-            </Item>
+            </Fact>
+            <Fact label={t("orders.form.salesChannel")}>
+              {label("salesChannel", reservation.sales_channel)}
+            </Fact>
+            <Fact label={t("orders.form.responsible")}>
+              <PersonName person={reservation.responsible} />
+            </Fact>
             {reservation.quotation_id && (
-              <Item label={t("orders.reservations.fromQuotation")}>
+              <Fact label={t("orders.reservations.fromQuotation")}>
                 <Link to={`/crm/quotations/${reservation.quotation_id}`} className="ui-link">
                   {t("orders.reservations.openQuotation")}
                 </Link>
-              </Item>
+              </Fact>
             )}
             {reservation.close_reason && (
-              <Item label={t("orders.common.reason")}>{reservation.close_reason}</Item>
+              <Fact label={t("orders.common.reason")} wide>
+                {reservation.close_reason}
+              </Fact>
             )}
             {reservation.notes && (
-              <Item label={t("orders.form.notes")}>
+              <Fact label={t("orders.form.notes")} wide>
                 <span className="whitespace-pre-wrap">{reservation.notes}</span>
-              </Item>
+              </Fact>
             )}
           </dl>
           {manage && (transitions.length > 0 || canConvert) && (
-            <div
-              className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4"
-              data-testid="reservation-actions"
-            >
-              {transitions.map((next) => (
+            <ActionBar testId="reservation-actions">
+              {/* Primary first (convert, else the first forward step), cancel last. */}
+              {showConvert && (
+                <Button onClick={() => setConverting(true)} data-testid="reservation-convert">
+                  {t("orders.reservations.convert")}
+                </Button>
+              )}
+              {sortActions(transitions, DESTRUCTIVE).map((next, index) => (
                 <Button
                   key={next}
-                  variant={next === "cancelled" ? "danger" : "secondary"}
+                  variant={
+                    DESTRUCTIVE.includes(next)
+                      ? "danger"
+                      : index === 0 && !showConvert
+                        ? "primary"
+                        : "secondary"
+                  }
                   disabled={transition.isPending}
                   onClick={() => ask(next)}
                   data-testid={`reservation-${next}`}
@@ -332,28 +414,28 @@ function ReservationView({ reservation }: { reservation: ReservationDetail }) {
                   {t(`orders.reservations.action.${next}`)}
                 </Button>
               ))}
-              {canConvert && !converting && (
-                <Button onClick={() => setConverting(true)} data-testid="reservation-convert">
-                  {t("orders.reservations.convert")}
-                </Button>
-              )}
-            </div>
+            </ActionBar>
           )}
           {confirming && (
             <div
-              className="mt-4 space-y-3 rounded-card border border-line p-4"
+              className="mt-4 space-y-3 rounded-card border border-line bg-surface-2/40 p-4"
               data-testid="reservation-confirm"
             >
-              <Field
-                label={t("orders.reservations.reservedUntil")}
-                type="datetime-local"
-                value={until}
-                min={businessNowInput()}
-                max={maxUntil}
-                hint={t("orders.reservations.reservedUntilHint")}
-                onChange={(event) => setUntil(event.target.value)}
-              />
-              <div className="flex gap-2">
+              <div className="max-w-sm">
+                <Field
+                  label={t("orders.reservations.reservedUntil")}
+                  type="datetime-local"
+                  value={until}
+                  min={businessNowInput()}
+                  max={maxUntil}
+                  hint={t("orders.reservations.reservedUntilHint")}
+                  onChange={(event) => setUntil(event.target.value)}
+                />
+              </div>
+              <FormActions>
+                <Button variant="secondary" onClick={() => setConfirming(false)}>
+                  {t("common.cancel")}
+                </Button>
                 <Button
                   disabled={!until || transition.isPending}
                   onClick={() =>
@@ -365,10 +447,7 @@ function ReservationView({ reservation }: { reservation: ReservationDetail }) {
                 >
                   {t("orders.reservations.action.confirmed")}
                 </Button>
-                <Button variant="secondary" onClick={() => setConfirming(false)}>
-                  {t("common.cancel")}
-                </Button>
-              </div>
+              </FormActions>
             </div>
           )}
           <div className="mt-3">
@@ -390,22 +469,21 @@ function ReservationView({ reservation }: { reservation: ReservationDetail }) {
           <LinesTable lines={reservation.lines} currency={reservation.currency} />
         </Card>
       </div>
-      <div className="space-y-6">
-        {perms.supervise_work &&
-          ["inquiry", "requested", "confirmed"].includes(reservation.status) && (
-            <ReassignControl
-              kind="reservations"
-              id={reservation.id}
-              version={reservation.version}
-              current={reservation.responsible}
-              onDone={() =>
-                void queryClient.invalidateQueries({
-                  queryKey: ["orders", "reservation", reservation.id],
-                })
-              }
-            />
-          )}
-      </div>
+      {canReassign && (
+        <div className="min-w-0 space-y-5">
+          <ReassignControl
+            kind="reservations"
+            id={reservation.id}
+            version={reservation.version}
+            current={reservation.responsible}
+            onDone={() =>
+              void queryClient.invalidateQueries({
+                queryKey: ["orders", "reservation", reservation.id],
+              })
+            }
+          />
+        </div>
+      )}
       {dialog}
     </div>
   );

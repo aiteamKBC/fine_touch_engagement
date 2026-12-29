@@ -1,13 +1,31 @@
-/** Frame for every business CRM screen: the global channel selector above the page. */
+/**
+ * Frame for every business CRM screen. The global channel selector is shown only on screens whose
+ * figures and lists it actually filters (B044 §11); on the others (sales documents, cases, the
+ * sales workspace, forms) it would suggest a filter that does not apply.
+ */
 import { useIsFetching } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Outlet } from "react-router";
+import { Outlet, useLocation } from "react-router";
 
 import { ChannelSelector } from "../../features/crm/channel";
 
+const CHANNEL_SCOPED = [
+  /^\/crm\/?$/,
+  /^\/crm\/customers\/?$/,
+  /^\/crm\/customers\/(?!new\/?$)[^/]+\/?$/,
+  /^\/crm\/(products|catalogue|sales|payments|reports|quotes|opportunities)(\/.*)?$/,
+  /^\/crm\/review\/(identities|products|test-records)\/?$/,
+];
+
+/** Whether the channel selector filters the screen at this address. */
+export function isChannelScoped(pathname: string): boolean {
+  return CHANNEL_SCOPED.some((pattern) => pattern.test(pathname));
+}
+
 export function CrmLayout() {
   const { t } = useTranslation();
+  const scoped = isChannelScoped(useLocation().pathname);
   // Screens keep the previous figures on screen while a new channel or filter loads; mark them
   // as updating so they are never read as the figures of the new selection.
   const updating =
@@ -28,8 +46,12 @@ export function CrmLayout() {
             {t("crm.updating")}
           </span>
         )}
-        <span className="text-xs font-medium text-fg-muted">{t("crm.channel.label")}</span>
-        <ChannelSelector />
+        {scoped && (
+          <>
+            <span className="text-xs font-medium text-fg-muted">{t("crm.channel.label")}</span>
+            <ChannelSelector />
+          </>
+        )}
       </div>
       <div
         aria-busy={updating}

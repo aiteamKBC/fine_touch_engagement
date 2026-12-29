@@ -1,7 +1,9 @@
 /**
  * Operations overview (Super Admin, calls.view_operations): live agent availability, today's
  * call figures, calls in progress and recent activity. Every figure comes from the API; there are
- * no placeholder metrics. Monitoring is read-only: no listening in, whispering or barging.
+ * no placeholder metrics. Monitoring is read-only: no listening in, whispering or barging. While
+ * no telephone service is connected the live figures collapse into one notice; the recent call
+ * history stays visible (historical records are never hidden).
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -93,7 +95,7 @@ export function OverviewPage() {
   const canSimulate = data.simulation && Boolean(user?.permissions.includes(RUN_SIMULATION));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title={t("nav.operations")}
         description={t("operations.subtitle")}
@@ -107,7 +109,9 @@ export function OverviewPage() {
       />
       {data.simulation && <SimulationNotice />}
       {!data.telephony.configured && (
-        <Alert tone="warning">{t("telephony.notConfiguredOperations")}</Alert>
+        <Alert tone="warning">
+          <span data-testid="telephony-not-connected">{t("operations.telephonyNotConnected")}</span>
+        </Alert>
       )}
       {data.telephony.configured && !data.telephony.available && (
         <Alert tone="error">
@@ -116,138 +120,142 @@ export function OverviewPage() {
       )}
       <ErrorAlert error={overview.error} />
 
-      <section aria-labelledby="agents-title" className="space-y-3">
-        <h2 id="agents-title" className="ui-section-title">
-          {t("operations.agentsTitle")}
-        </h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
-          <Stat
-            label={t("operations.agentCounts.total")}
-            value={n(data.agents.total)}
-            icon={Users}
-            testId="agents-total"
-          />
-          <Stat
-            label={t("operations.agentCounts.available")}
-            value={n(data.agents.available)}
-            icon={CircleCheck}
-            testId="agents-available"
-          />
-          <Stat
-            label={t("operations.agentCounts.busy")}
-            value={n(data.agents.busy)}
-            icon={CircleDot}
-            testId="agents-busy"
-          />
-          <Stat
-            label={t("operations.agentCounts.on_call")}
-            value={n(data.agents.on_call)}
-            icon={Headset}
-            testId="agents-on-call"
-          />
-          <Stat
-            label={t("operations.agentCounts.wrap_up")}
-            value={n(data.agents.wrap_up)}
-            icon={NotebookPen}
-            testId="agents-wrap-up"
-          />
-          <Stat
-            label={t("operations.agentCounts.on_break")}
-            value={n(data.agents.on_break)}
-            icon={Coffee}
-            testId="agents-on-break"
-          />
-          <Stat
-            label={t("operations.agentCounts.offline")}
-            value={n(data.agents.offline)}
-            icon={Ban}
-            testId="agents-offline"
-          />
-        </div>
-      </section>
+      {data.telephony.configured && (
+        <>
+          <section aria-labelledby="agents-title" className="space-y-3">
+            <h2 id="agents-title" className="ui-section-title">
+              {t("operations.agentsTitle")}
+            </h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
+              <Stat
+                label={t("operations.agentCounts.total")}
+                value={n(data.agents.total)}
+                icon={Users}
+                testId="agents-total"
+              />
+              <Stat
+                label={t("operations.agentCounts.available")}
+                value={n(data.agents.available)}
+                icon={CircleCheck}
+                testId="agents-available"
+              />
+              <Stat
+                label={t("operations.agentCounts.busy")}
+                value={n(data.agents.busy)}
+                icon={CircleDot}
+                testId="agents-busy"
+              />
+              <Stat
+                label={t("operations.agentCounts.on_call")}
+                value={n(data.agents.on_call)}
+                icon={Headset}
+                testId="agents-on-call"
+              />
+              <Stat
+                label={t("operations.agentCounts.wrap_up")}
+                value={n(data.agents.wrap_up)}
+                icon={NotebookPen}
+                testId="agents-wrap-up"
+              />
+              <Stat
+                label={t("operations.agentCounts.on_break")}
+                value={n(data.agents.on_break)}
+                icon={Coffee}
+                testId="agents-on-break"
+              />
+              <Stat
+                label={t("operations.agentCounts.offline")}
+                value={n(data.agents.offline)}
+                icon={Ban}
+                testId="agents-offline"
+              />
+            </div>
+          </section>
 
-      <section aria-labelledby="calls-title" className="space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="calls-title" className="ui-section-title">
-            {t("operations.callsTitle")}
-          </h2>
-          <p className="text-xs text-fg-muted">
-            {t("operations.callsToday", { time: formatDateTime(data.day_start, lang) })}
-          </p>
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
-          <Stat
-            label={t("operations.callCounts.incoming")}
-            value={n(data.calls.incoming)}
-            icon={PhoneIncoming}
-            testId="calls-incoming"
-          />
-          <Stat
-            label={t("operations.callCounts.outgoing")}
-            value={n(data.calls.outgoing)}
-            icon={PhoneOutgoing}
-            testId="calls-outgoing"
-          />
-          <Stat
-            label={t("operations.callCounts.active")}
-            value={n(data.calls.active)}
-            icon={Activity}
-            testId="calls-active"
-          />
-          <Stat
-            label={t("operations.callCounts.queued")}
-            value={n(data.calls.queued)}
-            icon={ListOrdered}
-            testId="calls-queued"
-          />
-          <Stat
-            label={t("operations.callCounts.completed")}
-            value={n(data.calls.completed)}
-            icon={PhoneCall}
-            testId="calls-completed"
-          />
-          <Stat
-            label={t("operations.callCounts.missed")}
-            value={n(data.calls.missed)}
-            icon={PhoneMissed}
-            testId="calls-missed"
-          />
-          <Stat
-            label={t("operations.callCounts.average")}
-            value={
-              data.calls.average_talk_seconds === null
-                ? "—"
-                : formatDuration(data.calls.average_talk_seconds)
-            }
-            icon={Clock}
-            testId="calls-average"
-          />
-          <Stat
-            label={t("operations.callCounts.callbacks")}
-            value={n(data.calls.open_callbacks)}
-            icon={PhoneForwarded}
-            testId="calls-callbacks"
-          />
-        </div>
-        <p className="ui-hint">
-          {t("operations.capacity", {
-            lines: n(data.settings.max_concurrent_calls),
-            queue: n(data.settings.queue_max_length),
-          })}
-          {data.calls.test_calls_today > 0 &&
-            ` · ${t("operations.testCallsExcluded", { count: data.calls.test_calls_today })}`}
-        </p>
-      </section>
+          <section aria-labelledby="calls-title" className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="calls-title" className="ui-section-title">
+                {t("operations.callsTitle")}
+              </h2>
+              <p className="text-xs text-fg-muted">
+                {t("operations.callsToday", { time: formatDateTime(data.day_start, lang) })}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+              <Stat
+                label={t("operations.callCounts.incoming")}
+                value={n(data.calls.incoming)}
+                icon={PhoneIncoming}
+                testId="calls-incoming"
+              />
+              <Stat
+                label={t("operations.callCounts.outgoing")}
+                value={n(data.calls.outgoing)}
+                icon={PhoneOutgoing}
+                testId="calls-outgoing"
+              />
+              <Stat
+                label={t("operations.callCounts.active")}
+                value={n(data.calls.active)}
+                icon={Activity}
+                testId="calls-active"
+              />
+              <Stat
+                label={t("operations.callCounts.queued")}
+                value={n(data.calls.queued)}
+                icon={ListOrdered}
+                testId="calls-queued"
+              />
+              <Stat
+                label={t("operations.callCounts.completed")}
+                value={n(data.calls.completed)}
+                icon={PhoneCall}
+                testId="calls-completed"
+              />
+              <Stat
+                label={t("operations.callCounts.missed")}
+                value={n(data.calls.missed)}
+                icon={PhoneMissed}
+                testId="calls-missed"
+              />
+              <Stat
+                label={t("operations.callCounts.average")}
+                value={
+                  data.calls.average_talk_seconds === null
+                    ? "—"
+                    : formatDuration(data.calls.average_talk_seconds)
+                }
+                icon={Clock}
+                testId="calls-average"
+              />
+              <Stat
+                label={t("operations.callCounts.callbacks")}
+                value={n(data.calls.open_callbacks)}
+                icon={PhoneForwarded}
+                testId="calls-callbacks"
+              />
+            </div>
+            <p className="ui-hint">
+              {t("operations.capacity", {
+                lines: n(data.settings.max_concurrent_calls),
+                queue: n(data.settings.queue_max_length),
+              })}
+              {data.calls.test_calls_today > 0 &&
+                ` · ${t("operations.testCallsExcluded", { count: data.calls.test_calls_today })}`}
+            </p>
+          </section>
 
-      <AgentMonitor data={data} offset={offset} />
+          <AgentMonitor data={data} offset={offset} />
 
-      <div className="grid grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,1fr)_26rem]">
-        <div className="min-w-0 space-y-6">
-          <QueuedCalls data={data} offset={offset} />
-          <LiveCalls data={data} offset={offset} canSimulate={canSimulate} updates={updates} />
-        </div>
-        {canSimulate && <SimulateIncoming updates={updates} />}
-      </div>
+          <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_26rem]">
+            <div className="min-w-0 space-y-4">
+              <QueuedCalls data={data} offset={offset} />
+              <LiveCalls data={data} offset={offset} canSimulate={canSimulate} updates={updates} />
+            </div>
+            {canSimulate && <SimulateIncoming updates={updates} />}
+          </div>
+        </>
+      )}
 
       <Card
         title={t("operations.recentTitle")}
@@ -508,9 +516,9 @@ function SimulateIncoming({ updates }: { updates: OverviewUpdates }) {
 
   return (
     <Card title={t("operations.simTitle")}>
-      <p className="ui-hint mb-4">{t("operations.simHelp")}</p>
+      <p className="ui-hint mb-3">{t("operations.simHelp")}</p>
       {started !== null && (
-        <div className="mb-4">
+        <div className="mb-3">
           <Alert tone="success">
             {started.status === "missed"
               ? t("operations.simRejected")

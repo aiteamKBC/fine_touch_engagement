@@ -394,8 +394,29 @@ class OutcomeApiTests(SimpleTestCase):
                 "lifecycle_stage",
                 "status",
                 "preferred_language",
+                "customer_id",
             },
         )
+
+    def test_caller_links_only_to_one_active_local_customer(self):
+        """B044: navigation to the customer only when the number resolved to one active record."""
+        self.assertEqual(caller_payload(identified())["customer"]["customer_id"], str(CUSTOMER_ID))
+        for status in ("archived", "merged"):
+            identity = CallerIdentity(
+                REFERENCE, "Sample", "individual", "lead", status, "ar", CUSTOMER_ID
+            )
+            body = caller_payload(Identification(directory_ports.IDENTIFIED, identity))
+            self.assertIsNone(body["customer"]["customer_id"])
+        # A directory without a local record (future adapter) never yields a guessed link.
+        identity = CallerIdentity(REFERENCE, "Sample", "individual", "lead", "active", "ar", None)
+        body = caller_payload(Identification(directory_ports.IDENTIFIED, identity))
+        self.assertIsNone(body["customer"]["customer_id"])
+        for state in (
+            directory_ports.UNIDENTIFIED,
+            directory_ports.UNAVAILABLE,
+            directory_ports.NOT_CHECKED_TEST,
+        ):
+            self.assertIsNone(caller_payload(Identification(state))["customer"])
 
     def test_post_delegates_with_the_signed_in_agent(self):
         recorded = SimpleNamespace(

@@ -230,7 +230,7 @@ describe("role-based business navigation", () => {
       "Business dashboard",
       "Sales",
       "Payments",
-      "Quotation requests",
+      "Website quote requests",
       "Reports",
       "Data review",
     ]) {
@@ -248,7 +248,7 @@ describe("role-based business navigation", () => {
       "Business dashboard",
       "Customers",
       "Sales",
-      "Quotation requests",
+      "Website quote requests",
       "Reports",
       "Data review",
     ]) {
@@ -259,7 +259,7 @@ describe("role-based business navigation", () => {
   it("sends agents away from Super Admin screens without requesting their data", async () => {
     const urls = mockApi(agent);
     const router = renderApp("/crm/sales");
-    await waitFor(() => expect(router.state.location.pathname).toBe("/agent"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/work"));
     expect(requestsTo(urls, "/api/v1/crm/sales/")).toHaveLength(0);
   });
 
@@ -419,7 +419,9 @@ describe("business data display", () => {
     expect(confirmed).toHaveTextContent("1,234.5");
     expect(screen.getByTestId("figure-gross-collections")).toHaveTextContent("900");
     expect(screen.getByTestId("figure-receivables")).toHaveTextContent("334.5");
-    expect(screen.getByTestId("figure-contacts")).toHaveTextContent("12");
+    // Customer figures are in their own dashboard view.
+    await userEvent.click(screen.getByTestId("dashboard-view-customers"));
+    expect(await screen.findByTestId("figure-contacts")).toHaveTextContent("12");
     expect(screen.getByTestId("figure-buyers")).toHaveTextContent("5");
   });
 

@@ -6,7 +6,7 @@
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter } from "react-router";
+import { createMemoryRouter, MemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -403,7 +403,9 @@ describe("follow-up list: reschedule", () => {
     client.setQueryDefaults([], { retry: false });
     render(
       <Providers client={client}>
-        <FollowUpsPanel canDial={false} onPlaced={() => undefined} />
+        <MemoryRouter>
+          <FollowUpsPanel canDial={false} onPlaced={() => undefined} />
+        </MemoryRouter>
       </Providers>,
     );
     const list = await screen.findByTestId("follow-ups");

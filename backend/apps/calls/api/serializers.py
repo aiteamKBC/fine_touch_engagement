@@ -298,7 +298,12 @@ def caller_payload(identification) -> dict:
     """Incoming-call identification through the customer directory. A number match is not proof
     of identity: only the name, type, stage and language are shown (no contact details,
     addresses, orders or payments). States: identified, unidentified, unavailable (the directory
-    could not be asked) and not_checked_test (test call: the directory is not consulted)."""
+    could not be asked) and not_checked_test (test call: the directory is not consulted).
+
+    `customer_id` (B044, caller-to-customer navigation) is given only when the directory resolved
+    the number to one local customer record that is active: the B036/B042 rule of one active owner
+    per normalised phone number, following a reviewed merge to the surviving customer. Otherwise
+    it is null and the staff member continues from the saved call outcome; nothing is guessed."""
     identity = getattr(identification, "identity", None)
     state = getattr(identification, "state", directory_ports.UNIDENTIFIED)
     if identity is None:
@@ -313,8 +318,16 @@ def caller_payload(identification) -> dict:
             "lifecycle_stage": identity.lifecycle_stage,
             "status": identity.status,
             "preferred_language": identity.preferred_language,
+            "customer_id": _navigable_customer(identity),
         },
     }
+
+
+def _navigable_customer(identity) -> str | None:
+    local_id = getattr(identity, "local_customer_id", None)
+    if local_id is None or identity.status != crm_v.ACTIVE:
+        return None
+    return str(local_id)
 
 
 def outcome_payload(outcome, opportunity=None) -> dict | None:

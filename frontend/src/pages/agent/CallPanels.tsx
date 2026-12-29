@@ -21,6 +21,9 @@ import {
   WORKSPACE_QUERY_KEY,
 } from "../../features/calls/api";
 import { ButtonSpinner, CallTimeline, PresenceBadge } from "../../features/calls/components";
+import { PERM } from "../../features/crm/components";
+import { RecordLink } from "../../features/crm/drill";
+import { ORDER_PERM, useHasAny } from "../../features/orders/components";
 import { unrecognised } from "../../lib/labels";
 
 const TONE_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"] as const;
@@ -221,6 +224,7 @@ export function TransferPanel({ call }: { call: ActiveCall }) {
 
 export function CallerPanel({ callId }: { callId: string }) {
   const { t } = useTranslation();
+  const has = useHasAny();
   const caller = useQuery({
     queryKey: ["calls", "caller", callId],
     queryFn: () => identifyCaller(callId),
@@ -246,6 +250,32 @@ export function CallerPanel({ callId }: { callId: string }) {
             )}
           </p>
           <p className="ui-hint">{t("caller.matchNote")}</p>
+          {customer.customer_id && (
+            // Only a reliably identified, active customer is linked (B044 D4). The profile opens
+            // in the side panel and the sales workspace in a new tab, so the live call stays here.
+            <p className="flex flex-wrap gap-2 pt-1">
+              {has([PERM.customers]) && (
+                <RecordLink
+                  to={{ kind: "customer", id: customer.customer_id }}
+                  className="ui-btn-secondary"
+                  testId="caller-open-customer"
+                >
+                  {t("caller.openCustomer")}
+                </RecordLink>
+              )}
+              {has([ORDER_PERM.manage]) && (
+                <a
+                  href={`/crm/workspace?customer=${encodeURIComponent(customer.customer_id)}&channel=phone&direction=inbound`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ui-btn-secondary"
+                  data-testid="caller-open-workspace"
+                >
+                  {t("caller.openWorkspace")}
+                </a>
+              )}
+            </p>
+          )}
         </>
       ) : (
         <p className="text-fg-muted">{t(`caller.state.${state}`)}</p>

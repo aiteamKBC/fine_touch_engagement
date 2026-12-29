@@ -1,7 +1,17 @@
 /** Customers directory, new customer and the customer 360 profile. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Pencil, Plus, UserRound } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Ellipsis,
+  GitMerge,
+  History,
+  MessageSquarePlus,
+  Pencil,
+  Plus,
+  UserRound,
+} from "lucide-react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 
@@ -61,15 +71,21 @@ import {
 } from "./Customer360";
 import { DrillProvider } from "./DashboardDrill";
 import { AcquisitionSource, CustomerSalesDesk } from "./CustomerSalesDesk";
-import { CASE_READERS, SALES_DOCUMENT_READERS, useHasAny } from "../../features/orders/components";
+import {
+  CASE_READERS,
+  ORDER_PERM,
+  SALES_DOCUMENT_READERS,
+  useHasAny,
+} from "../../features/orders/components";
 import { WebsiteAccounts } from "../../features/crm/WebsiteAccounts";
+import { type CustomerBrief, identifyPhone } from "../../features/orders/workspace";
 import { unrecognised } from "../../lib/labels";
 import { ExportButtons } from "../../features/crm/ExportButtons";
 import {
   CustomerInteractions,
-  CustomerMergeAction,
   MergedNotice,
   MergeHistory,
+  MergePanel,
 } from "../../features/crm/CustomerMerge";
 import {
   ContactActions,
@@ -333,6 +349,52 @@ export function validateNewCustomer(form: Omit<NewCustomer, "idempotency_key">) 
   return problems;
 }
 
+/**
+ * B042: the normalised phone number decides identity. Before a customer is registered, the
+ * number's current owner is looked up through the same read-only check the sales workspace uses
+ * (`identifyPhone`); an existing owner is offered instead of creating a duplicate. If the check
+ * cannot be made the registration is sent, and the server, which refuses a phone number another
+ * customer owns, stays authoritative.
+ */
+export function usePhoneOwnerCheck() {
+  const check = useMutation({ mutationFn: (phone: string) => identifyPhone(phone) });
+  const [owner, setOwner] = useState<CustomerBrief | null>(null);
+  /** The number's current owner, or null when it has none (or the check is unavailable). */
+  const findOwner = async (phone: string): Promise<CustomerBrief | null> => {
+    const value = phone.trim();
+    if (!value) {
+      setOwner(null);
+      return null;
+    }
+    const found = await check.mutateAsync(value).catch(() => null);
+    setOwner(found?.customer ?? null);
+    return found?.customer ?? null;
+  };
+  return { owner, findOwner, checking: check.isPending, clear: () => setOwner(null) };
+}
+
+/** The existing owner of a phone number: open that customer instead of creating a new one. */
+function PhoneOwnerNotice({ owner }: { owner: CustomerBrief }) {
+  const { t } = useTranslation();
+  const name = owner.display_name || t("crm.customers.unnamed");
+  return (
+    <Alert tone="warning">
+      <div className="space-y-2" data-testid="customer-phone-owner">
+        <p>{t("salesWorkspace.customer.phoneOwner", { name })}</p>
+        {owner.status !== "active" && <p>{t("salesWorkspace.customer.ownerInactive")}</p>}
+        <Link
+          to={`/crm/customers/${owner.id}`}
+          className="ui-btn-secondary"
+          data-testid="customer-phone-owner-open"
+        >
+          <UserRound aria-hidden className="size-4" />
+          {t("crm.customers.openExisting")}
+        </Link>
+      </div>
+    </Alert>
+  );
+}
+
 export function CustomerCreatePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -354,11 +416,12 @@ export function CustomerCreatePage() {
       await navigate(`/crm/customers/${result.customer_id}`);
     },
   });
+  const phoneOwner = usePhoneOwnerCheck();
   // Checked on the screen before sending (the server still checks everything): errors appear
   // after the first attempt and update as the employee corrects the form.
   const [attempted, setAttempted] = useState(false);
   const problems = attempted ? validateNewCustomer(form) : {};
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     setAttempted(true);
     const found = validateNewCustomer(form);
@@ -367,9 +430,14 @@ export function CustomerCreatePage() {
       document.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
       return;
     }
+    // An existing owner of the number is shown, and no new customer is created.
+    if (await phoneOwner.findOwner(form.phone)) return;
     create.mutate();
   };
-  const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
+  const set = (patch: Partial<typeof form>) => {
+    if (patch.phone !== undefined) phoneOwner.clear();
+    setForm((current) => ({ ...current, ...patch }));
+  };
   const errorsFor = (name: keyof typeof problems, server?: string[]) => {
     const local = problems[name];
     if (local) return [t(`crm.customers.validation.${local}`)];
@@ -383,7 +451,12 @@ export function CustomerCreatePage() {
         actions={<BackLink to="/crm/customers" label={t("crm.nav.customers")} />}
       />
       <Card>
-        <form onSubmit={submit} className="grid max-w-3xl gap-5 sm:grid-cols-2" noValidate>
+        <form
+          onSubmit={(event) => void submit(event)}
+          className="grid max-w-3xl gap-4 sm:grid-cols-2"
+          noValidate
+          data-testid="customer-create-form"
+        >
           <label className="space-y-1.5">
             <span className="ui-label">{t("crm.columns.type")}</span>
             <select
@@ -450,12 +523,23 @@ export function CustomerCreatePage() {
             onChange={(event) => set({ email: event.target.value })}
             error={errorsFor("email", fieldErrors(create.error, "email"))}
           />
+          {phoneOwner.owner && (
+            <div className="sm:col-span-2">
+              <PhoneOwnerNotice owner={phoneOwner.owner} />
+            </div>
+          )}
           <div className="sm:col-span-2">
             <ErrorAlert error={create.error} />
           </div>
           <div className="flex gap-3 sm:col-span-2">
-            <Button type="submit" disabled={create.isPending}>
-              {create.isPending ? t("common.working") : t("crm.customers.save")}
+            <Button
+              type="submit"
+              disabled={create.isPending || phoneOwner.checking}
+              data-testid="customer-create-save"
+            >
+              {create.isPending || phoneOwner.checking
+                ? t("common.working")
+                : t("crm.customers.save")}
             </Button>
           </div>
         </form>
@@ -491,6 +575,17 @@ export function CustomerDetailView({
   const idBase = `customer-${useId().replaceAll(":", "")}`;
   const [tab, setTab] = useState<CustomerTab>("overview");
   const [visited, setVisited] = useState<ReadonlySet<CustomerTab>>(() => new Set(["overview"]));
+  const [merging, setMerging] = useState(false);
+  // Opening the merge history from the header: show the Activity tab, then bring the section
+  // into view and give it focus once it is rendered.
+  const [historyRequest, setHistoryRequest] = useState(0);
+  const historyId = `${idBase}-merge-history`;
+  useEffect(() => {
+    if (!historyRequest) return;
+    const section = document.getElementById(historyId);
+    section?.scrollIntoView?.({ block: "start" });
+    section?.focus();
+  }, [historyRequest, historyId]);
   const profile = useQuery({
     queryKey: ["crm", "customer", customerId, "profile", channel],
     queryFn: () => fetchCustomer(customerId, { channel }),
@@ -502,7 +597,7 @@ export function CustomerDetailView({
     : t("crm.customers.profile");
   const tabs: { key: CustomerTab; label: string }[] = [
     { key: "overview", label: t("crm.customer360.tabs.overview") },
-    { key: "orders", label: t("crm.customer360.tabs.orders") },
+    { key: "orders", label: t("crm.customer360.purchases.tab") },
     ...(showSalesDesk ? [{ key: "salesDesk" as const, label: t("orders.customer.tab") }] : []),
     ...(showSales ? [{ key: "payments" as const, label: t("crm.customer360.tabs.payments") }] : []),
     { key: "contacts", label: t("crm.customer360.tabs.contacts") },
@@ -522,7 +617,7 @@ export function CustomerDetailView({
     switch (key) {
       case "overview":
         return (
-          <div className="space-y-6">
+          <div className="space-y-4">
             <CustomerOverview
               data={data}
               showSales={showSales}
@@ -576,7 +671,7 @@ export function CustomerDetailView({
         );
       case "activity":
         return (
-          <div className="space-y-8">
+          <div className="space-y-6">
             <CustomerActivity
               customerId={customerId}
               showSales={showSales}
@@ -584,52 +679,108 @@ export function CustomerDetailView({
               canOpenQuotes={can(PERM.quotes)}
             />
             <CustomerInteractions interactions={data.interactions} />
-            <MergeHistory
-              merges={data.merges}
-              customerId={data.customer.id}
-              canReverse={can(PERM.mergeCustomers)}
-            />
+            {data.merges.length > 0 && (
+              <div id={historyId} tabIndex={-1} className="scroll-mt-4 outline-none">
+                <MergeHistory
+                  merges={data.merges}
+                  customerId={data.customer.id}
+                  canReverse={can(PERM.mergeCustomers)}
+                />
+              </div>
+            )}
             <CustomerHistory customerId={customerId} />
           </div>
         );
     }
   };
   const channels = data?.channel_activity.map((activity) => activity.channel_code) ?? [];
+  // Primary actions (B044 §10): start or continue a conversation in the sales workspace, open a
+  // service case. Offered only for an active customer and to employees who may do the work.
+  const activeCustomer = data?.customer.status === "active";
+  // Archive and restore: same permission rule as before (customer management and review access,
+  // never on a merged customer). Archive sits in "More actions"; an archived customer keeps the
+  // notice and the restore action visible.
+  const canChangeStatus =
+    !!data && data.customer.status !== "merged" && can(PERM.manageCustomers) && can(PERM.review);
+  const canMerge = !!data && activeCustomer && can(PERM.mergeCustomers);
+  const showMergeHistory = () => {
+    select("activity");
+    setHistoryRequest((count) => count + 1);
+  };
+  const actions = data ? (
+    <>
+      {activeCustomer && hasAny([ORDER_PERM.manage]) && (
+        <Link
+          to={`/crm/workspace?customer=${data.customer.id}`}
+          className="ui-btn-primary"
+          data-testid="customer-start-conversation"
+        >
+          <MessageSquarePlus aria-hidden className="size-4" />
+          {t("crm.customer360.startConversation")}
+        </Link>
+      )}
+      {activeCustomer && hasAny([ORDER_PERM.manageCases]) && (
+        <Link
+          to={`/crm/cases/new?customer=${data.customer.id}`}
+          className="ui-btn-secondary"
+          data-testid="customer-new-case"
+        >
+          {t("orders.cases.new")}
+        </Link>
+      )}
+      <CustomerMoreActions
+        customer={data.customer}
+        canArchive={canChangeStatus && activeCustomer}
+        canMerge={canMerge}
+        hasMergeHistory={data.merges.length > 0}
+        onMerge={() => setMerging(true)}
+        onMergeHistory={showMergeHistory}
+      />
+    </>
+  ) : null;
+  const facts = data && (
+    <span className="flex flex-wrap items-center gap-2">
+      <span>{t(`crm.customerType.${data.customer.customer_type}`)}</span>
+      <StageBadge stage={data.customer.lifecycle_stage} />
+      {channels.map((code) => (
+        <ChannelBadge key={code} code={code} />
+      ))}
+    </span>
+  );
   return (
-    <div className="space-y-5" data-testid="customer-360">
+    <div className="@container space-y-4" data-testid="customer-360">
       {page ? (
         <PageHeader
           title={heading}
-          description={data && t(`crm.customerType.${data.customer.customer_type}`)}
-          actions={<BackLink to="/crm/customers" label={t("crm.nav.customers")} />}
+          description={facts}
+          actions={
+            <div className="flex flex-wrap items-center gap-2" data-testid="customer-actions">
+              {actions}
+              <BackLink to="/crm/customers" label={t("crm.nav.customers")} />
+            </div>
+          }
         />
       ) : (
         <div className="space-y-2">
           <h3 className="text-lg font-semibold text-fg" data-testid="customer-name">
             {heading}
           </h3>
-          {data && (
-            <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
-              <span>{t(`crm.customerType.${data.customer.customer_type}`)}</span>
-              <StageBadge stage={data.customer.lifecycle_stage} />
-              {channels.map((code) => (
-                <ChannelBadge key={code} code={code} />
-              ))}
+          {facts && <div className="text-sm text-fg-muted">{facts}</div>}
+          {actions && (
+            <div className="flex flex-wrap items-center gap-2" data-testid="customer-actions">
+              {actions}
             </div>
           )}
         </div>
       )}
       <AccessError error={profile.error} />
       {data && <MergedNotice customer={data.customer} />}
-      {data && (
-        <CustomerStatusActions
-          customer={data.customer}
-          canChange={
-            data.customer.status !== "merged" && can(PERM.manageCustomers) && can(PERM.review)
-          }
-        />
+      {data && !activeCustomer && (
+        <CustomerStatusActions customer={data.customer} canChange={canChangeStatus} />
       )}
-      {data && <CustomerMergeAction customer={data.customer} canMerge={can(PERM.mergeCustomers)} />}
+      {data && canMerge && merging && (
+        <MergePanel customer={data.customer} onClose={() => setMerging(false)} />
+      )}
       {profile.isPending && <Spinner />}
       {data && (
         <>
@@ -659,6 +810,106 @@ export function CustomerDetailView({
   );
 }
 
+/**
+ * Secondary customer actions ("More actions"): merge history, merge and archive. Each keeps its
+ * own permission rule, confirmation, required reason and audit (CustomerStatusActions,
+ * MergePanel). The list stays mounted while closed so an open confirmation keeps its state; it
+ * closes on Escape or a click outside, but never while a confirmation dialog is open.
+ */
+function CustomerMoreActions({
+  customer,
+  canArchive,
+  canMerge,
+  hasMergeHistory,
+  onMerge,
+  onMergeHistory,
+}: {
+  customer: CustomerProfile["customer"];
+  canArchive: boolean;
+  canMerge: boolean;
+  hasMergeHistory: boolean;
+  onMerge: () => void;
+  onMergeHistory: () => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const menuId = `customer-more-${useId().replaceAll(":", "")}`;
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const confirming = () => document.querySelector("[data-testid='confirm-dialog']") !== null;
+    const onPointer = (event: PointerEvent) => {
+      if (confirming()) return;
+      if (container.current && !container.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || confirming()) return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  if (!canArchive && !canMerge && !hasMergeHistory) return null;
+  const item = "w-full justify-start";
+  return (
+    <div ref={container} className="relative" data-testid="customer-more">
+      <Button
+        ref={trigger}
+        variant="secondary"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => setOpen((current) => !current)}
+        data-testid="customer-more-toggle"
+      >
+        <Ellipsis aria-hidden className="size-4" />
+        {t("crm.customer360.moreActions")}
+      </Button>
+      <div
+        id={menuId}
+        hidden={!open}
+        className="absolute end-0 top-full z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] space-y-1 rounded-card border border-line bg-surface p-2 shadow-card"
+        data-testid="customer-more-menu"
+      >
+        {hasMergeHistory && (
+          <Button
+            variant="secondary"
+            className={item}
+            onClick={() => {
+              setOpen(false);
+              onMergeHistory();
+            }}
+            data-testid="customer-merge-history-open"
+          >
+            <History aria-hidden className="size-4" />
+            {t("crm.merge.history")}
+          </Button>
+        )}
+        {canMerge && (
+          <Button
+            variant="secondary"
+            className={item}
+            onClick={() => {
+              setOpen(false);
+              onMerge();
+            }}
+            data-testid="customer-merge-open"
+          >
+            <GitMerge aria-hidden className="size-4" />
+            {t("crm.merge.open")}
+          </Button>
+        )}
+        {canArchive && <CustomerStatusActions customer={customer} canChange />}
+      </div>
+    </div>
+  );
+}
+
 function CustomerOverview({
   data,
   showSales,
@@ -675,8 +926,12 @@ function CustomerOverview({
   const summary = data.summary;
   const currency = summary.currency;
   const reasons = summary.incomplete;
+  // Purchases in more than one currency are never added together into one total: the backend
+  // gives no single currency then (a missing currency is flagged as incomplete instead).
+  const mixed = !currency && summary.without_currency === 0 && summary.orders > 0;
+  const total = (value: number | null | undefined) => (mixed ? null : value);
   return (
-    <div className="space-y-6" data-testid="customer-overview">
+    <div className="space-y-4" data-testid="customer-overview">
       {(data.test_review_evidence?.length ?? 0) > 0 && (
         <Alert tone="warning">
           <p data-testid="customer-test-review-evidence">
@@ -687,7 +942,7 @@ function CustomerOverview({
         </Alert>
       )}
       <LifecycleNotice check={data.lifecycle_check} stage={data.customer.lifecycle_stage} />
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-4 @3xl:grid-cols-2">
         <Card
           title={t("crm.customer360.profile")}
           actions={
@@ -784,7 +1039,7 @@ function CustomerOverview({
                 <span data-testid="customer-figure-confirmed">
                   <Num value={summary.confirmed_sales} />
                   {" · "}
-                  <Money value={summary.confirmed_sales_value} currency={currency} />
+                  <Money value={total(summary.confirmed_sales_value)} currency={currency} />
                 </span>
                 <Incomplete reasons={reasons.confirmed_sales_value} />
               </Item>
@@ -792,23 +1047,26 @@ function CustomerOverview({
             {showSales && (
               <Item label={t("crm.figures.completedCollected")}>
                 <span data-testid="customer-figure-collected">
-                  <Money value={summary.completed_collected_value} currency={currency} />
+                  <Money value={total(summary.completed_collected_value)} currency={currency} />
                 </span>
-                <BasisLines summary={summary} />
+                {!mixed && <BasisLines summary={summary} />}
                 <Incomplete reasons={reasons.completed_collected_value} />
               </Item>
             )}
             {showSales && (
               <Item label={t("crm.orderFinance.verifiedCollected")}>
                 <span data-testid="customer-figure-verified">
-                  <Money value={summary.completed_collected_verified_value} currency={currency} />
+                  <Money
+                    value={total(summary.completed_collected_verified_value)}
+                    currency={currency}
+                  />
                 </span>
               </Item>
             )}
             {showSales && (
               <Item label={t("crm.figures.outstanding")}>
                 <span data-testid="customer-figure-outstanding">
-                  <Money value={summary.receivables_value} currency={currency} />
+                  <Money value={total(summary.receivables_value)} currency={currency} />
                 </span>
                 <Incomplete reasons={reasons.receivables_value} />
               </Item>
@@ -818,7 +1076,7 @@ function CustomerOverview({
                 <span data-testid="customer-figure-returns">
                   <Num value={summary.returns} />
                   {" · "}
-                  <Money value={summary.returns_value} currency={currency} />
+                  <Money value={total(summary.returns_value)} currency={currency} />
                 </span>
               </Item>
             )}
@@ -827,7 +1085,7 @@ function CustomerOverview({
                 <span data-testid="customer-figure-refunds">
                   <Num value={summary.confirmed_refunds} />
                   {" · "}
-                  <Money value={summary.confirmed_refunds_value} currency={currency} />
+                  <Money value={total(summary.confirmed_refunds_value)} currency={currency} />
                 </span>
                 {summary.returned_without_refund_record > 0 && (
                   <p className="text-xs text-gold">
@@ -841,7 +1099,7 @@ function CustomerOverview({
             {showSales && (
               <Item label={t("crm.figures.netCollections")}>
                 <span data-testid="customer-figure-net">
-                  <Money value={summary.net_collections_value} currency={currency} />
+                  <Money value={total(summary.net_collections_value)} currency={currency} />
                 </span>
                 <Incomplete reasons={reasons.net_collections_value} />
               </Item>
@@ -857,6 +1115,11 @@ function CustomerOverview({
               </Item>
             )}
           </dl>
+          {showSales && mixed && (
+            <p className="mt-3 text-xs text-fg-muted" data-testid="customer-mixed-currency">
+              {t("crm.customer360.purchases.mixedCurrency")}
+            </p>
+          )}
         </Card>
       </div>
     </div>
@@ -897,7 +1160,7 @@ function CustomerContacts({
   const { t } = useTranslation();
   const sourceName = useSourceName();
   return (
-    <div className="space-y-6" data-testid="customer-contact-details">
+    <div className="space-y-4" data-testid="customer-contact-details">
       <ContactsCard
         customerId={customerId}
         contacts={data.contacts}

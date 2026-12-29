@@ -1,38 +1,37 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
+  BadgeCheck,
+  CalendarCheck,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleUserRound,
-  Headset,
-  BarChart3,
-  ClipboardCheck,
   CreditCard,
   FileQuestion,
+  FileText,
   Gauge,
-  LineChart,
-  Package,
-  Receipt,
-  SearchCheck,
-  Target,
-  UsersRound,
-  FileAudio,
+  Handshake,
+  Headset,
   History,
   LayoutDashboard,
+  LifeBuoy,
+  LineChart,
+  ListChecks,
   LogOut,
   type LucideIcon,
-  ScrollText,
-  Activity,
   Menu,
-  X,
-  CalendarClock,
-  Users,
+  Package,
+  Receipt,
+  ScrollText,
+  SearchCheck,
   ShoppingCart,
-  FileText,
-  CalendarCheck,
-  LifeBuoy,
-  Handshake,
+  Target,
+  Users,
+  UsersRound,
+  X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
@@ -41,15 +40,18 @@ import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { Avatar, Button } from "../components/ui";
 import { logout, SESSION_QUERY_KEY, setPreferredLanguage, useSession } from "../features/auth/api";
 import { ChannelProvider } from "../features/crm/channel";
-import { DrillProvider } from "../pages/crm/DashboardDrill";
-import { RequireAuth } from "./guards";
 import { CASE_READERS, SALES_DOCUMENT_READERS } from "../features/orders/components";
 import { clearAllDrafts } from "../features/orders/workspaceDraft";
+import { useTelephonyState } from "../features/work/api";
+import { DrillProvider } from "../pages/crm/DashboardDrill";
+import { RequireAuth } from "./guards";
+import { OperationsTabs } from "./OperationsTabs";
 
 /**
- * Signed-in shell (visual only: destinations, permissions and behaviour are unchanged).
- * Desktop: an inset brand sidebar and a floating header. Small screens: a brand bar with
- * horizontally scrolling navigation.
+ * Signed-in shell (B044): business-oriented, permission-aware navigation in collapsible groups
+ * (My work, Customers, Sales, Finance, Products, Management, Administration). Destinations,
+ * routes and permissions are unchanged; only their grouping and labels are.
+ * Desktop: an inset brand sidebar and a floating header. Small screens: a menu button.
  */
 export function AppLayout() {
   return (
@@ -59,67 +61,62 @@ export function AppLayout() {
   );
 }
 
-/** Destinations and their labels for the breadcrumb (longer prefixes first). */
-const SECTIONS: [prefix: string, labelKey: string][] = [
-  ["/crm/workspace", "salesWorkspace.nav"],
-  ["/crm/customers", "crm.nav.customers"],
-  ["/crm/products", "crm.nav.products"],
-  ["/crm/catalogue", "crm.nav.catalogue"],
-  ["/crm/sales", "crm.nav.sales"],
-  ["/crm/payments", "crm.nav.payments"],
-  ["/crm/reports", "crm.nav.reports"],
-  ["/crm/quotes", "crm.nav.quotes"],
-  ["/crm/opportunities", "crm.nav.opportunities"],
-  ["/crm/orders", "orders.nav.orders"],
-  ["/crm/quotations", "orders.nav.quotations"],
-  ["/crm/reservations", "orders.nav.reservations"],
-  ["/crm/cases", "orders.nav.cases"],
-  ["/crm/review", "crm.nav.review"],
-  ["/crm", "crm.nav.dashboard"],
-  ["/operations/calls", "nav.callHistory"],
-  ["/operations/follow-ups", "nav.followUps"],
-  ["/operations/performance", "nav.performance"],
-  ["/operations/quality", "nav.quality"],
-  ["/operations/recordings", "nav.recordings"],
-  ["/operations", "nav.operations"],
-  ["/agent/calls", "nav.callHistory"],
-  ["/admin/users", "nav.users"],
-  ["/admin/audit", "nav.audit"],
-  ["/agent", "nav.agent"],
-  ["/account", "nav.account"],
-  ["/status", "health.title"],
+type GroupKey =
+  "work" | "customers" | "sales" | "finance" | "products" | "management" | "administration";
+
+/** Destinations, their group and label for the breadcrumb (longer prefixes first). */
+const SECTIONS: [prefix: string, group: GroupKey, labelKey: string][] = [
+  ["/work", "work", "nav.myWork"],
+  ["/crm/workspace", "work", "salesWorkspace.nav"],
+  ["/agent/calls", "work", "nav.myCalls"],
+  ["/agent", "work", "nav.agent"],
+  ["/crm/customers", "customers", "crm.nav.customers"],
+  ["/crm/cases", "customers", "orders.nav.cases"],
+  ["/crm/orders", "sales", "orders.nav.orders"],
+  ["/crm/quotations", "sales", "orders.nav.quotations"],
+  ["/crm/reservations", "sales", "orders.nav.reservations"],
+  ["/crm/opportunities", "sales", "crm.nav.opportunities"],
+  ["/crm/quotes", "sales", "crm.nav.quotes"],
+  ["/finance/verify", "finance", "nav.paymentsToVerify"],
+  ["/crm/sales", "finance", "crm.nav.sales"],
+  ["/crm/payments", "finance", "crm.nav.payments"],
+  ["/crm/products", "products", "crm.nav.products"],
+  ["/crm/catalogue", "products", "crm.nav.products"],
+  ["/crm/reports", "management", "crm.nav.reports"],
+  ["/management/team", "management", "nav.teamWorkload"],
+  ["/operations", "management", "nav.callOperations"],
+  ["/crm/review", "administration", "crm.nav.review"],
+  ["/crm", "management", "crm.nav.dashboard"],
+  ["/admin/users", "administration", "nav.users"],
+  ["/admin/audit", "administration", "nav.audit"],
+  ["/status", "administration", "health.title"],
+  ["/account", "work", "nav.account"],
 ];
 
-function NavItem({
-  to,
-  icon: Icon,
-  end,
-  section,
-  children,
-}: {
+interface Item {
   to: string;
   icon: LucideIcon;
-  /** Active only on this exact path, not on its sub-pages. */
+  label: string;
   end?: boolean;
-  /** Active anywhere under these paths (an item that opens the first of several tabs, or a
-   * screen reached from it). */
+  /** Active anywhere under these paths. */
   section?: string | string[];
-  children: ReactNode;
-}) {
+  testId?: string;
+}
+
+function NavItem({ item }: { item: Item }) {
   const { pathname } = useLocation();
+  const { to, icon: Icon, end, section, label, testId } = item;
   const classes = (active: boolean) =>
-    `flex shrink-0 items-center gap-3 rounded-control px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-gold ${
+    `relative flex shrink-0 items-center gap-2.5 rounded-control px-3 py-1.5 text-[0.8125rem] leading-snug font-medium transition-colors focus-visible:outline-2 focus-visible:outline-gold max-lg:min-h-10 max-lg:text-sm ${
       active
-        ? "bg-sidebar-active text-sidebar-fg shadow-control"
+        ? "bg-sidebar-active text-sidebar-fg shadow-control before:absolute before:inset-y-1.5 before:start-0 before:w-0.5 before:rounded-full before:bg-gold"
         : "text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-fg"
     }`;
   const content = (active: boolean) => (
     <>
-      <Icon
-        aria-hidden
-        className={`size-[1.125rem] shrink-0 ${active ? "text-gold" : "text-gold/70"}`}
-      />
-      <span className="whitespace-nowrap">{children}</span>
+      <Icon aria-hidden className={`size-4 shrink-0 ${active ? "text-gold" : "text-gold/70"}`} />
+      {/* Labels wrap rather than clip, so long Arabic and English names stay readable. */}
+      <span className="min-w-0 break-words">{label}</span>
     </>
   );
   if (section !== undefined) {
@@ -127,15 +124,83 @@ function NavItem({
       (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
     );
     return (
-      <Link to={to} aria-current={active ? "page" : undefined} className={classes(active)}>
+      <Link
+        to={to}
+        aria-current={active ? "page" : undefined}
+        className={classes(active)}
+        data-testid={testId}
+      >
         {content(active)}
       </Link>
     );
   }
   return (
-    <NavLink to={to} end={end} className={({ isActive }) => classes(isActive)}>
+    <NavLink to={to} end={end} className={({ isActive }) => classes(isActive)} data-testid={testId}>
       {({ isActive }) => content(isActive)}
     </NavLink>
+  );
+}
+
+const COLLAPSE_KEY = "ftec.nav.collapsed";
+/** Compact group heading; Arabic letters are never spaced apart (it breaks their joining). */
+const HEADING =
+  "text-[0.6875rem] font-semibold tracking-wider text-sidebar-muted/80 uppercase rtl:tracking-normal";
+/** With few destinations every group stays open; above this, inactive groups may be folded. */
+const FOLD_THRESHOLD = 14;
+
+function readCollapsed(): GroupKey[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(COLLAPSE_KEY) ?? "[]");
+    return Array.isArray(value) ? (value as GroupKey[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function NavGroup({
+  id,
+  label,
+  items,
+  open,
+  foldable,
+  onToggle,
+}: {
+  id: GroupKey;
+  label: string;
+  items: Item[];
+  open: boolean;
+  foldable: boolean;
+  onToggle: () => void;
+}) {
+  if (items.length === 0) return null;
+  const listId = `nav-group-${id}`;
+  return (
+    <div className="space-y-px" data-testid={`nav-group-${id}`}>
+      {foldable ? (
+        <button
+          type="button"
+          className={`flex w-full items-center justify-between gap-2 rounded-control px-3 pt-2 pb-0.5 ${HEADING} hover:text-sidebar-fg focus-visible:outline-2 focus-visible:outline-gold max-lg:min-h-9`}
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={onToggle}
+        >
+          {label}
+          <ChevronDown
+            aria-hidden
+            className={`size-3.5 shrink-0 transition-transform ${open ? "" : "-rotate-90 rtl:rotate-90"}`}
+          />
+        </button>
+      ) : (
+        <p className={`px-3 pt-2 pb-0.5 ${HEADING}`}>{label}</p>
+      )}
+      {open && (
+        <div id={listId} className="flex flex-col gap-px">
+          {items.map((item) => (
+            <NavItem key={item.to} item={item} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -150,6 +215,10 @@ function Shell() {
   const [menuPath, setMenuPath] = useState<string | null>(null);
   const menuOpen = menuPath === pathname;
   const menuButton = useRef<HTMLButtonElement>(null);
+  const [collapsed, setCollapsed] = useState<GroupKey[]>(readCollapsed);
+  const perms = user?.permissions ?? [];
+  const canCalls = perms.includes("accounts.access_agent_workspace");
+  const telephony = useTelephonyState(canCalls);
 
   // Apply the account's saved language once after sign-in (B009).
   useEffect(() => {
@@ -188,12 +257,160 @@ function Shell() {
   ].some(can);
   const salesDesk = SALES_DOCUMENT_READERS.some(can);
   const casesDesk = CASE_READERS.some(can);
-  const section = SECTIONS.find(([prefix]) => pathname.startsWith(prefix));
+  // The live call screen is offered while a telephone service is configured (B044 D6); the
+  // call history stays available because it holds legitimate records.
+  const callsAvailable = canCalls && telephony.data?.configured !== false;
+  const workspace =
+    can("business.view_customers") && (can("calls.handle_calls") || can("orders.manage_orders"));
+
+  const groups: { id: GroupKey; label: string; items: Item[] }[] = [
+    {
+      id: "work",
+      label: t("nav.groups.work"),
+      items: [
+        { to: "/work", icon: ListChecks, label: t("nav.myWork"), testId: "nav-my-work" },
+        ...(workspace
+          ? [{ to: "/crm/workspace", icon: Handshake, label: t("salesWorkspace.nav") }]
+          : []),
+        ...(callsAvailable
+          ? [{ to: "/agent", icon: Headset, label: t("nav.agent"), end: true }]
+          : []),
+        ...(can("calls.handle_calls")
+          ? [{ to: "/agent/calls", icon: History, label: t("nav.myCalls") }]
+          : []),
+      ],
+    },
+    {
+      id: "customers",
+      label: t("nav.groups.customers"),
+      items: [
+        ...(can("business.view_customers")
+          ? [{ to: "/crm/customers", icon: UsersRound, label: t("crm.nav.customers") }]
+          : []),
+        ...(casesDesk ? [{ to: "/crm/cases", icon: LifeBuoy, label: t("orders.nav.cases") }] : []),
+      ],
+    },
+    {
+      id: "sales",
+      label: t("nav.groups.sales"),
+      items: [
+        ...(salesDesk
+          ? [
+              { to: "/crm/orders", icon: ShoppingCart, label: t("orders.nav.orders") },
+              { to: "/crm/quotations", icon: FileText, label: t("orders.nav.quotations") },
+              { to: "/crm/reservations", icon: CalendarCheck, label: t("orders.nav.reservations") },
+            ]
+          : []),
+        ...(can("business.view_quotes")
+          ? [
+              { to: "/crm/opportunities", icon: Target, label: t("crm.nav.opportunities") },
+              { to: "/crm/quotes", icon: FileQuestion, label: t("crm.nav.quotes") },
+            ]
+          : []),
+      ],
+    },
+    {
+      id: "finance",
+      label: t("nav.groups.finance"),
+      items: [
+        ...(can("orders.verify_payments") || can("orders.manage_refunds")
+          ? [{ to: "/finance/verify", icon: BadgeCheck, label: t("nav.paymentsToVerify") }]
+          : []),
+        ...(can("business.view_sales")
+          ? [
+              { to: "/crm/sales", icon: Receipt, label: t("crm.nav.sales") },
+              { to: "/crm/payments", icon: CreditCard, label: t("crm.nav.payments") },
+            ]
+          : []),
+      ],
+    },
+    {
+      id: "products",
+      label: t("nav.groups.products"),
+      items: can("business.view_catalogue")
+        ? [
+            {
+              to: "/crm/products",
+              icon: Package,
+              label: t("crm.nav.products"),
+              section: ["/crm/products", "/crm/catalogue"],
+            },
+          ]
+        : [],
+    },
+    {
+      id: "management",
+      label: t("nav.groups.management"),
+      items: [
+        ...(can("business.view_reports")
+          ? [
+              { to: "/crm", icon: Gauge, label: t("crm.nav.dashboard"), end: true },
+              { to: "/crm/reports", icon: LineChart, label: t("crm.nav.reports") },
+            ]
+          : []),
+        ...(can("orders.supervise_work") || can("calls.view_operations")
+          ? [{ to: "/management/team", icon: Users, label: t("nav.teamWorkload") }]
+          : []),
+        ...(can("calls.view_operations")
+          ? [
+              {
+                to: "/operations",
+                icon: LayoutDashboard,
+                label: t("nav.callOperations"),
+                section: "/operations",
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      id: "administration",
+      label: t("nav.groups.administration"),
+      items: [
+        ...(can("business.review_data")
+          ? [
+              {
+                to: "/crm/review/identities",
+                icon: SearchCheck,
+                label: t("crm.nav.review"),
+                section: "/crm/review",
+              },
+            ]
+          : []),
+        ...(can("accounts.manage_users")
+          ? [{ to: "/admin/users", icon: UsersRound, label: t("nav.users") }]
+          : []),
+        ...(can("audit.view_auditevent")
+          ? [{ to: "/admin/audit", icon: ScrollText, label: t("nav.audit") }]
+          : []),
+        // System status: technical diagnostics, Super Admins only (U-03; AGENTS.md §9).
+        ...(user.role === "super_admin"
+          ? [{ to: "/status", icon: Activity, label: t("health.title") }]
+          : []),
+      ],
+    },
+  ];
+  const visible = groups.filter((group) => group.items.length > 0);
+  const total = visible.reduce((sum, group) => sum + group.items.length, 0);
+  const foldable = total > FOLD_THRESHOLD;
+  const match = SECTIONS.find(([prefix]) => pathname === prefix || pathname.startsWith(prefix));
+  const activeGroup = match?.[1];
+  const isOpen = (id: GroupKey) => !foldable || id === activeGroup || !collapsed.includes(id);
+  const toggle = (id: GroupKey) => {
+    const next = isOpen(id) ? [...collapsed, id] : collapsed.filter((g) => g !== id);
+    setCollapsed(next);
+    try {
+      localStorage.setItem(COLLAPSE_KEY, JSON.stringify(next));
+    } catch {
+      // Storage unavailable: the choice lasts for this page only.
+    }
+  };
   const Separator = i18n.dir() === "rtl" ? ChevronLeft : ChevronRight;
   const roleLabel = t(`roles.${user.role ?? "none"}`);
+  const groupLabel = activeGroup ? t(`nav.groups.${activeGroup}`) : null;
 
   return (
-    <div className="min-h-dvh bg-bg text-fg lg:grid lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-3 lg:p-3">
+    <div className="min-h-dvh bg-bg text-fg lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)] lg:gap-3 lg:p-3">
       <a
         href="#main"
         className="sr-only z-50 rounded-control bg-primary px-4 py-2 text-sm text-on-primary focus:not-sr-only focus:fixed focus:start-4 focus:top-4"
@@ -202,9 +419,9 @@ function Shell() {
       </a>
 
       <aside className="bg-sidebar text-sidebar-fg lg:sticky lg:top-3 lg:flex lg:h-[calc(100dvh-1.5rem)] lg:flex-col lg:rounded-panel lg:shadow-raised">
-        <div className="flex items-center gap-3 px-5 py-4 lg:block lg:px-6 lg:pt-7 lg:pb-6">
-          <BrandLogo background="dark" height={64} className="max-lg:h-11 max-lg:w-auto" />
-          <p className="text-xs leading-snug font-medium text-gold-soft lg:mt-4">{t("appName")}</p>
+        <div className="flex items-center gap-3 px-4 py-2.5 lg:block lg:px-5 lg:pt-4 lg:pb-2.5">
+          <BrandLogo background="dark" height={44} className="max-lg:h-10 max-lg:w-auto" />
+          <p className="text-xs leading-snug font-medium text-gold-soft lg:mt-2">{t("appName")}</p>
           {/* Small screens: the menu opens as a list instead of one long scrolling row. */}
           <button
             ref={menuButton}
@@ -223,10 +440,7 @@ function Shell() {
             {menuOpen ? t("nav.closeMenu") : t("nav.menu")}
           </button>
         </div>
-        <div className="mx-6 hidden h-px bg-sidebar-line lg:block" aria-hidden />
-        <p className="hidden px-6 pt-5 pb-2 text-[0.6875rem] font-semibold tracking-wider text-sidebar-muted/80 uppercase lg:block">
-          {t("nav.section")}
-        </p>
+        <div className="mx-5 hidden h-px bg-sidebar-line lg:block" aria-hidden />
         <nav
           id="app-navigation"
           aria-label={t("nav.label")}
@@ -236,163 +450,51 @@ function Shell() {
               menuButton.current?.focus();
             }
           }}
-          className={`${menuOpen ? "flex" : "hidden"} max-h-[70dvh] flex-col gap-1 overflow-y-auto border-t border-sidebar-line px-3 py-2 lg:flex lg:max-h-none lg:min-h-0 lg:flex-1 lg:border-t-0 lg:px-3 lg:py-0`}
+          className={`${menuOpen ? "flex" : "hidden"} max-h-[calc(100dvh-4.5rem)] flex-col gap-0.5 overflow-y-auto overscroll-contain border-t border-sidebar-line px-2.5 py-2 lg:flex lg:max-h-none lg:min-h-0 lg:flex-1 lg:border-t-0 lg:py-1`}
           data-testid="app-navigation"
         >
-          {can("calls.view_operations") && (
-            <>
-              <NavItem to="/operations" icon={LayoutDashboard} end>
-                {t("nav.operations")}
-              </NavItem>
-              <NavItem to="/operations/calls" icon={History}>
-                {t("nav.callHistory")}
-              </NavItem>
-              <NavItem to="/operations/follow-ups" icon={CalendarClock}>
-                {t("nav.followUps")}
-              </NavItem>
-              <NavItem to="/operations/performance" icon={BarChart3}>
-                {t("nav.performance")}
-              </NavItem>
-              <NavItem to="/operations/quality" icon={ClipboardCheck}>
-                {t("nav.quality")}
-              </NavItem>
-              <NavItem to="/operations/recordings" icon={FileAudio}>
-                {t("nav.recordings")}
-              </NavItem>
-            </>
-          )}
-          {can("accounts.manage_users") && (
-            <NavItem to="/admin/users" icon={Users}>
-              {t("nav.users")}
-            </NavItem>
-          )}
-          {can("audit.view_auditevent") && (
-            <NavItem to="/admin/audit" icon={ScrollText}>
-              {t("nav.audit")}
-            </NavItem>
-          )}
-          {/* System status: technical diagnostics, Super Admins only (U-03; AGENTS.md §9). */}
-          {user.role === "super_admin" && (
-            <NavItem to="/status" icon={Activity}>
-              {t("health.title")}
-            </NavItem>
-          )}
-          {can("accounts.access_agent_workspace") && (
-            <NavItem to="/agent" icon={Headset} end>
-              {t("nav.agent")}
-            </NavItem>
-          )}
-          {can("calls.handle_calls") && (
-            <NavItem to="/agent/calls" icon={History}>
-              {t("nav.callHistory")}
-            </NavItem>
-          )}
-          {(can("business.view_customers") || salesDesk || casesDesk) && (
-            <p className="px-3 pt-4 pb-1 text-[0.6875rem] font-semibold tracking-wider text-sidebar-muted/80 uppercase">
-              {t("crm.nav.section")}
-            </p>
-          )}
-          {can("business.view_customers") &&
-            (can("calls.handle_calls") || can("orders.manage_orders")) && (
-              <NavItem to="/crm/workspace" icon={Handshake}>
-                {t("salesWorkspace.nav")}
-              </NavItem>
-            )}
-          {can("business.view_reports") && (
-            <NavItem to="/crm" icon={Gauge} end>
-              {t("crm.nav.dashboard")}
-            </NavItem>
-          )}
-          {can("business.view_customers") && (
-            <NavItem to="/crm/customers" icon={UsersRound}>
-              {t("crm.nav.customers")}
-            </NavItem>
-          )}
-          {can("business.view_catalogue") && (
-            <NavItem
-              to="/crm/products"
-              icon={Package}
-              section={["/crm/products", "/crm/catalogue"]}
-            >
-              {t("crm.nav.products")}
-            </NavItem>
-          )}
-          {can("business.view_sales") && (
-            <>
-              <NavItem to="/crm/sales" icon={Receipt}>
-                {t("crm.nav.sales")}
-              </NavItem>
-              <NavItem to="/crm/payments" icon={CreditCard}>
-                {t("crm.nav.payments")}
-              </NavItem>
-            </>
-          )}
-          {can("business.view_quotes") && (
-            <>
-              <NavItem to="/crm/quotes" icon={FileQuestion}>
-                {t("crm.nav.quotes")}
-              </NavItem>
-              <NavItem to="/crm/opportunities" icon={Target}>
-                {t("crm.nav.opportunities")}
-              </NavItem>
-            </>
-          )}
-          {salesDesk && (
-            <>
-              <NavItem to="/crm/orders" icon={ShoppingCart}>
-                {t("orders.nav.orders")}
-              </NavItem>
-              <NavItem to="/crm/quotations" icon={FileText}>
-                {t("orders.nav.quotations")}
-              </NavItem>
-              <NavItem to="/crm/reservations" icon={CalendarCheck}>
-                {t("orders.nav.reservations")}
-              </NavItem>
-            </>
-          )}
-          {casesDesk && (
-            <NavItem to="/crm/cases" icon={LifeBuoy}>
-              {t("orders.nav.cases")}
-            </NavItem>
-          )}
-          {can("business.view_reports") && (
-            <NavItem to="/crm/reports" icon={LineChart}>
-              {t("crm.nav.reports")}
-            </NavItem>
-          )}
-          {can("business.review_data") && (
-            <NavItem to="/crm/review/identities" icon={SearchCheck} section="/crm/review">
-              {t("crm.nav.review")}
-            </NavItem>
-          )}
-          <NavItem to="/account" icon={CircleUserRound}>
-            {t("nav.account")}
-          </NavItem>
-        </nav>
-        <div className="mx-3 mb-3 hidden rounded-card bg-sidebar-hover p-3 lg:block">
-          <div className="flex items-center gap-3">
-            <Avatar name={user.full_name} />
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-sidebar-fg">{user.full_name}</p>
-              <p className="truncate text-xs text-sidebar-muted">{roleLabel}</p>
-            </div>
+          {visible.map((group) => (
+            <NavGroup
+              key={group.id}
+              id={group.id}
+              label={group.label}
+              items={group.items}
+              open={isOpen(group.id)}
+              foldable={foldable}
+              onToggle={() => toggle(group.id)}
+            />
+          ))}
+          {/* Small screens: account and sign-out live at the end of the menu. */}
+          <div className="mt-2 border-t border-sidebar-line pt-2 lg:hidden">
+            <NavItem item={{ to: "/account", icon: CircleUserRound, label: t("nav.account") }} />
           </div>
-        </div>
+        </nav>
+        <UserCard name={user.full_name} role={roleLabel} />
       </aside>
 
       <div className="flex min-w-0 flex-col lg:gap-3">
         <header className="sticky top-0 z-10 border-b border-line bg-surface/95 backdrop-blur-sm lg:top-3 lg:rounded-card lg:border lg:shadow-card">
-          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-4 py-2.5 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-4 py-2 sm:px-5">
             <nav aria-label={t("nav.breadcrumb")} className="hidden min-w-0 sm:block">
-              <ol className="flex items-center gap-1.5 text-sm">
+              <ol className="flex items-center gap-1.5 text-sm" data-testid="breadcrumb">
                 <li className="truncate text-fg-muted">{t("appName")}</li>
-                {section && (
+                {groupLabel &&
+                  match?.[2] !== "nav.account" &&
+                  groupLabel !== t(match?.[2] ?? "") && (
+                    <>
+                      <li aria-hidden>
+                        <Separator className="size-3.5 text-fg-muted/60" />
+                      </li>
+                      <li className="truncate text-fg-muted">{groupLabel}</li>
+                    </>
+                  )}
+                {match && (
                   <>
                     <li aria-hidden>
                       <Separator className="size-3.5 text-fg-muted/60" />
                     </li>
                     <li aria-current="page" className="truncate font-medium text-fg">
-                      {t(section[1])}
+                      {t(match[2])}
                     </li>
                   </>
                 )}
@@ -424,9 +526,12 @@ function Shell() {
         <main
           id="main"
           tabIndex={-1}
-          className="flex-1 px-4 py-6 outline-none sm:px-6 lg:px-5 lg:pt-5 lg:pb-8"
+          className="flex-1 px-3 py-4 outline-none sm:px-5 lg:px-4 lg:pt-1 lg:pb-6"
         >
           <div className="mx-auto w-full max-w-[90rem]">
+            {pathname.startsWith("/operations") && can("calls.view_operations") && (
+              <OperationsTabs />
+            )}
             {/* One channel selection and one record drawer for every page (record-drawer.md). */}
             <ChannelProvider enabled={businessAccess}>
               <DrillProvider keepLayers>
@@ -436,6 +541,31 @@ function Shell() {
           </div>
         </main>
       </div>
+    </div>
+  );
+}
+
+/** Desktop: the signed-in employee with "My account" (B044: account actions live in the
+ * account area, not in the navigation; "Sign out" stays in the header). */
+function UserCard({ name, role }: { name: string; role: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="mx-2.5 mb-2.5 hidden rounded-card bg-sidebar-hover p-2.5 lg:block">
+      <div className="flex items-center gap-2.5">
+        <Avatar name={name} size="sm" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium text-sidebar-fg">{name}</p>
+          <p className="truncate text-xs text-sidebar-muted">{role}</p>
+        </div>
+      </div>
+      <Link
+        to="/account"
+        className="mt-2 flex items-center gap-1.5 rounded-control px-2 py-1 text-xs font-medium text-sidebar-muted hover:bg-sidebar-active hover:text-sidebar-fg focus-visible:outline-2 focus-visible:outline-gold"
+        data-testid="account-link"
+      >
+        <CircleUserRound aria-hidden className="size-3.5" />
+        {t("nav.account")}
+      </Link>
     </div>
   );
 }

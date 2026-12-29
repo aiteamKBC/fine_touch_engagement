@@ -29,7 +29,7 @@ import {
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ORDER_PERM, useHasAny } from "../../features/orders/components";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import {
   Alert,
@@ -131,6 +131,13 @@ function Workspace() {
   const canCase = hasAny([ORDER_PERM.manageCases]);
   // The last ended call whose outcome the agent may still record (until hidden or replaced).
   const [dismissed, setDismissed] = useState<string | null>(null);
+  // Links from "My work" open a panel directly (#follow-ups, #callbacks).
+  const location = useLocation();
+  const loaded = Boolean(workspace.data);
+  useEffect(() => {
+    if (loaded && location.hash)
+      document.getElementById(location.hash.slice(1))?.scrollIntoView?.({ block: "start" });
+  }, [loaded, location.hash]);
 
   if (workspace.isPending) return <Spinner />;
   if (!workspace.data) return <ErrorAlert error={workspace.error} />;
@@ -148,6 +155,62 @@ function Workspace() {
     !active &&
     (data.presence.state === "available" || data.presence.state === "busy");
 
+  // No telephone service connected (B044 D6): the call controls, availability, audio, preview
+  // dialling and callbacks cannot be used, so they are not shown. Follow-ups and call history
+  // stay; the call screens return as soon as a service is connected.
+  if (!data.telephony.configured && !active) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title={t("workspace.titleNoCalls")}
+          description={t("workspace.subtitleNoCalls")}
+          actions={
+            <>
+              {canOrder && (
+                <Link
+                  to="/crm/workspace"
+                  className="ui-btn-primary"
+                  data-testid="agent-new-conversation"
+                >
+                  {t("workspace.newConversation")}
+                </Link>
+              )}
+              {canCase && (
+                <Link to="/crm/cases/new" className="ui-btn-secondary" data-testid="agent-new-case">
+                  {t("orders.cases.new")}
+                </Link>
+              )}
+            </>
+          }
+        />
+        <Alert tone="info">
+          <span data-testid="telephony-not-configured">{t("telephony.notConfiguredWork")}</span>
+        </Alert>
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div id="follow-ups" className="min-w-0">
+            <FollowUpsPanel canDial={false} onPlaced={updates.applied} telephonyOn={false} />
+          </div>
+          <Card
+            title={t("workspace.recent")}
+            actions={
+              <Link to="/agent/calls" className="ui-link text-sm">
+                {t("workspace.viewAll")}
+              </Link>
+            }
+          >
+            <CallTable
+              calls={data.recent_calls}
+              showAgent={false}
+              scope="own"
+              empty={t("workspace.noRecent")}
+            />
+          </Card>
+        </div>
+        <MyEvaluationsPanel />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -156,8 +219,12 @@ function Workspace() {
         actions={
           <>
             {canOrder && (
-              <Link to="/crm/orders/new" className="ui-btn-secondary" data-testid="agent-new-order">
-                {t("orders.orders.new")}
+              <Link
+                to="/crm/workspace"
+                className="ui-btn-secondary"
+                data-testid="agent-new-conversation"
+              >
+                {t("workspace.newConversation")}
               </Link>
             )}
             {canCase && (
@@ -235,8 +302,12 @@ function Workspace() {
           <AudioSetup serverStatus={data.presence.device_status} />
           <Dialer data={data} updates={updates} />
           <PreviewDialer canDial={canDial} onPlaced={updates.applied} />
-          <CallbacksPanel canDial={canDial} onPlaced={updates.applied} />
-          <FollowUpsPanel canDial={canDial} onPlaced={updates.applied} />
+          <div id="callbacks">
+            <CallbacksPanel canDial={canDial} onPlaced={updates.applied} />
+          </div>
+          <div id="follow-ups">
+            <FollowUpsPanel canDial={canDial} onPlaced={updates.applied} />
+          </div>
           <MyEvaluationsPanel />
         </div>
       </div>

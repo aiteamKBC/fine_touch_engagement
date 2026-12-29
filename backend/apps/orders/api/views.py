@@ -36,6 +36,7 @@ from apps.orders import (
     reports,
     selectors,
     services,
+    work,
     workspace,
 )
 from apps.orders import permissions as p
@@ -151,7 +152,7 @@ class QuotationsView(APIView):
         return [CanReadOrders()] if self.request.method == "GET" else [p.CanManageOrders()]
 
     def get(self, request):
-        q = _data(s.ListQuery, request.query_params)
+        q = _data(s.ValidityListQuery, request.query_params)
         return _ok(selectors.quotations(request.user, **q))
 
     def post(self, request):
@@ -240,7 +241,7 @@ class ReservationsView(APIView):
         return [CanReadOrders()] if self.request.method == "GET" else [p.CanManageOrders()]
 
     def get(self, request):
-        q = _data(s.ListQuery, request.query_params)
+        q = _data(s.ValidityListQuery, request.query_params)
         return _ok(selectors.reservations(request.user, **q))
 
     def post(self, request):
@@ -689,3 +690,57 @@ class WorkspaceOutcomesView(APIView):
             workspace.outcome_payload(row),
             status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
+
+
+# --- B044 work views (read-only; T032) -----------------------------------------------------------
+class SignedInEmployee(BasePermission):
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated and not user.is_superuser and not user.is_staff)
+
+
+class MyWorkView(APIView):
+    """GET crm/my-work/ - counts of the work waiting for the signed-in employee (by permission)."""
+
+    permission_classes = [SignedInEmployee]
+
+    def get(self, request):
+        return _ok(work.my_work(request.user))
+
+
+class TeamWorkloadView(APIView):
+    """GET crm/work/team/ - open work per employee (supervision)."""
+
+    permission_classes = [p.CanSuperviseWork]
+
+    def get(self, request):
+        return _ok(work.team_workload())
+
+
+class PaymentQueueView(APIView):
+    """GET crm/order-payments/ - native payments recorded and awaiting verification."""
+
+    permission_classes = [p.CanVerifyPayments | p.CanRecordPayments]
+
+    def get(self, request):
+        q = _data(s.PaymentQueueQuery, request.query_params)
+        return _ok(work.payment_queue(request.user, **q))
+
+
+class RefundQueueView(APIView):
+    """GET crm/order-refunds/ - native refunds requested or handed over for payment."""
+
+    permission_classes = [p.CanManageRefunds | p.CanRecordPayments]
+
+    def get(self, request):
+        q = _data(s.RefundQueueQuery, request.query_params)
+        return _ok(work.refund_queue(request.user, **q))
+
+
+class OpportunityDocumentsView(APIView):
+    """GET crm/opportunities/<id>/documents/ - native documents created for an opportunity."""
+
+    permission_classes = [CanReadOrders]
+
+    def get(self, request, opportunity_id):
+        return _ok(work.opportunity_documents(request.user, opportunity_id))

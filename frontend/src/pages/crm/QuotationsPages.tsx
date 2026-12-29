@@ -24,7 +24,6 @@ import { AccessError } from "../../features/crm/access";
 import {
   DateText,
   Filters,
-  Item,
   Money,
   Pagination,
   SearchBox,
@@ -41,9 +40,13 @@ import {
   useVocabulary,
 } from "../../features/orders/api";
 import {
+  ActionBar,
   ActionError,
   CodeBadge,
   CustomerName,
+  Fact,
+  FACTS_CLASS,
+  FormActions,
   LinesTable,
   PersonName,
   TextArea,
@@ -52,7 +55,14 @@ import {
   useDeskPermissions,
   useLabel,
   useOptions,
+  ValidityBadge,
 } from "../../features/orders/components";
+import { fetchQuote } from "../../features/crm/api";
+import {
+  ResponsibleFilter,
+  useCanFilterPeople,
+  withCurrentStatus,
+} from "../../features/orders/listFilters";
 import { pageFrom, useUrlState } from "../../lib/urlState";
 import { BackLink } from "./CustomersPages";
 import { DocumentForm } from "./DocumentForm";
@@ -63,21 +73,60 @@ const PAGE_SIZE = 25;
  * applied by the daily expiry run). */
 const BUTTON_TRANSITIONS = ["sent", "accepted", "rejected", "cancelled"];
 const NEEDS_REASON = ["rejected", "cancelled"];
+/** Shown last and in the destructive style (B044 action order). */
+const DESTRUCTIVE = ["rejected", "cancelled"];
 const REVISABLE = ["sent", "accepted", "rejected", "expired"];
+const VALIDITY_FILTERS = ["expiring", "past"];
+/** Quotations still awaiting an outcome (team workload links use the same list). */
+const OPEN_QUOTATIONS = "draft,sent,accepted";
+
+/** An edited link never sends an unknown validity filter (quotations and reservations). */
+export function sanitizeValidity<F extends { validity: string }>(values: F): F {
+  return { ...values, validity: VALIDITY_FILTERS.includes(values.validity) ? values.validity : "" };
+}
+
+/** Validity filter of the quotation and reservation lists. */
+export function ValidityFilter({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <SelectFilter
+      label={t("orders.list.validity")}
+      value={value}
+      onChange={onChange}
+      options={[
+        ["", t("common.all")],
+        ["expiring", t("orders.list.validityExpiring")],
+        ["past", t("orders.list.validityPast")],
+      ]}
+    />
+  );
+}
 
 export function QuotationsPage() {
   const { t } = useTranslation();
   const vocabulary = useVocabulary();
   const perms = useDeskPermissions();
   const options = useOptions();
-  const { values, update } = useUrlState({ status: "", mine: "", q: "", page: "1" });
+  const { values, update } = useUrlState(
+    { status: "", mine: "", responsible_id: "", validity: "", q: "", page: "1" },
+    sanitizeValidity,
+  );
   const page = pageFrom(values.page);
+  const responsible = useCanFilterPeople() ? values.responsible_id : "";
   const query = useQuery({
-    queryKey: ["orders", "quotations", values],
+    queryKey: ["orders", "quotations", values, responsible],
     queryFn: () =>
       fetchQuotations({
         status: values.status,
         mine: values.mine === "1",
+        responsible_id: responsible,
+        validity: values.validity,
         q: values.q,
         page,
         page_size: PAGE_SIZE,
@@ -109,10 +158,19 @@ export function QuotationsPage() {
             label={t("orders.list.status")}
             value={values.status}
             onChange={(status) => update({ status, page: "1" })}
-            options={[
-              ["", t("common.all")],
-              ...options("quotationStatus", vocabulary.data?.quotation_statuses ?? []),
-            ]}
+            options={withCurrentStatus(
+              values.status,
+              [
+                ["", t("common.all")],
+                [OPEN_QUOTATIONS, t("orders.list.open")],
+                ...options("quotationStatus", vocabulary.data?.quotation_statuses ?? []),
+              ],
+              t("orders.list.selectedStatuses"),
+            )}
+          />
+          <ValidityFilter
+            value={values.validity}
+            onChange={(validity) => update({ validity, page: "1" })}
           />
           {perms.view_all && (
             <SelectFilter
@@ -125,6 +183,10 @@ export function QuotationsPage() {
               ]}
             />
           )}
+          <ResponsibleFilter
+            value={values.responsible_id}
+            onChange={(responsible_id) => update({ responsible_id, page: "1" })}
+          />
         </Filters>
         <ErrorAlert error={query.error} />
         {query.isPending && <Spinner />}
@@ -136,18 +198,21 @@ export function QuotationsPage() {
               <table className="ui-table" data-testid="quotations-table">
                 <thead>
                   <tr>
-                    <th>{t("orders.list.number")}</th>
                     <th>{t("orders.list.date")}</th>
+                    <th>{t("orders.list.number")}</th>
                     <th>{t("orders.list.customer")}</th>
                     <th>{t("orders.list.status")}</th>
                     <th>{t("orders.quotations.validUntil")}</th>
                     <th>{t("orders.list.responsible")}</th>
-                    <th>{t("orders.totals.total")}</th>
+                    <th className="text-end">{t("orders.totals.total")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {query.data.items.map((row) => (
                     <tr key={row.id}>
+                      <td className="whitespace-nowrap">
+                        <DateText value={row.created_at} />
+                      </td>
                       <td>
                         <Link
                           to={`/crm/quotations/${row.id}`}
@@ -158,21 +223,21 @@ export function QuotationsPage() {
                         </Link>
                       </td>
                       <td>
-                        <DateText value={row.created_at} />
-                      </td>
-                      <td>
-                        <CustomerName customer={row.customer} />
+                        <CustomerName customer={row.customer} drill />
                       </td>
                       <td>
                         <CodeBadge group="quotationStatus" code={row.status} />
                       </td>
                       <td>
-                        <DateText value={row.valid_until} />
+                        <span className="flex flex-wrap items-center gap-2">
+                          <DateText value={row.valid_until} />
+                          <ValidityBadge validity={row.validity} />
+                        </span>
                       </td>
                       <td>
                         <PersonName person={row.responsible} />
                       </td>
-                      <td>
+                      <td className="text-end whitespace-nowrap">
                         <Money value={row.total} currency={row.currency} />
                       </td>
                     </tr>
@@ -198,6 +263,15 @@ export function QuotationCreatePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const quoteKey = params.get("quote");
+  // A website quote request only pre-fills the form: nothing is written back to the website.
+  const quote = useQuery({
+    queryKey: ["crm", "quote", quoteKey],
+    queryFn: () => fetchQuote(quoteKey ?? ""),
+    enabled: Boolean(quoteKey),
+  });
+  const waiting = Boolean(quoteKey) && quote.isPending;
+  const data = quote.data;
   return (
     <div className="space-y-6">
       <PageHeader
@@ -205,11 +279,27 @@ export function QuotationCreatePage() {
         description={t("orders.quotations.newSubtitle")}
         actions={<BackLink to="/crm/quotations" label={t("orders.nav.quotations")} />}
       />
-      <DocumentForm
-        kind="quotation"
-        prefill={{ customerId: params.get("customer"), opportunityId: params.get("opportunity") }}
-        onSaved={(id) => void navigate(`/crm/quotations/${id}`, { replace: true })}
-      />
+      <ErrorAlert error={quote.error} />
+      {waiting ? (
+        <Spinner />
+      ) : (
+        <DocumentForm
+          kind="quotation"
+          prefill={{
+            customerId: params.get("customer") ?? data?.customer_id ?? null,
+            customerName:
+              data?.customer_id && (params.get("customer") ?? data.customer_id) === data.customer_id
+                ? data.customer_name || t("crm.customers.unnamed")
+                : null,
+            opportunityId: params.get("opportunity") ?? data?.opportunity_id ?? null,
+            notes: data?.detail?.message ?? undefined,
+            sourceNote: data
+              ? t("orders.form.fromQuote", { reference: data.source_reference || "—" })
+              : undefined,
+          }}
+          onSaved={(id) => void navigate(`/crm/quotations/${id}`, { replace: true })}
+        />
+      )}
     </div>
   );
 }
@@ -293,13 +383,39 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
       />
     );
   }
+  const askRevise = () =>
+    void confirm({
+      title: t("orders.quotations.revise"),
+      message: t("orders.quotations.reviseConfirm"),
+      confirmLabel: t("orders.quotations.revise"),
+    }).then((answer) => {
+      if (answer.confirmed) revise.mutate();
+    });
   const manage = perms.manage_orders;
   const transitions = quotation.allowed_transitions.filter((s) => BUTTON_TRANSITIONS.includes(s));
+  const forward = transitions.filter((s) => !DESTRUCTIVE.includes(s));
+  const destructive = transitions.filter((s) => DESTRUCTIVE.includes(s));
   const canConvert = manage && quotation.allowed_transitions.includes("converted");
   const canRevise = manage && REVISABLE.includes(quotation.status) && !quotation.revised_by;
+  const canReserve = manage && quotation.status === "accepted" && !quotation.order;
+  const canReassign =
+    perms.supervise_work && ["draft", "sent", "accepted"].includes(quotation.status);
+  const showConvert = canConvert && !converting;
   return (
-    <div className="grid gap-6 xl:grid-cols-3" data-testid="quotation-detail">
-      <div className="space-y-6 xl:col-span-2">
+    <div
+      className={canReassign ? "grid items-start gap-5 xl:grid-cols-3" : "space-y-5"}
+      data-testid="quotation-detail"
+    >
+      <div className={canReassign ? "min-w-0 space-y-5 xl:col-span-2" : "space-y-5"}>
+        {quotation.validity && (
+          <Alert tone={quotation.validity === "past" ? "warning" : "info"}>
+            <span data-testid="quotation-validity-note">
+              {quotation.validity === "past"
+                ? t("orders.quotations.validityPast")
+                : t("orders.quotations.validityExpiring")}
+            </span>
+          </Alert>
+        )}
         {quotation.status === "superseded" && quotation.revised_by && (
           <Alert tone="info">
             {t("orders.quotations.supersededBy")}{" "}
@@ -324,6 +440,7 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
           title={
             <span className="flex flex-wrap items-center gap-2">
               <CodeBadge group="quotationStatus" code={quotation.status} />
+              <ValidityBadge validity={quotation.validity} />
               <span className="text-sm text-fg-muted">
                 {t("orders.quotations.revision", { number: quotation.revision })}
               </span>
@@ -342,64 +459,69 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
             ) : undefined
           }
         >
-          <dl className="ui-dl">
-            <Item label={t("orders.list.customer")}>
+          <dl className={FACTS_CLASS}>
+            <Fact label={t("orders.list.customer")}>
               <CustomerName customer={quotation.customer} />
-            </Item>
-            <Item label={t("orders.form.salesChannel")}>
-              {label("salesChannel", quotation.sales_channel)}
-            </Item>
-            <Item label={t("orders.form.responsible")}>
-              <PersonName person={quotation.responsible} />
-            </Item>
-            <Item label={t("orders.list.date")}>
+            </Fact>
+            <Fact label={t("orders.list.date")}>
               <TimeText value={quotation.created_at} />
-            </Item>
-            <Item label={t("orders.quotations.validUntil")}>
+            </Fact>
+            <Fact label={t("orders.quotations.validUntil")}>
               <DateText value={quotation.valid_until} />
-            </Item>
+            </Fact>
             {quotation.sent_at && (
-              <Item label={t("orders.quotations.sentAt")}>
+              <Fact label={t("orders.quotations.sentAt")}>
                 <TimeText value={quotation.sent_at} />
-              </Item>
+              </Fact>
             )}
             {quotation.decided_at && (
-              <Item label={t("orders.quotations.decidedAt")}>
+              <Fact label={t("orders.quotations.decidedAt")}>
                 <TimeText value={quotation.decided_at} />
-              </Item>
+              </Fact>
             )}
-            {quotation.decision_reason && (
-              <Item label={t("orders.common.reason")}>{quotation.decision_reason}</Item>
-            )}
+            <Fact label={t("orders.form.salesChannel")}>
+              {label("salesChannel", quotation.sales_channel)}
+            </Fact>
+            <Fact label={t("orders.form.responsible")}>
+              <PersonName person={quotation.responsible} />
+            </Fact>
             {quotation.revises && (
-              <Item label={t("orders.quotations.revises")}>
+              <Fact label={t("orders.quotations.revises")}>
                 <Link to={`/crm/quotations/${quotation.revises.id}`} className="ui-link">
                   <bdi dir="ltr">{quotation.revises.number}</bdi>
                 </Link>
-              </Item>
+              </Fact>
             )}
             {quotation.revised_by && (
-              <Item label={t("orders.quotations.revisedBy")}>
+              <Fact label={t("orders.quotations.revisedBy")}>
                 <Link to={`/crm/quotations/${quotation.revised_by.id}`} className="ui-link">
                   <bdi dir="ltr">{quotation.revised_by.number}</bdi>
                 </Link>
-              </Item>
+              </Fact>
+            )}
+            {quotation.decision_reason && (
+              <Fact label={t("orders.common.reason")} wide>
+                {quotation.decision_reason}
+              </Fact>
             )}
             {quotation.notes && (
-              <Item label={t("orders.form.notes")}>
+              <Fact label={t("orders.form.notes")} wide>
                 <span className="whitespace-pre-wrap">{quotation.notes}</span>
-              </Item>
+              </Fact>
             )}
           </dl>
-          {manage && (transitions.length > 0 || canConvert || canRevise) && (
-            <div
-              className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4"
-              data-testid="quotation-actions"
-            >
-              {transitions.map((next) => (
+          {manage && (transitions.length > 0 || canConvert || canRevise || canReserve) && (
+            <ActionBar testId="quotation-actions">
+              {/* Primary first (convert, else the first forward step), destructive last. */}
+              {showConvert && (
+                <Button onClick={() => setConverting(true)} data-testid="quotation-convert">
+                  {t("orders.quotations.convert")}
+                </Button>
+              )}
+              {forward.map((next, index) => (
                 <Button
                   key={next}
-                  variant={next === "cancelled" || next === "rejected" ? "danger" : "secondary"}
+                  variant={index === 0 && !showConvert ? "primary" : "secondary"}
                   disabled={transition.isPending}
                   onClick={() => ask(next)}
                   data-testid={`quotation-${next}`}
@@ -407,22 +529,37 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
                   {t(`orders.quotations.action.${next}`)}
                 </Button>
               ))}
+              {canReserve && (
+                <Link
+                  to={`/crm/reservations/new?quotation=${quotation.id}&customer=${quotation.customer.id}`}
+                  className="ui-btn-secondary"
+                  data-testid="quotation-reserve"
+                >
+                  {t("orders.quotations.createReservation")}
+                </Link>
+              )}
               {canRevise && (
                 <Button
                   variant="secondary"
                   disabled={revise.isPending}
-                  onClick={() => revise.mutate()}
+                  onClick={askRevise}
                   data-testid="quotation-revise"
                 >
                   {t("orders.quotations.revise")}
                 </Button>
               )}
-              {canConvert && !converting && (
-                <Button onClick={() => setConverting(true)} data-testid="quotation-convert">
-                  {t("orders.quotations.convert")}
+              {destructive.map((next) => (
+                <Button
+                  key={next}
+                  variant="danger"
+                  disabled={transition.isPending}
+                  onClick={() => ask(next)}
+                  data-testid={`quotation-${next}`}
+                >
+                  {t(`orders.quotations.action.${next}`)}
                 </Button>
-              )}
-            </div>
+              ))}
+            </ActionBar>
           )}
           <div className="mt-3 space-y-2">
             <ActionError error={transition.error ?? revise.error} />
@@ -451,8 +588,8 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
           </div>
         </Card>
       </div>
-      <div className="space-y-6">
-        {perms.supervise_work && ["draft", "sent", "accepted"].includes(quotation.status) && (
+      {canReassign && (
+        <div className="min-w-0 space-y-5">
           <ReassignControl
             kind="quotations"
             id={quotation.id}
@@ -464,8 +601,8 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
               })
             }
           />
-        )}
-      </div>
+        </div>
+      )}
       {dialog}
     </div>
   );
@@ -505,21 +642,28 @@ export function ConvertForm({
     <Card title={t("orders.convert.title")}>
       <div className="space-y-4" data-testid="convert-form">
         <p className="ui-hint">{t("orders.convert.note")}</p>
-        <TextArea
-          label={t("orders.form.deliveryAddress")}
-          value={address}
-          onChange={setAddress}
-          maxLength={500}
-          rows={2}
-        />
-        <Field
-          label={t("orders.form.scheduledDelivery")}
-          type="date"
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
-        />
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="md:col-span-2">
+            <TextArea
+              label={t("orders.form.deliveryAddress")}
+              value={address}
+              onChange={setAddress}
+              maxLength={500}
+              rows={2}
+            />
+          </div>
+          <Field
+            label={t("orders.form.scheduledDelivery")}
+            type="date"
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+          />
+        </div>
         <ActionError error={submit.error} />
-        <div className="flex gap-2">
+        <FormActions>
+          <Button variant="secondary" onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
           <Button
             disabled={submit.isPending}
             onClick={() => submit.mutate()}
@@ -527,10 +671,7 @@ export function ConvertForm({
           >
             {submit.isPending ? t("common.working") : t("orders.convert.submit")}
           </Button>
-          <Button variant="secondary" onClick={onCancel}>
-            {t("common.cancel")}
-          </Button>
-        </div>
+        </FormActions>
       </div>
     </Card>
   );

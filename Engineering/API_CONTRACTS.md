@@ -591,3 +591,47 @@ Tests: `backend/apps/business/tests/test_identity_lifecycle_merge_offline.py`, `
 Tests:
 - `backend/apps/orders/tests/test_sales_workspace_offline.py` and `frontend/src/pages/SalesWorkspace.test.tsx`;
 - `test_sales_workspace_db.py` is **BLOCKED**.
+
+## 11. Work views, finance queue and telephony state (🟡 implemented locally 2026-12-28, not deployed; [B044](../BRDs/B044-business-workflow-optimisation-and-interface-redesign.md), [T032](../TDR/T032-work-views-navigation-and-presentation-architecture.md))
+
+**General rules:**
+- No migration.
+- All endpoints below are read-only (`GET`); actions still use the §8 endpoints.
+- Responses use `Cache-Control: no-store`.
+
+| Method and path | Permission | Request | Response |
+|---|---|---|---|
+| `GET /api/v1/crm/my-work/` | any signed-in employee (sections by permission) | — | `{"generated_at", "telephony", "follow_ups", "callbacks", "sales", "payments", "cases", "finance", "review", "team"}`. Each section is `null` when not applicable:<br>• `follow_ups` `{overdue, today, upcoming}` and `telephony`: `calls.handle_calls`;<br>• `callbacks` `{open}`: `calls.handle_calls` and telephony configured;<br>• `sales` (own documents): `orders.manage_orders`;<br>• `payments` `{recorded_awaiting_verification}`: `orders.record_payments`;<br>• `cases` `{unresolved, overdue, urgent}` (urgent = high or urgent): `orders.manage_cases`;<br>• `finance` `{native_payments` (excluding own), `native_payments_own, refunds, website_payments}`: verify/refund permissions and `business.view_sales`;<br>• `review` `{identity_reviews, product_suggestions, quote_requests_open}`: review permissions;<br>• `team` (`reports.operations()` plus `follow_ups_overdue`): `orders.supervise_work` |
+| `GET /api/v1/crm/work/team/` | `orders.supervise_work` | — | `{"employees": [{"id", "full_name", "opportunities", "follow_ups", "follow_ups_overdue", "follow_ups_today", "quotations", "quotations_past", "reservations", "orders", "delivery_overdue", "cases", "cases_overdue", "payments_awaiting_verification", "open_items"}]}` |
+| `GET /api/v1/crm/order-payments/` | `orders.verify_payments` or `orders.record_payments` | `page`, `page_size`, `q`, `method`, `recorded_by`, `date_from`, `date_to` | Recorded native payments, oldest first; non-verifiers see only their own. `{"items": [payment + "order" {id, number, status, total, currency} + "customer"], "count", "page", "page_size", "totals_by_currency": [{currency, amount, payments}]}` |
+| `GET /api/v1/crm/order-refunds/` | `orders.manage_refunds` or `orders.record_payments` | `page`, `page_size`, `q`, `status` (`requested`, `initiated`) | Open native refunds; non-managers see only the refunds they requested, with `allowed_transitions: []`. Same envelope, with `totals_by_currency: [{currency, amount, refunds}]` |
+| `GET /api/v1/crm/opportunities/{id}/documents/` | §8 sales-document readers | — | `{"quotations", "reservations", "orders"}` (§8 summaries, scoped) |
+| `GET /api/v1/agent/telephony/` | `calls.handle_calls` or `calls.view_operations` | — | `{"configured", "test_mode", "state", "available"}` |
+
+**Changes to existing endpoints:**
+- **Order summaries (§8):**
+  - `payment_state`: `unpaid`, `partly_paid`, `paid`, or null (cancelled with no money);
+  - `awaiting_verification`: the recorded money not yet verified;
+  - `delivery_address`.
+- **Order list filters:** `payment_state` (`unpaid`, `partly_paid`, `paid`, `awaiting_verification`), `delivery` (`overdue`, `today`, `exceptions`) and `sort=delivery`.
+- **Payment rows in the order detail:** `recorded_by_me`, `can_verify` and `can_void`. These are the server's answer; the server still enforces segregation of duties.
+- **Quotation summaries:** `validity` (`expiring` within 3 days, or `past`). The quotation and reservation lists accept `validity` (for reservations: confirmed holds ending within 48 hours, or past).
+- **Cases:**
+  - the `priority` filter accepts one value or a comma-separated list of known priorities;
+  - case summaries carry `order_number`.
+- **Opportunities (§6):** `GET /api/v1/crm/opportunities/` accepts `status` (`open`, `won`, `lost`); any other value returns 400.
+- **Callback reservation:** `POST /api/v1/agent/callbacks/{id}/reserve/` (and preview dialling) returns 503 `telephony_not_configured` while no telephone provider is configured.
+- **Products (§6), B044 completion:** `GET /api/v1/crm/products/` accepts `master` (a master-product UUID): exactly the channel listings linked to that master product. A malformed value returns 400. The catalogue's master rows link to it.
+- **Website quotation requests (§6), B044 completion:** `GET /api/v1/crm/quotes/` also accepts:
+  - `q`: website reference, customer name or organisation, product name (Arabic or English);
+  - `date_from` and `date_to`: inclusive calendar days of `requested_at` in Cairo time.
+
+  `open_only=true` (existing) applies the same open rule as the dashboard count `quote_requests_open`, so the dashboard and My work counts open the list with `open_only=true`. Permissions are unchanged (`business.view_quotes`). The UAT cleanup search uses the same parameters.
+- **Caller identification (§5), B044 completion:** `GET /api/v1/agent/calls/{id}/customer/` adds `customer.customer_id`. It is set only when the customer directory resolved the number to one local customer record that is active: one active owner per normalised phone number (B036/B042), following a reviewed merge to the surviving customer. Otherwise it is null and the saved call outcome remains the handoff. Nothing else about the customer is disclosed.
+
+**Tests:**
+- `backend/apps/orders/tests/test_work_offline.py`;
+- `frontend/src/pages/WorkViews.test.tsx`;
+- `frontend/src/pages/SalesDeskWorkflow.test.tsx`;
+- `backend/apps/business/tests/test_b044_filters_offline.py`, `backend/apps/calls/tests/test_outcomes_offline.py` (caller link), `frontend/src/pages/B044Filters.test.tsx`, `frontend/src/pages/agent/CallerPanel.test.tsx`;
+- database-backed tests are **BLOCKED**.

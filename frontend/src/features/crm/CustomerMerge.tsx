@@ -299,7 +299,12 @@ export function CustomerMergeAction({
   );
 }
 
-function MergePanel({
+/**
+ * The merge panel itself ("Merge customers"), for placement from a profile menu: render it when
+ * the menu item is chosen and close it with `onClose`. Show it only to holders of
+ * `business.merge_customers` on an active customer, as `CustomerMergeAction` does.
+ */
+export function MergePanel({
   customer,
   onClose,
 }: {

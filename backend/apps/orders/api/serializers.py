@@ -5,6 +5,7 @@ from rest_framework import serializers
 from apps.leads import vocabulary as lv
 from apps.orders import handover
 from apps.orders import vocabulary as v
+from apps.orders.selectors import DELIVERY_FILTERS, PAYMENT_STATES, VALIDITY_FILTERS
 
 MONEY = {"max_digits": 12, "decimal_places": 2, "required": False, "allow_null": True}
 
@@ -207,13 +208,50 @@ class ListQuery(serializers.Serializer):
     q = serializers.CharField(required=False, allow_blank=True, max_length=100)
 
 
+class ValidityListQuery(ListQuery):
+    # B044: display filter over the validity date (expiry rules unchanged).
+    validity = serializers.ChoiceField(choices=VALIDITY_FILTERS, required=False, allow_null=True)
+
+
 class OrderListQuery(ListQuery):
     awaiting_fulfilment = serializers.BooleanField(required=False, default=False)
+    # B044: payment state kept apart from the order status, delivery filters and sorting.
+    payment_state = serializers.ChoiceField(choices=PAYMENT_STATES, required=False, allow_null=True)
+    delivery = serializers.ChoiceField(choices=DELIVERY_FILTERS, required=False, allow_null=True)
+    sort = serializers.ChoiceField(choices=("delivery",), required=False, allow_null=True)
+
+
+class PaymentQueueQuery(serializers.Serializer):
+    page = serializers.IntegerField(required=False, min_value=1, default=1)
+    page_size = serializers.IntegerField(required=False, min_value=1, max_value=100, default=25)
+    q = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    method = serializers.ChoiceField(choices=v.PAYMENT_METHODS, required=False, allow_null=True)
+    recorded_by = serializers.UUIDField(required=False, allow_null=True)
+    date_from = serializers.DateField(required=False, allow_null=True, default=None)
+    date_to = serializers.DateField(required=False, allow_null=True, default=None)
+
+
+class RefundQueueQuery(serializers.Serializer):
+    page = serializers.IntegerField(required=False, min_value=1, default=1)
+    page_size = serializers.IntegerField(required=False, min_value=1, max_value=100, default=25)
+    q = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    status = serializers.ChoiceField(
+        choices=(v.REFUND_REQUESTED, v.REFUND_INITIATED), required=False, allow_null=True
+    )
 
 
 class CaseListQuery(ListQuery):
-    priority = serializers.ChoiceField(choices=v.CASE_PRIORITIES, required=False)
+    # One priority, or several separated by commas (B044: "high,urgent" matches the urgent-case
+    # counts on My work and the dashboard).
+    priority = serializers.CharField(required=False, allow_blank=True, max_length=60)
     overdue = serializers.BooleanField(required=False, default=False)
+
+    def validate_priority(self, value):
+        values = [part for part in (value or "").split(",") if part]
+        unknown = [part for part in values if part not in v.CASE_PRIORITIES]
+        if unknown:
+            raise serializers.ValidationError("Unknown priority.")
+        return ",".join(values) or None
 
 
 class PeriodQuery(serializers.Serializer):

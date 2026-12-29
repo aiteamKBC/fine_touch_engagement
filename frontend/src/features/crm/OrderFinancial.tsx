@@ -448,3 +448,170 @@ function FormField({
     </label>
   );
 }
+
+// --- sale and payment statuses (B044 D2: presentation only) -----------------------------------
+
+/** Source system of orders created in the Engagement Center (direct sales). */
+export const NATIVE_SOURCE = "engagement_center";
+
+type StatusTone = "neutral" | "green" | "amber" | "red" | "sky";
+
+const NATIVE_ORDER_TONES: Record<string, StatusTone> = {
+  confirmed: "sky",
+  preparing: "amber",
+  ready_for_dispatch: "amber",
+  shipped: "sky",
+  delivery_failed: "red",
+  delivery_postponed: "amber",
+  delivered: "green",
+  completed: "green",
+  cancelled: "neutral",
+};
+const NATIVE_PAYMENT_TONES: Record<string, StatusTone> = {
+  paid: "green",
+  partially_paid: "amber",
+  unpaid: "amber",
+  refunded: "red",
+};
+const PAYMENT_RECORD_TONES: Record<string, StatusTone> = {
+  recorded: "amber",
+  verified: "green",
+  voided: "neutral",
+};
+
+type SaleStatuses = {
+  source_system?: string | null;
+  order_status?: string | null;
+  source_order_status?: string | null;
+  payment_status?: string | null;
+  source_payment_status?: string | null;
+};
+
+const isNative = (sale: { source_system?: string | null }) => sale.source_system === NATIVE_SOURCE;
+
+/**
+ * Order status of a sale. A direct sale shows its own order status (Delivered, Shipped, …): the
+ * unified status groups delivered orders under "Completed" for the figures, which must not be
+ * read as payment or closure. Website and historical sales keep the unified label.
+ */
+export function SaleOrderStatusBadge({ sale }: { sale: SaleStatuses }) {
+  const { t } = useTranslation();
+  const own = isNative(sale) ? sale.source_order_status : null;
+  if (own) {
+    return (
+      <Badge tone={NATIVE_ORDER_TONES[own] ?? "neutral"}>
+        <span data-testid="sale-order-status">
+          {t(`orders.orderStatus.${own}`, { defaultValue: unrecognised(t, own) })}
+        </span>
+      </Badge>
+    );
+  }
+  if (!sale.order_status) return null;
+  return <OrderStatusBadge status={sale.order_status} />;
+}
+
+/**
+ * Payment status of a sale: recorded money compared with the order total. A direct sale shows
+ * "Partly paid" where the unified status (used by the figures and filters) says "Unpaid".
+ * Verification is a separate fact (SaleVerification).
+ */
+export function SalePaymentStatusBadge({ sale }: { sale: SaleStatuses }) {
+  const { t } = useTranslation();
+  const own = isNative(sale) ? sale.source_payment_status : null;
+  if (own) {
+    return (
+      <Badge tone={NATIVE_PAYMENT_TONES[own] ?? "neutral"}>
+        <span data-testid="sale-payment-status">
+          {t(`crm.nativePaymentStatus.${own}`, { defaultValue: unrecognised(t, own) })}
+        </span>
+      </Badge>
+    );
+  }
+  if (!sale.payment_status) return null;
+  return <PaymentStatusBadge status={sale.payment_status} />;
+}
+
+/** Whether the recorded money has been verified (shown apart from the payment status). */
+export function SaleVerification({ status }: { status: string | null | undefined }) {
+  if (!status) return null;
+  return <VerificationStatusBadge status={status} />;
+}
+
+type PaymentStatuses = {
+  source_system: string;
+  kind: string;
+  source_status?: string | null;
+  payment_status: string;
+  verification?: string | null;
+};
+
+/**
+ * Status of one payment record. A payment recorded in the Engagement Center is "Recorded –
+ * awaiting verification" until a second employee verifies it: never "Paid". Website and
+ * historical records keep their payment status with the evidence behind the money.
+ */
+export function PaymentRecordStatus({
+  row,
+  withBasis = true,
+}: {
+  row: PaymentStatuses;
+  /** False where the evidence has its own column. */
+  withBasis?: boolean;
+}) {
+  const { t } = useTranslation();
+  const status = row.source_status ?? "";
+  if (isNative(row) && row.kind === "payment" && status) {
+    return (
+      <Badge tone={PAYMENT_RECORD_TONES[status] ?? "neutral"}>
+        <span data-testid="payment-record-status">
+          {t(`crm.paymentRecord.${status}`, { defaultValue: unrecognised(t, status) })}
+        </span>
+      </Badge>
+    );
+  }
+  if (isNative(row) && row.kind === "refund" && status.startsWith("refund_")) {
+    const refund = status.slice("refund_".length);
+    return (
+      <Badge tone={refund === "completed" ? "green" : refund === "cancelled" ? "neutral" : "amber"}>
+        <span data-testid="payment-record-status">
+          {t(`orders.refundStatus.${refund}`, { defaultValue: unrecognised(t, refund) })}
+        </span>
+      </Badge>
+    );
+  }
+  if (!withBasis) return <PaymentStatusBadge status={row.payment_status} />;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <PaymentStatusBadge status={row.payment_status} />
+      <CollectionBasisBadge basis={row.verification} />
+    </span>
+  );
+}
+
+/**
+ * A unified payment status that groups records (reports): "unpaid" there also covers partly paid
+ * orders, and the label says so.
+ */
+export function UnifiedPaymentStatusBadge({ status }: { status: string }) {
+  const { t } = useTranslation();
+  if (status !== "unpaid") return <PaymentStatusBadge status={status} />;
+  return <Badge tone="amber">{t("crm.sales.paymentFilterUnpaid")}</Badge>;
+}
+
+/**
+ * A status code as recorded by a website or the historical records: its business label when one
+ * is known, otherwise the code itself under a muted "Website status" label (never a bare code).
+ */
+export function SourceStatusText({ code, domain }: { code: string; domain: "order" | "payment" }) {
+  const { t, i18n } = useTranslation();
+  const key = `crm.sourceStatus.${domain}.${code.trim().toLowerCase()}`;
+  if (i18n.exists(key)) {
+    return <span data-testid="source-status">{t(key)}</span>;
+  }
+  return (
+    <span data-testid="source-status">
+      <span className="text-fg-muted">{t("crm.sales.websiteStatus")}: </span>
+      <bdi dir="ltr">{code}</bdi>
+    </span>
+  );
+}

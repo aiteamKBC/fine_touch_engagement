@@ -10,6 +10,7 @@ urlpatterns = [
     # Agent workspace (own data only)
     path("agent/workspace/", views.WorkspaceView.as_view(), name="workspace"),
     path("agent/presence/", views.AvailabilityView.as_view(), name="presence"),
+    path("agent/telephony/", views.TelephonyStateView.as_view(), name="telephony-state"),
     path("agent/presence/ready/", views.WrapUpDoneView.as_view(), name="presence-ready"),
     path("agent/devices/", views.DeviceStatusView.as_view(), name="devices"),
     path("agent/transfer-targets/", views.TransferTargetsView.as_view(), name="transfer-targets"),
