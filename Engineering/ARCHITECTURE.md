@@ -7,7 +7,7 @@ Governed by:
 - [T017](../TDR/T017-internationalisation-and-rtl.md) (Accepted);
 - [T009](../TDR/T009-real-time-communication-django-channels.md), [T010](../TDR/T010-background-processing-celery.md), [T011](../TDR/T011-telephony-integration-boundary-provider-neutral.md), [T013](../TDR/T013-ai-processing-boundary-speech-to-text-llm.md), [T014](../TDR/T014-security-baseline.md), [T019](../TDR/T019-django-admin-and-break-glass-administration.md) and [T020](../TDR/T020-transactional-integrity-idempotency-and-asynchronous-processing.md) (Proposed).
 
-Last updated: 2026-12-12.
+Last updated: 2026-12-29 (§7b omnichannel messaging module `apps.messaging`, B045–B048 / T033–T036; implemented locally, live integrations off). Earlier: 2026-12-12.
 
 **Labels used in every diagram and table:** 🟢 **Implemented** (in code, verified) · 🔵 **Approved** (decided, not built) · 🟡 **Proposed** (awaiting approval) · 🔴 **Blocked** (waiting on an open BRD or a resource).
 
@@ -81,7 +81,9 @@ flowchart TB
       PRE["presence 🟢 availability"]
       REC["recordings 🔴"]
       AII["ai_insights 🔴"]
-      OTH["messaging · followups · notifications · reporting 🟡/🔴"]
+      MSG["messaging 🟡 omnichannel inbox (local only; Meta adapter off)"]
+      SHP["shopify 🟡 Shopify stores (local only; inbound, provider off)"]
+      OTH["followups · notifications · reporting 🟡/🔴"]
     end
     TASKS["Celery tasks 🟢 core.ping only"]
   end
@@ -105,7 +107,9 @@ flowchart TB
 | calls | Calls and call events, lifecycle rules, agent and operations API, overview and history read models; later dispositions and callbacks | 🟢 Call, CallEvent (Phase 3A) · 🟡 dispositions, callbacks |
 | presence | Agent availability (Available, Busy, On a call, On break, Offline) and its history | 🟢 Phase 3A · 🟡 wrap-up/Away (B022) |
 | recordings · ai_insights | Recording metadata, transcripts, analysis | 🔴 (T012, B024, B026) |
-| messaging · followups · notifications · reporting | WhatsApp, follow-ups, notifications, exports | 🟡/🔴 (B028, B029, B032, B031) |
+| shopify | Shopify commerce channel: store connections, signed webhook intake (exactly once per store), read-only GraphQL Admin API import and hourly reconciliation, local copy `src_shopify`, explicit-only identity resolution through `channel_sync.identity`, store health, privacy webhooks, abandoned checkouts with manual follow-up, store report; provider code only in `apps/shopify/adapters/` (`disabled`, `simulated`, `graphql`) | 🟡 implemented locally 2026-12-30 (B049, T037); migrations prepared, not applied; every switch off |
+| messaging | Omnichannel conversations (Messenger, Facebook comments, Instagram, WhatsApp): channel accounts, raw webhook event store, platform identities, conversations, messages, notes, events, links to sales and service records, consent, templates, Lead Ads, attribution, ad insights, AI assist port, n8n automation API and outbox, data-deletion requests; provider code only in `apps/messaging/adapters/` (`disabled`, `simulated`, `meta`) | 🟡 implemented locally 2026-12-29 (B045–B048, T033–T036); migrations prepared, not applied; every live switch off |
+| followups · notifications · reporting | Follow-ups, notifications, exports | 🟡/🔴 (B029, B032, B031) |
 
 > **Central CRM direction (2026-12-15, B039 §4a / T027 §7.5).** This database is the central CRM. It will consolidate historical, e-commerce and product-catalogue data into one business data model (unified search, filtering and reporting), with selective two-way synchronisation (notably customer creation and updates). Products stay administered in their source applications; CRM-owned data stays read and write. Directions, operations, ownership, conflict rules and triggers are Phase 2 decisions; nothing is implemented. See [integration/central-crm-synchronization.md](./integration/central-crm-synchronization.md).
 
@@ -204,7 +208,7 @@ flowchart LR
     PT1["TelephonyPort 🟢 (T021)"]
     PT2["SpeechToTextPort / AnalysisPort 🟡"]
     PT3["ObjectStoragePort 🟡"]
-    PT4["MessagingPort / EmailPort 🟡"]
+    PT4["MessagingPort 🟡 (T033, local) / EmailPort 🟡"]
     PT5["CustomerSystemPort 🟡"]
   end
   SV --> PT1 & PT2 & PT3 & PT4 & PT5
@@ -212,13 +216,14 @@ flowchart LR
   PT1 --> A1["adapter 🔴 B018 (Orange / PBX)"]
   PT2 --> A2["adapter 🔴 B026"]
   PT3 --> A3["adapter 🔴 T012"]
-  PT4 --> A4["adapters 🔴 B028 / B012 / B029"]
+  PT4 --> A4["messaging: disabled 🟡 · simulated 🟡 (test only) · meta 🔴 off until activation; email 🔴 B012"]
   PT5 --> A5["adapter 🔴 B027"]
   WH["Inbound webhooks<br/>(signature verified in adapter)"] --> A1 & A4
   FK["Fakes for tests 🟡"] -.-> PT1 & PT2 & PT3 & PT4 & PT5
 ```
 - Provider identifiers are stored as opaque strings with a `provider` column. No Orange-specific schema or code exists, and none is allowed until B018 is decided.
 - Adapters are called **outside** database transactions (T020 R2).
+- **Messaging (2026-12-29, T033):** the Meta adapter uses the standard library (`urllib.request`) and reads tokens from `FTEC_META_TOKEN_<CREDENTIAL_REF>` at call time; it refuses to send unless `FTEC_MESSAGING_LIVE_SENDING` and the account's sending switch are on. Inbound Meta webhooks and the n8n automation endpoint verify signatures in the intake layer before anything is stored. The existing n8n WhatsApp chatbot and external Meta Comment Bot are separate systems and are not connected (B048).
 
 ## 7. Transactional workflow pattern (T020 🟡)
 ```mermaid
@@ -263,6 +268,48 @@ flowchart LR
 - **Modules:** `telephony` (port, registry, test and unconfigured adapters, webhook verification), `calls` (lifecycle, dispatch, transfers, callbacks, maintenance, realtime, analytics, diagnostics), `presence`, `leads`, `customer_directory` (port and `local_crm`/`none` adapters), `recordings` and `quality`.
 - **Media** never passes through Django. The browser has a provider-neutral media boundary (`frontend/src/features/media/session.ts`) that reports "not connected" until a provider SDK is integrated; the audio-device check is local.
 - **Test calls** follow exactly the same rules as real calls; they are only flagged and excluded from figures.
+
+## 7b. Omnichannel messaging (🟡 implemented locally 2026-12-29, not deployed; [B045](../BRDs/B045-omnichannel-conversations-and-unified-inbox.md)–[B048](../BRDs/B048-conversation-automation-existing-bots-and-ai-assistance.md), [T033](../TDR/T033-meta-integration-boundary.md)–[T036](../TDR/T036-attribution-and-marketing-data.md))
+```mermaid
+flowchart LR
+  META["Meta webhooks 🔴 not subscribed"] -- "POST, X-Hub-Signature-256" --> IN["intake: verify, store raw event, 200"]
+  N8N["n8n 🔴 not connected (optional)"] -- "signed automation events" --> IN
+  IN -- on_commit --> T["Celery: parse → typed events"]
+  T --> AP["apply (idempotent): contact → identity auto-link → conversation → message"]
+  AP --> BI["business.interactions.record (one per cycle, no content)"]
+  AP --> RO["routing: previous assignee → least load → unassigned"]
+  AP --> LA["Lead Ads → opportunity (leads.services)"]
+  AP --> AT["attribution (referral, ctwa_clid)"]
+  RO -- "after commit" --> RT["/ws/live/ hint 'conversations'"]
+  UI["Inbox (React)"] -- "/api/v1/messaging/" --> SV["services: send, assign, transfer, link, lead, case, consent, assist"]
+  SV -- "workspace / cases / leads" --> ORD["orders · leads (existing use cases)"]
+  SV -- "on_commit deliver" --> OUT["outbound task (no open transaction)"]
+  OUT --> AD["MessagingPort: disabled · simulated · meta (off)"]
+  SV --> AI["assist port: disabled · simulated (never sends)"]
+  SV --> OB["automation outbox → n8n (only when URL set)"]
+```
+- **Module boundary:** `apps.messaging` calls `crm`, `business.interactions`, `leads.services`, `orders` (workspace, cases, handover, work views) only through their services and selectors. `orders.work`, `orders.handover` and Customer 360 read messaging through `messaging.selectors`, guarded by `available()` so nothing breaks before the migrations are applied.
+- **Switches (all off by default):** provider `disabled`, webhooks disabled, live sending off, AI engine `disabled`, media storage `disabled`, automation secret and URL unset (ENVIRONMENTS §2).
+- **Workers:** retry (5 min), health (10 min) and payload purge (daily, no-op while retention is 0) run on the existing Celery Beat on the Linux server once deployed; never natively on Windows (T010).
+- **Telephony:** not implemented. Calls can later join the same customer history through `business_customer_interaction` or as another channel (T034).
+
+## 7c. Shopify commerce (🟡 implemented locally 2026-12-30, not deployed; [B049](../BRDs/B049-shopify-commerce-integration.md), [T037](../TDR/T037-shopify-commerce-integration-architecture.md))
+```mermaid
+flowchart LR
+  SHOP["Shopify store(s)"] -- "signed webhooks" --> WH["POST /api/v1/shopify/webhooks/<br/>verify, store once"]
+  WH -- on_commit --> PE["task: process event"]
+  BEAT["Beat: hourly reconcile"] --> SY["sync.run<br/>GraphQL Admin API (read only)"]
+  SHOP -. "pages" .-> SY
+  PE --> SRC["src_shopify copy<br/>(store-scoped keys, tombstones)"]
+  SY --> SRC
+  SRC --> ID["channel_sync.identity<br/>resolve('shopify')"]
+  ID --> CRM["crm customers and links"]
+  SRC --> UV["unified views<br/>(sale, payment, customer_360, catalogue)"]
+  UV --> FIN["business.finance<br/>dashboard, reports, D-A"]
+```
+- Shopify is the system of record for its orders; the Engagement Center never writes to Shopify.
+- Website synchronisation, Meta integrations, bots and n8n are not touched.
+- Switches (all off): provider `disabled`, webhooks off, synchronisation off, no activation approval; the channel stays hidden until a store is activated.
 
 ## 8. Future telephony and AI processing (🔴 Blocked: B018, B024, B026, T012, T013)
 ```mermaid
@@ -368,6 +415,7 @@ frontend/                 React SPA; vite.config.ts (proxy only with explicit FT
 ## 15. Governing decisions
 - **Approved BRDs:** B001–B015 (B012, B013 and B015 implemented), B034.
 - **Accepted / Implemented TDRs:** T001–T010, T014–T020 (see TDR/INDEX.md for which are implemented).
-- **Proposed:** T011, T013. **Blocked:** T012.
+- **Proposed:** T011, T013 (text-assist port accepted for local implementation, 2026-12-29). **Blocked:** T012.
+- **Omnichannel (2026-12-29):** B045–B048 approved for direction and local implementation; T033–T036 accepted for local implementation; live activation not approved.
 
 See [BRDs/INDEX.md](../BRDs/INDEX.md) and [TDR/INDEX.md](../TDR/INDEX.md).

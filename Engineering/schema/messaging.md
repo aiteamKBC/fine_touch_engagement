@@ -1,10 +1,12 @@
 # Schema — WhatsApp Conversations and Messages
 
+> **⚪ Superseded 2026-12-29 by [omnichannel-messaging.md](./omnichannel-messaging.md) ([T034](../../TDR/T034-conversation-and-message-data-model.md)); kept for decision history.** The owner prompt "Omnichannel CRM — Documentation & Local Implementation" (2026-12-29) decided two-way omnichannel messaging (B028 revised; B045–B048). Nothing below is to be implemented.
+
 Scope: customer messaging threads over the official WhatsApp Business Platform (B028), behind a provider-neutral messaging port.
 
 Governing: [B028](../../BRDs/B028-whatsapp-channel-scope-and-provider.md) (Open), [B017](../../BRDs/B017-infrastructure-budget-and-paid-service-approval.md) (Open, budget), [B016](../../BRDs/B016-hosting-location-data-residency-and-regulatory-compliance.md), [B025](../../BRDs/B025-data-retention-and-deletion-periods.md), [B027](../../BRDs/B027-customer-master-data-and-crm-order-system-integration.md), [B029](../../BRDs/B029-automated-follow-ups-and-workflow-engine-n8n.md) · [T010](../../TDR/T010-background-processing-celery.md), [T020](../../TDR/T020-transactional-integrity-idempotency-and-asynchronous-processing.md). Conventions: [database.md](../database.md).
 
-Last updated: 2026-12-12 · Status legend: 🟢 Implemented · 🔵 Approved requirement · 🟡 Proposed · 🔴 Blocked
+Last updated: 2026-12-29 (superseded; earlier 2026-12-12) · Status legend: 🟢 Implemented · 🔵 Approved requirement · 🟡 Proposed · 🔴 Blocked · ⚪ Superseded
 
 > **Design proposal. No table in this document exists or may be created until it is approved (later batches).** Both entities are 🔴 **Blocked** because the following are undecided: scope (outbound templates only, or two-way chat, B028), provider and account, and budget (B017). Field lists are **indicative**. The recommended first step (B028 option A) is outbound template notifications only. Two-way chat fields are marked as such.
 
@@ -48,7 +50,7 @@ erDiagram
 
 ---
 
-### 1. Conversation — `messaging_conversation` · 🔴 Blocked
+### 1. Conversation — `messaging_conversation` · ⚪ Superseded (was 🔴 Blocked)
 | Attribute | Value |
 |---|---|
 | Owning module | `messaging` |
@@ -91,7 +93,7 @@ Relationships and cardinality
 - Conversation 1 — 0..n Message.
 - User 0..1 — 0..n Conversation (assignment).
 
-### 2. Message — `messaging_message` · 🔴 Blocked
+### 2. Message — `messaging_message` · ⚪ Superseded (was 🔴 Blocked)
 | Attribute | Value |
 |---|---|
 | Owning module | `messaging` |

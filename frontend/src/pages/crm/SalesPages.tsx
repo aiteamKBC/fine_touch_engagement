@@ -295,6 +295,7 @@ export function SalesPage() {
                         <FinancialClassBadge
                           value={row.financial_class}
                           source={row.source_system}
+                          recognised={row.is_historical_recognition}
                         />
                         {row.is_suspected_test && (
                           <span className="ms-1">
@@ -443,7 +444,11 @@ export function SaleDetailView({
                   </span>
                 </Fact>
                 <Fact label={t("crm.columns.financialClass")}>
-                  <FinancialClassBadge value={sale.financial_class} source={sale.source_system} />
+                  <FinancialClassBadge
+                    value={sale.financial_class}
+                    source={sale.source_system}
+                    recognised={sale.is_historical_recognition}
+                  />
                   {sale.is_suspected_test && (
                     <span className="ms-1">
                       <TestBadge suspected />

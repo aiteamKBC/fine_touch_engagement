@@ -163,6 +163,13 @@ def interest_summary(lines: list[dict], notes: str) -> str:
 def opportunity_source(sales_channel: str, direction: str) -> str:
     if sales_channel == v.CHANNEL_PHONE:
         return lv.CHANNEL_OUTBOUND_CALL if direction == "outbound" else lv.CHANNEL_INBOUND_CALL
+    if sales_channel in v.SOCIAL_OPPORTUNITY_SOURCE_OF:
+        # The facebook/instagram lead channels exist only once leads.0005 is applied, which
+        # messaging.0001 depends on; before that these outcomes keep the source "other".
+        from apps.messaging.selectors import available as messaging_ready
+
+        if messaging_ready():
+            return v.SOCIAL_OPPORTUNITY_SOURCE_OF[sales_channel]
     return v.OPPORTUNITY_SOURCE_OF.get(sales_channel, lv.CHANNEL_OTHER)
 
 
@@ -322,6 +329,12 @@ def save_outcome(actor, data: dict, *, context: RequestContext | None = None):
         )
     if not interactions.available():
         raise WorkspaceNotReady()
+    conversation_id = data.get("conversation_id")
+    if conversation_id:
+        # Omnichannel (B045): the outcome came from a conversation the employee can access.
+        from apps.messaging import services as messaging
+
+        messaging.check_workspace_access(actor, conversation_id)
     try:
         with transaction.atomic():
             row = _save(
@@ -334,6 +347,8 @@ def save_outcome(actor, data: dict, *, context: RequestContext | None = None):
                 lost_reason=lost_reason,
                 context=context,
             )
+            if conversation_id:
+                messaging.link_workspace_outcome(actor, conversation_id, row)
     except IntegrityError:
         existing = SalesInteraction.objects.filter(
             created_by_id=actor.pk, request_key=request_key

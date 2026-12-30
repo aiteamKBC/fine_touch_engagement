@@ -287,6 +287,8 @@ class WorkspaceOutcomeIn(serializers.Serializer):
     delivery_charge = serializers.DecimalField(min_value=0, **MONEY)
     follow_up_due_at = serializers.DateTimeField(required=False, allow_null=True)
     lost_reason = serializers.ChoiceField(choices=lv.LOST_REASONS, required=False)
+    # Omnichannel (B045): link the created records to this conversation.
+    conversation_id = serializers.UUIDField(required=False, allow_null=True)
     lost_note = serializers.CharField(
         required=False, allow_blank=True, max_length=lv.CLOSE_NOTE_MAX_LENGTH
     )

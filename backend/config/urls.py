@@ -12,4 +12,6 @@ urlpatterns = [
     path("api/v1/", include("apps.business.api.urls")),
     path("api/v1/", include("apps.orders.api.urls")),
     path("api/v1/", include("apps.channel_sync.api.urls")),
+    path("api/v1/", include("apps.messaging.api.urls")),
+    path("api/v1/", include("apps.shopify.api.urls")),
 ]

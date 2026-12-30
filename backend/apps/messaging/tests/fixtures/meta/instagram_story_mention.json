@@ -1,0 +1,50 @@
+{
+  "object": "instagram",
+  "entry": [
+    {
+      "id": "IG_5001",
+      "time": 1767000110000,
+      "messaging": [
+        {
+          "sender": {
+            "id": "IGSID_6001"
+          },
+          "recipient": {
+            "id": "IG_5001"
+          },
+          "timestamp": 1767000110000,
+          "message": {
+            "mid": "ig_mid_0002",
+            "attachments": [
+              {
+                "type": "story_mention",
+                "payload": {
+                  "url": "https://example.com/story"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "sender": {
+            "id": "IGSID_6001"
+          },
+          "recipient": {
+            "id": "IG_5001"
+          },
+          "timestamp": 1767000111000,
+          "message": {
+            "mid": "ig_mid_0003",
+            "text": "Love it",
+            "reply_to": {
+              "story": {
+                "url": "https://example.com/story2",
+                "id": "STORY_9"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

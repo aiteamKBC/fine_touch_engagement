@@ -321,13 +321,13 @@ describe("global sales channel selector", () => {
         .map((radio) => radio.textContent),
     ).toEqual([
       "All sources",
-      "All websites",
+      "All online stores",
       "Kent WNL",
       "Kent Fine Touch",
       "Direct sales",
       "Historical sales",
     ]);
-    await user.click(within(selector).getByRole("radio", { name: "All websites" }));
+    await user.click(within(selector).getByRole("radio", { name: "All online stores" }));
     await waitFor(() =>
       expect(requestsTo(urls, "/api/v1/crm/customers/").at(-1)?.searchParams.get("channel")).toBe(
         "websites",

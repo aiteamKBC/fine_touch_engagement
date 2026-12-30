@@ -1,0 +1,24 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "PAGE_1001",
+      "time": 1767000030000,
+      "standby": [
+        {
+          "sender": {
+            "id": "PSID_2003"
+          },
+          "recipient": {
+            "id": "PAGE_1001"
+          },
+          "timestamp": 1767000030000,
+          "message": {
+            "mid": "m_standby_0005",
+            "text": "Bot conversation message"
+          }
+        }
+      ]
+    }
+  ]
+}

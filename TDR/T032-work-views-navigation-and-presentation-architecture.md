@@ -55,7 +55,7 @@ All of it must leave approved rules, roles and the database unchanged.
 - **Screens:** the agent page and the operations pages collapse to the usable parts. The navigation hides the agent workspace when `configured === false` and keeps call history.
 
 ### 2.4 Navigation
-- **Layout:** `app/AppLayout.tsx` defines the groups (work, customers, sales, finance, products, management, administration). Every item is gated by the permission of its route.
+- **Layout:** `app/AppLayout.tsx` defines the groups (work, customers, sales, social, commerce, finance, products, management, administration; `social` and `commerce` added 2026-12-30 for the omnichannel and Shopify screens, routes and permissions unchanged). Every item is gated by the permission of its route.
 - **Folding:** groups fold only when the menu has more than 14 items. The fold state is kept in `localStorage` (`ftec.nav.collapsed`), and the active group is always open.
 - **Breadcrumb:** application › group › page.
 - **Call operations:** the pages share `app/OperationsTabs.tsx`.

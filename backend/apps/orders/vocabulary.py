@@ -284,3 +284,6 @@ OPPORTUNITY_SOURCE_OF = {
     CHANNEL_SHOWROOM: "walk_in",
     CHANNEL_WEBSITE_ASSISTED: "website",
 }
+
+# Lead channels added by leads.0005 (B045); used only once that migration is applied.
+SOCIAL_OPPORTUNITY_SOURCE_OF = {CHANNEL_FACEBOOK: "facebook", CHANNEL_INSTAGRAM: "instagram"}

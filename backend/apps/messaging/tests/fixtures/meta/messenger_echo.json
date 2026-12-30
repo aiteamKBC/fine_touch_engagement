@@ -1,0 +1,26 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "PAGE_1001",
+      "time": 1767000010000,
+      "messaging": [
+        {
+          "sender": {
+            "id": "PAGE_1001"
+          },
+          "recipient": {
+            "id": "PSID_2001"
+          },
+          "timestamp": 1767000010000,
+          "message": {
+            "mid": "m_echo_0003",
+            "is_echo": true,
+            "app_id": 555000111,
+            "text": "Thanks, an agent will reply shortly."
+          }
+        }
+      ]
+    }
+  ]
+}

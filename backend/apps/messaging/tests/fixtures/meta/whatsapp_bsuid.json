@@ -1,0 +1,40 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "WABA_7001",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "15550009999",
+              "phone_number_id": "PNID_7101"
+            },
+            "contacts": [
+              {
+                "profile": {
+                  "name": "Username Person",
+                  "username": "sample_username"
+                },
+                "user_id": "EG.BSUID.000111"
+              }
+            ],
+            "messages": [
+              {
+                "from_user_id": "EG.BSUID.000111",
+                "id": "wamid.BSUID0004",
+                "timestamp": "1767000230",
+                "type": "text",
+                "text": {
+                  "body": "Hi"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "PAGE_1001",
+      "time": 1767000055000,
+      "messaging": [
+        {
+          "sender": {
+            "id": "PSID_2001"
+          },
+          "recipient": {
+            "id": "PAGE_1001"
+          },
+          "timestamp": 1767000055000,
+          "reaction": {
+            "mid": "m_out_0100",
+            "action": "react",
+            "reaction": "love",
+            "emoji": "❤"
+          }
+        }
+      ]
+    }
+  ]
+}

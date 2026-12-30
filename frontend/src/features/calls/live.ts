@@ -23,8 +23,21 @@ function socketUrl(): string {
   return `${scheme}://${window.location.host}/ws/live/`;
 }
 
+/** Which hints a screen follows and which queries they refresh (default: the call screens). */
+export interface LiveTarget {
+  /** Query key prefix refreshed on a matching hint. */
+  queryKey: readonly unknown[];
+  /** Only hints with one of these topics refresh (every hint when omitted). */
+  topics?: readonly string[];
+}
+
+const CALLS_TARGET: LiveTarget = { queryKey: ["calls"] };
+
 /** Keeps a live-updates socket open while mounted; refreshes the `calls` queries on each hint. */
-export function useLiveUpdates(enabled = true): LiveStatus {
+export function useLiveUpdates(enabled = true, target: LiveTarget = CALLS_TARGET): LiveStatus {
+  const { queryKey, topics } = target;
+  const keyId = JSON.stringify(queryKey);
+  const topicId = topics ? topics.join(",") : "";
   const queryClient = useQueryClient();
   const supported = typeof window !== "undefined" && typeof window.WebSocket === "function";
   const [status, setStatus] = useState<LiveStatus>(enabled && supported ? "connecting" : "polling");
@@ -36,6 +49,9 @@ export function useLiveUpdates(enabled = true): LiveStatus {
     let retry: number | undefined;
     let attempt = 0;
     let stopped = false;
+    const key = JSON.parse(keyId) as unknown[];
+    const followed = topicId ? topicId.split(",") : null;
+    const refresh = () => void queryClient.invalidateQueries({ queryKey: key });
 
     const connect = () => {
       if (stopped) return;
@@ -58,9 +74,10 @@ export function useLiveUpdates(enabled = true): LiveStatus {
           attempt = 0;
           setStatus("live");
           // Changes made while disconnected: catch up once.
-          void queryClient.invalidateQueries({ queryKey: ["calls"] });
+          refresh();
         } else if (type === "refresh") {
-          void queryClient.invalidateQueries({ queryKey: ["calls"] });
+          const topic = (data as { topic?: unknown }).topic;
+          if (!followed || (typeof topic === "string" && followed.includes(topic))) refresh();
         }
       };
       socket.onclose = (event: CloseEvent) => {
@@ -87,7 +104,7 @@ export function useLiveUpdates(enabled = true): LiveStatus {
       window.clearTimeout(retry);
       socket?.close();
     };
-  }, [enabled, supported, queryClient]);
+  }, [enabled, supported, queryClient, keyId, topicId]);
 
   return enabled && supported ? status : "polling";
 }

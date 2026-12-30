@@ -49,6 +49,16 @@ import {
 } from "../pages/crm/ReservationsPages";
 import { CaseCreatePage, CaseDetailPage, CasesPage } from "../pages/crm/CasesPages";
 import { SalesWorkspacePage } from "../pages/crm/SalesWorkspace";
+import { DataDeletionStatusPage } from "../pages/messaging/DataDeletionStatusPage";
+import { InboxPage } from "../pages/messaging/InboxPage";
+import { MarketingPage } from "../pages/messaging/MarketingPage";
+import { MessagingAdminPage } from "../pages/messaging/MessagingAdminPage";
+import { SocialDashboardPage } from "../pages/messaging/SocialDashboardPage";
+import { INBOX_READERS, MESSAGING_PERM } from "../features/messaging/components";
+import { SHOPIFY_PERM } from "../features/shopify/api";
+import { AbandonedCheckoutsPage } from "../pages/shopify/AbandonedCheckoutsPage";
+import { ShopifyReportPage } from "../pages/shopify/ShopifyReportPage";
+import { ShopifyStoresPage } from "../pages/shopify/ShopifyStoresPage";
 import { CASE_READERS, ORDER_PERM, SALES_DOCUMENT_READERS } from "../features/orders/components";
 import { AppLayout } from "./AppLayout";
 import { HomeRedirect, RequireAuth } from "./guards";
@@ -95,6 +105,8 @@ export const routes: RouteObject[] = [
       { path: "login/mfa/setup", element: <MfaSetupPage /> },
       { path: "activate", element: <ActivatePage /> },
       { path: "reset-password", element: <ResetPasswordPage /> },
+      // Public status of a data-deletion request (the address given to the platforms; no sign-in).
+      { path: "data-deletion/:code", element: <DataDeletionStatusPage /> },
     ],
   },
   {
@@ -108,6 +120,9 @@ export const routes: RouteObject[] = [
         ["orders.verify_payments", "orders.manage_refunds", "orders.record_payments"],
         <PaymentsToVerifyPage />,
       ),
+      // Unified inbox (omnichannel CRM): assigned conversations, or all of them for supervisors.
+      // One route for the list and an open conversation, so the list stays mounted.
+      guardedAny("inbox/:conversationId?", INBOX_READERS, <InboxPage />),
       guardedAny(
         "management/team",
         ["orders.supervise_work", VIEW_OPERATIONS],
@@ -139,6 +154,12 @@ export const routes: RouteObject[] = [
         VIEW_OPERATIONS,
         <Navigate to="/management/team?tab=follow-ups" replace />,
       ),
+      // Messaging channels administration: its own permission, not the call operations view.
+      guarded("operations/messaging", MESSAGING_PERM.manageChannels, <MessagingAdminPage />),
+      // Shopify stores: administration and abandoned checkouts (store managers), store report.
+      guarded("commerce/stores", SHOPIFY_PERM.manageStores, <ShopifyStoresPage />),
+      guarded("commerce/checkouts", SHOPIFY_PERM.manageStores, <AbandonedCheckoutsPage />),
+      guarded("commerce/report", SHOPIFY_PERM.viewReports, <ShopifyReportPage />),
       guarded("operations/performance", VIEW_OPERATIONS, <PerformancePage />),
       guarded("operations/quality", VIEW_OPERATIONS, <QualityPage />),
       guarded("operations/recordings", VIEW_OPERATIONS, <RecordingsPage />),
@@ -165,6 +186,8 @@ export const routes: RouteObject[] = [
             </RequireAuth>,
           ),
           guarded("customers", CRM_CUSTOMERS, <CustomersPage />),
+          guarded("marketing", MESSAGING_PERM.viewMarketing, <MarketingPage />),
+          guarded("social-dashboard", MESSAGING_PERM.viewAll, <SocialDashboardPage />),
           guarded("customers/new", CRM_MANAGE_CUSTOMERS, <CustomerCreatePage />),
           guarded("customers/:customerId", CRM_CUSTOMERS, <CustomerDetailPage />),
           guarded("products", CRM_CATALOGUE, <ProductsPage />),

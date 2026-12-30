@@ -1,0 +1,38 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "PAGE_1001",
+      "time": 1767000040000,
+      "messaging": [
+        {
+          "sender": {
+            "id": "PSID_2001"
+          },
+          "recipient": {
+            "id": "PAGE_1001"
+          },
+          "timestamp": 1767000040000,
+          "delivery": {
+            "mids": [
+              "m_out_0100"
+            ],
+            "watermark": 1767000039000
+          }
+        },
+        {
+          "sender": {
+            "id": "PSID_2001"
+          },
+          "recipient": {
+            "id": "PAGE_1001"
+          },
+          "timestamp": 1767000041000,
+          "read": {
+            "watermark": 1767000040500
+          }
+        }
+      ]
+    }
+  ]
+}

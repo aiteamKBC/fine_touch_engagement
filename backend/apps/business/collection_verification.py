@@ -48,7 +48,8 @@ from apps.core.errors import Conflict, DomainError, NotFound
 from apps.core.request_context import RequestContext
 from apps.crm import vocabulary as cv
 
-WEBSITE_CHANNELS = (cv.SOURCE_KENT_WNL, cv.SOURCE_KENT_FINE_TOUCH)
+# Shopify cash-on-delivery orders are eligible too (owner decision 2026-12-30, B049 4.5).
+WEBSITE_CHANNELS = (cv.SOURCE_KENT_WNL, cv.SOURCE_KENT_FINE_TOUCH, cv.SOURCE_SHOPIFY)
 CASH_ON_DELIVERY = ("cod",)  # source payment-method values, compared lower-case
 ELIGIBLE_CLASSES = (finance.OPEN, finance.CONFIRMED, finance.RETURNED)
 CLOCK_SKEW = timedelta(minutes=5)

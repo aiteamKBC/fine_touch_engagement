@@ -31,6 +31,7 @@ import {
   Num,
   OrderStatusBadge,
   Pagination,
+  PERM,
   RemovedFromWebsiteBadge,
   TestBadge,
   useBilingual,
@@ -48,6 +49,8 @@ import {
   SourceStatusText,
   UnifiedPaymentStatusBadge,
 } from "../../features/crm/OrderFinancial";
+import { useCustomerCheckouts } from "../../features/shopify/api";
+import { CustomerCheckoutsTable } from "../../features/shopify/components";
 import { CustomerFollowUp } from "./CustomerFollowUp";
 import { useMethodLabel } from "./SalesPages";
 import { unrecognised } from "../../lib/labels";
@@ -63,6 +66,7 @@ export type CustomerTab =
   | "notes"
   | "quotes"
   | "calls"
+  | "conversations"
   | "activity";
 
 /** Accessible tab strip (arrow keys follow the reading direction); scrolls on small screens. */
@@ -558,6 +562,32 @@ export function CustomerPayments({ customerId }: { customerId: string }) {
       )}
       {data && <Pagination page={page} pageSize={PAGE_SIZE} count={data.count} onPage={setPage} />}
     </div>
+  );
+}
+
+// --- abandoned checkouts -------------------------------------------------------------------------
+/**
+ * Abandoned checkouts of the customer's linked Shopify accounts (shown only to employees who see
+ * customers; amounts only to those who see sales amounts). Hidden while there are none.
+ */
+export function CustomerCheckouts({
+  customerId,
+  showAmounts,
+}: {
+  customerId: string;
+  showAmounts: boolean;
+}) {
+  const { t } = useTranslation();
+  const can = useCan();
+  const allowed = can(PERM.customers);
+  const checkouts = useCustomerCheckouts(customerId, allowed);
+  if (!allowed || !checkouts.data || checkouts.data.results.length === 0) return null;
+  return (
+    <section data-testid="customer-checkouts">
+      <SectionTitle>{t("shopify.customer360.title")}</SectionTitle>
+      <p className="ui-hint mb-3">{t("shopify.customer360.hint")}</p>
+      <CustomerCheckoutsTable rows={checkouts.data.results} showAmounts={showAmounts} />
+    </section>
   );
 }
 

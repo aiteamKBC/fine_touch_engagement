@@ -20,12 +20,19 @@ import {
   ListChecks,
   LogOut,
   type LucideIcon,
+  Megaphone,
   Menu,
+  MessagesSquare,
   Package,
+  RadioTower,
   Receipt,
+  PieChart,
   ScrollText,
   SearchCheck,
+  Share2,
+  ShoppingBag,
   ShoppingCart,
+  Store,
   Target,
   Users,
   UsersRound,
@@ -41,6 +48,8 @@ import { Avatar, Button } from "../components/ui";
 import { logout, SESSION_QUERY_KEY, setPreferredLanguage, useSession } from "../features/auth/api";
 import { ChannelProvider } from "../features/crm/channel";
 import { CASE_READERS, SALES_DOCUMENT_READERS } from "../features/orders/components";
+import { INBOX_READERS, MESSAGING_PERM } from "../features/messaging/components";
+import { SHOPIFY_PERM } from "../features/shopify/api";
 import { clearAllDrafts } from "../features/orders/workspaceDraft";
 import { useTelephonyState } from "../features/work/api";
 import { DrillProvider } from "../pages/crm/DashboardDrill";
@@ -62,12 +71,21 @@ export function AppLayout() {
 }
 
 type GroupKey =
-  "work" | "customers" | "sales" | "finance" | "products" | "management" | "administration";
+  | "work"
+  | "customers"
+  | "sales"
+  | "social"
+  | "commerce"
+  | "finance"
+  | "products"
+  | "management"
+  | "administration";
 
 /** Destinations, their group and label for the breadcrumb (longer prefixes first). */
 const SECTIONS: [prefix: string, group: GroupKey, labelKey: string][] = [
   ["/work", "work", "nav.myWork"],
   ["/crm/workspace", "work", "salesWorkspace.nav"],
+  ["/inbox", "social", "messaging.nav.inbox"],
   ["/agent/calls", "work", "nav.myCalls"],
   ["/agent", "work", "nav.agent"],
   ["/crm/customers", "customers", "crm.nav.customers"],
@@ -77,13 +95,19 @@ const SECTIONS: [prefix: string, group: GroupKey, labelKey: string][] = [
   ["/crm/reservations", "sales", "orders.nav.reservations"],
   ["/crm/opportunities", "sales", "crm.nav.opportunities"],
   ["/crm/quotes", "sales", "crm.nav.quotes"],
+  ["/commerce/checkouts", "commerce", "shopify.nav.checkouts"],
   ["/finance/verify", "finance", "nav.paymentsToVerify"],
   ["/crm/sales", "finance", "crm.nav.sales"],
   ["/crm/payments", "finance", "crm.nav.payments"],
   ["/crm/products", "products", "crm.nav.products"],
   ["/crm/catalogue", "products", "crm.nav.products"],
   ["/crm/reports", "management", "crm.nav.reports"],
+  ["/crm/marketing", "social", "messaging.nav.marketing"],
+  ["/crm/social-dashboard", "social", "messaging.nav.dashboard"],
   ["/management/team", "management", "nav.teamWorkload"],
+  ["/operations/messaging", "social", "messaging.nav.admin"],
+  ["/commerce/report", "commerce", "shopify.nav.report"],
+  ["/commerce/stores", "commerce", "shopify.nav.stores"],
   ["/operations", "management", "nav.callOperations"],
   ["/crm/review", "administration", "crm.nav.review"],
   ["/crm", "management", "crm.nav.dashboard"],
@@ -100,12 +124,14 @@ interface Item {
   end?: boolean;
   /** Active anywhere under these paths. */
   section?: string | string[];
+  /** Not active under these paths (a destination nested in another's section). */
+  exclude?: string[];
   testId?: string;
 }
 
 function NavItem({ item }: { item: Item }) {
   const { pathname } = useLocation();
-  const { to, icon: Icon, end, section, label, testId } = item;
+  const { to, icon: Icon, end, section, exclude, label, testId } = item;
   const classes = (active: boolean) =>
     `relative flex shrink-0 items-center gap-2.5 rounded-control px-3 py-1.5 text-[0.8125rem] leading-snug font-medium transition-colors focus-visible:outline-2 focus-visible:outline-gold max-lg:min-h-10 max-lg:text-sm ${
       active
@@ -120,9 +146,9 @@ function NavItem({ item }: { item: Item }) {
     </>
   );
   if (section !== undefined) {
-    const active = (Array.isArray(section) ? section : [section]).some(
-      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-    );
+    const under = (prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
+    const active =
+      (Array.isArray(section) ? section : [section]).some(under) && !(exclude ?? []).some(under);
     return (
       <Link
         to={to}
@@ -309,6 +335,93 @@ function Shell() {
           : []),
       ],
     },
+    // Conversations and social media (B045-B048): available whether or not the Meta accounts are
+    // connected; connection status and empty states are shown on the pages themselves.
+    {
+      id: "social",
+      label: t("nav.groups.social"),
+      items: [
+        // Unified inbox: employees who handle conversations, and supervisors who see them all.
+        ...(INBOX_READERS.some(can)
+          ? [
+              {
+                to: "/inbox",
+                icon: MessagesSquare,
+                label: t("messaging.nav.inbox"),
+                section: "/inbox",
+                testId: "nav-inbox",
+              },
+            ]
+          : []),
+        ...(can(MESSAGING_PERM.viewAll)
+          ? [
+              {
+                to: "/crm/social-dashboard",
+                icon: Share2,
+                label: t("messaging.nav.dashboard"),
+                testId: "nav-social-dashboard",
+              },
+            ]
+          : []),
+        ...(can(MESSAGING_PERM.viewMarketing)
+          ? [
+              {
+                to: "/crm/marketing",
+                icon: Megaphone,
+                label: t("messaging.nav.marketing"),
+                testId: "nav-marketing",
+              },
+            ]
+          : []),
+        ...(can(MESSAGING_PERM.manageChannels)
+          ? [
+              {
+                to: "/operations/messaging",
+                icon: RadioTower,
+                label: t("messaging.nav.admin"),
+                testId: "nav-messaging-admin",
+              },
+            ]
+          : []),
+      ],
+    },
+    // Online stores (B049): Shopify stores, including a former store kept as history.
+    {
+      id: "commerce",
+      label: t("nav.groups.commerce"),
+      items: [
+        ...(can(SHOPIFY_PERM.manageStores)
+          ? [
+              {
+                to: "/commerce/stores",
+                icon: Store,
+                label: t("shopify.nav.stores"),
+                testId: "nav-shopify-stores",
+              },
+            ]
+          : []),
+        ...(can(SHOPIFY_PERM.viewReports)
+          ? [
+              {
+                to: "/commerce/report",
+                icon: PieChart,
+                label: t("shopify.nav.report"),
+                testId: "nav-shopify-report",
+              },
+            ]
+          : []),
+        ...(can(SHOPIFY_PERM.manageStores)
+          ? [
+              {
+                to: "/commerce/checkouts",
+                icon: ShoppingBag,
+                label: t("shopify.nav.checkouts"),
+                testId: "nav-shopify-checkouts",
+              },
+            ]
+          : []),
+      ],
+    },
     {
       id: "finance",
       label: t("nav.groups.finance"),
@@ -358,6 +471,7 @@ function Shell() {
                 icon: LayoutDashboard,
                 label: t("nav.callOperations"),
                 section: "/operations",
+                exclude: ["/operations/messaging"],
               },
             ]
           : []),
@@ -529,9 +643,9 @@ function Shell() {
           className="flex-1 px-3 py-4 outline-none sm:px-5 lg:px-4 lg:pt-1 lg:pb-6"
         >
           <div className="mx-auto w-full max-w-[90rem]">
-            {pathname.startsWith("/operations") && can("calls.view_operations") && (
-              <OperationsTabs />
-            )}
+            {pathname.startsWith("/operations") &&
+              !pathname.startsWith("/operations/messaging") &&
+              can("calls.view_operations") && <OperationsTabs />}
             {/* One channel selection and one record drawer for every page (record-drawer.md). */}
             <ChannelProvider enabled={businessAccess}>
               <DrillProvider keepLayers>

@@ -35,6 +35,19 @@ describe("labels", () => {
     expect(screen.getByText("Returned")).toBeInTheDocument();
     expect(screen.getByText("Unrecognised (something_new)")).toBeInTheDocument();
   });
+
+  it("labels an owner-approved historical sale of the former store apart (SH-14)", async () => {
+    render(
+      <>
+        <FinancialClassBadge value="confirmed" source="shopify" recognised />
+        <FinancialClassBadge value="confirmed" source="shopify" />
+      </>,
+    );
+    expect(screen.getByText("Confirmed sale (approved historical)")).toBeInTheDocument();
+    expect(screen.getByText("Confirmed sale")).toBeInTheDocument();
+    await i18n.changeLanguage("ar");
+    expect(i18n.t("crm.financialClass.historical_recognition")).toBe("بيع مؤكد (تاريخي معتمد)");
+  });
 });
 
 const CHANNELS = {
