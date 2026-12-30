@@ -37,6 +37,10 @@ CHANNELS = (
     "walk_in",
     "historical_import",
     CHANNEL_OTHER,
+    # Social channels and Meta Lead Ads (B045/B047, leads.0005; prepared 2026-12-29).
+    "facebook",
+    "instagram",
+    "meta_lead_ad",
 )
 
 # What an agent may record when scheduling a follow-up from the customer profile (quotation

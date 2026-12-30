@@ -560,6 +560,38 @@ describe("changing the outcome and ending without a sale", () => {
   });
 });
 
+describe("conversations opened from the inbox", () => {
+  const CONVERSATION_ID = "c0000000-0000-4000-8000-000000000001";
+
+  it("links the saved outcome to the inbox conversation and keeps its channel", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi(FULL, api(context({ opportunities: [ownOpportunity] })));
+    renderApp(
+      `/crm/workspace?customer=${CUSTOMER_ID}&channel=whatsapp&conversation=${CONVERSATION_ID}`,
+    );
+    await user.type(await screen.findByLabelText(/Requirements/), "Asked about a sofa");
+    await user.click(screen.getByTestId("ws-outcome-lead"));
+    await user.click(screen.getByTestId("ws-save"));
+    await screen.findByTestId("ws-result");
+    expect(saved(calls)[0]?.body).toMatchObject({
+      outcome: "lead",
+      sales_channel: "whatsapp",
+      conversation_id: CONVERSATION_ID,
+    });
+  });
+
+  it("sends no conversation when the workspace was not opened from one", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi(FULL, api(context({ opportunities: [ownOpportunity] })));
+    renderApp(`/crm/workspace?customer=${CUSTOMER_ID}`);
+    await user.type(await screen.findByLabelText(/Requirements/), "Asked about a sofa");
+    await user.click(screen.getByTestId("ws-outcome-lead"));
+    await user.click(screen.getByTestId("ws-save"));
+    await screen.findByTestId("ws-result");
+    expect(saved(calls)[0]?.body).not.toHaveProperty("conversation_id");
+  });
+});
+
 describe("duplicate submissions and unsaved work", () => {
   it("a retry after a failure sends the same request key (journey 11)", async () => {
     const user = userEvent.setup();

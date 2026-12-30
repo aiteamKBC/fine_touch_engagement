@@ -838,6 +838,11 @@ export function SalesWorkspacePage() {
       direction: direction === "inbound" || direction === "outbound" ? direction : start.direction,
     };
   });
+  // Opened from an inbox conversation: the saved outcome is linked to it (the server checks access).
+  const [conversationId, setConversationId] = useState(() => {
+    const value = params.get("conversation");
+    return value && /^[0-9a-fA-F-]{8,64}$/.test(value) ? value : null;
+  });
   const [documentApplied, setDocumentApplied] = useState(false);
   const [requestKey, setRequestKey] = useState(newRequestKey);
   const [registering, setRegistering] = useState(false);
@@ -973,6 +978,7 @@ export function SalesWorkspacePage() {
                   draft.convert.kind === "quotation" && draft.convert.status === "sent",
               }
             : null,
+        ...(conversationId ? { conversation_id: conversationId } : {}),
       });
     },
     onSuccess: async (row) => {
@@ -1034,6 +1040,7 @@ export function SalesWorkspacePage() {
     setResult(null);
     setProblem(null);
     save.reset();
+    if (!keepCustomer) setConversationId(null);
     if (!keepCustomer && params.get("customer")) setParams({}, { replace: true });
   };
 
@@ -1057,6 +1064,8 @@ export function SalesWorkspacePage() {
     setRequestKey(recovery.requestKey);
     setRecovery(null);
     setProblem(null);
+    // A recovered conversation is not the inbox conversation this page was opened from.
+    setConversationId(null);
     if (params.get("customer")) setParams({}, { replace: true });
   };
 
@@ -1193,6 +1202,14 @@ export function SalesWorkspacePage() {
         <div className="min-w-0 space-y-5 lg:col-span-7 xl:col-span-8">
           <Card title={t("salesWorkspace.conversation.title")}>
             <div className="space-y-4" data-testid="ws-conversation">
+              {conversationId && (
+                <p className="ui-hint" data-testid="ws-from-inbox">
+                  {t("salesWorkspace.conversation.fromInbox")}{" "}
+                  <Link to={`/inbox/${conversationId}`} className="ui-link">
+                    {t("salesWorkspace.conversation.openInbox")}
+                  </Link>
+                </p>
+              )}
               <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
                 <SelectField
                   label={t("salesWorkspace.conversation.channel")}

@@ -45,7 +45,8 @@ ACTIONS = (CONFIRM_DELIVERY_AND_COLLECTION, CONFIRM_COLLECTION, CONFIRM_MANUAL_R
 COLLECTION_METHODS = ("cash", "bank_transfer", "card_on_delivery", "mobile_wallet", "other")
 REFUND_METHODS = ("cash", "bank_transfer", "mobile_wallet", "other")
 
-WEBSITE_CHANNELS = (cv.SOURCE_KENT_WNL, cv.SOURCE_KENT_FINE_TOUCH)
+# Shopify cash-on-delivery orders are eligible too (owner decision 2026-12-30, B049 4.5).
+WEBSITE_CHANNELS = (cv.SOURCE_KENT_WNL, cv.SOURCE_KENT_FINE_TOUCH, cv.SOURCE_SHOPIFY)
 CASH_ON_DELIVERY = ("cod",)  # source payment-method values, compared lower-case
 
 # Eligibility reasons (stable codes; the interface translates them).

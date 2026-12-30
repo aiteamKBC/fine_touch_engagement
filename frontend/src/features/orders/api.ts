@@ -699,6 +699,7 @@ export const WORK_KINDS = [
   "reservations",
   "orders",
   "cases",
+  "conversations",
 ] as const;
 export type WorkKind = (typeof WORK_KINDS)[number];
 
@@ -711,6 +712,8 @@ export const openWorkSchema = z.object({
   orders: int,
   cases: int,
   overdue_cases: int,
+  // Open and waiting conversations (0 until the inbox is available on the server).
+  conversations: int.optional().default(0),
 });
 export type OpenWork = z.infer<typeof openWorkSchema>;
 export function fetchOpenWork(userId: string) {

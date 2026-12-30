@@ -112,6 +112,8 @@ const WORK_PERMISSIONS = [
   "orders.verify_payments",
   "orders.supervise_work",
   "calls.view_operations",
+  "messaging.handle_conversations",
+  "messaging.view_all_conversations",
 ];
 
 /** Where a signed-in user lands (UX only; the backend enforces access). B044: the personal "My

@@ -226,7 +226,10 @@
     "cleanup_not_installed": "This action is not available yet.",
     "workspace_not_ready": "The sales workspace is not available yet. Please contact your administrator.",
     "outcome_not_allowed": "You do not have permission to record this outcome.",
-    "acquisition_not_allowed": "You do not have permission to record how the customer heard about us."
+    "acquisition_not_allowed": "You do not have permission to record how the customer heard about us.",
+    "ai_unavailable": "Reply assistance is not available at the moment.",
+    "phone_has_owner": "This phone number already belongs to an existing customer.",
+    "sending_unavailable": "Replies cannot be sent from the Engagement Center for this account at the moment."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -345,6 +348,8 @@
       "work": "My work",
       "customers": "Customers",
       "sales": "Sales",
+      "social": "Conversations and social media",
+      "commerce": "Online stores",
       "finance": "Finance",
       "products": "Products",
       "management": "Management and reports",
@@ -570,6 +575,38 @@
         "opportunity_lost": "Opportunity marked as lost",
         "opportunity_won": "Opportunity won",
         "opportunities_transferred": "Opportunities transferred"
+      },
+      "messaging": {
+        "account_created": "Messaging channel account added",
+        "account_updated": "Messaging channel account changed",
+        "assigned": "Conversation assigned",
+        "transferred": "Conversation transferred",
+        "status_changed": "Conversation status changed",
+        "customer_linked": "Conversation linked to a customer",
+        "customer_created": "Customer created from a conversation",
+        "message_sent": "Reply sent",
+        "message_retried": "Reply sent again",
+        "thread_taken": "Conversation taken over from the automated assistant",
+        "thread_released": "Conversation returned to the automated assistant",
+        "consent_recorded": "Customer consent recorded",
+        "template_saved": "Message template saved",
+        "event_reprocessed": "Received item processed again",
+        "lead_created": "Enquiry recorded from a conversation or advertising lead",
+        "lead_assigned": "Advertising lead assigned",
+        "ai_requested": "Reply assistance requested",
+        "deletion_request_received": "Data deletion request received",
+        "contact_erased": "Conversation data of a person erased",
+        "deletion_request_status": "Data deletion request status changed",
+        "retention_applied": "Retention policy applied to messages"
+      },
+      "shopify": {
+        "store_created": "Shopify store added",
+        "store_updated": "Shopify store details changed",
+        "store_status_changed": "Shopify store status or switches changed",
+        "event_reprocessed": "Shopify update processed again",
+        "sync_started": "Shopify synchronisation started",
+        "privacy_request_completed": "Shopify privacy request completed",
+        "checkout_follow_up": "Follow-up created from an abandoned checkout"
       }
     },
     "subtitle": "A read-only record of sign-in and account events.",
@@ -1330,7 +1367,7 @@
     "channel": {
       "label": "Data source",
       "all": "All sources",
-      "websites": "All websites",
+      "websites": "All online stores",
       "direct": "Direct sales"
     },
     "source": {
@@ -1341,7 +1378,8 @@
       "engagement_center": "Engagement Center",
       "kent_wnl": "Kent WNL",
       "kent_fine_touch": "Kent Fine Touch",
-      "ecommerce": "E-commerce platform"
+      "ecommerce": "E-commerce platform",
+      "shopify": "Shopify"
     },
     "dashboard": {
       "title": "Business dashboard",
@@ -1609,13 +1647,16 @@
       "sale": "Order",
       "quote_request": "Quotation request",
       "opportunity": "Opportunity",
-      "call_outcome": "Call"
+      "call_outcome": "Call",
+      "abandoned_checkout": "Abandoned checkout"
     },
     "activityStatus": {
       "new": "New",
       "open": "Open",
       "won": "Won",
-      "lost": "Lost"
+      "lost": "Lost",
+      "abandoned": "Abandoned",
+      "recovered": "Recovered"
     },
     "orderStatus": {
       "open": "In progress",
@@ -1653,7 +1694,12 @@
       "customer_hidden": "Hidden by the customer",
       "staff_archived": "Archived",
       "staff_deleted": "Removed by staff",
-      "staff_restored": "Restored"
+      "staff_restored": "Restored",
+      "paid": "Payment received",
+      "fulfilled": "Shipped",
+      "delivered": "Delivered",
+      "cancelled": "Cancelled",
+      "refunded": "Refunded"
     },
     "sales": {
       "subtitle": "Orders from both sales channels together with the historical sales records.",
@@ -2019,7 +2065,8 @@
       "not_paid": "Not paid (historical)",
       "unclassified": "Not classified",
       "register_record": "Customer-register record",
-      "historical_return_entry": "Historical return entry"
+      "historical_return_entry": "Historical return entry",
+      "historical_recognition": "Confirmed sale (approved historical)"
     },
     "incomplete": {
       "label": "Incomplete",
@@ -2240,7 +2287,10 @@
       "whatsapp": "WhatsApp",
       "walk_in": "Walk-in",
       "historical_import": "Historical records",
-      "other": "Other"
+      "other": "Other",
+      "facebook": "Facebook",
+      "instagram": "Instagram",
+      "meta_lead_ad": "Facebook and Instagram lead form"
     },
     "product360": {
       "title": "Sales and customers",
@@ -2778,7 +2828,10 @@
         "cancelled": "Cancelled",
         "returned": "Returned",
         "refunded": "Refunded",
-        "invoiced": "Invoiced"
+        "invoiced": "Invoiced",
+        "unfulfilled": "Not shipped",
+        "partially_fulfilled": "Partly shipped",
+        "fulfilled": "Shipped, delivery not confirmed"
       },
       "payment": {
         "paid": "Paid",
@@ -2788,7 +2841,17 @@
         "pending": "Payment pending",
         "failed": "Payment failed",
         "returned": "Returned",
-        "unknown": "Not recorded"
+        "unknown": "Not recorded",
+        "partially_refunded": "Partly refunded",
+        "partially_paid": "Partly paid",
+        "authorized": "Payment authorised",
+        "voided": "Payment cancelled",
+        "expired": "Payment expired",
+        "success": "Payment succeeded",
+        "failure": "Payment failed",
+        "error": "Payment failed",
+        "awaiting_response": "Awaiting payment confirmation",
+        "refunded": "Refunded"
       }
     },
     "productCategory": {
@@ -3536,7 +3599,8 @@
       "quotations": "Quotations",
       "reservations": "Reservations",
       "orders": "Orders awaiting fulfilment",
-      "cases": "Service cases"
+      "cases": "Service cases",
+      "conversations": "Conversations"
     },
     "orderEvent": {
       "created": "Order created",
@@ -3626,7 +3690,9 @@
       "convertingFrom": "The order will be created from {{number}} with its products and prices. Nothing is entered again.",
       "useNewProducts": "Use other products instead",
       "pricesLater": "Prices and discounts are agreed on the quotation, reservation or order.",
-      "responsibleKept": "Stays with the responsible employee of the original quotation or reservation"
+      "responsibleKept": "Stays with the responsible employee of the original quotation or reservation",
+      "fromInbox": "Opened from a customer message: the outcome you save is linked to that conversation.",
+      "openInbox": "Back to the conversation"
     },
     "outcome": {
       "title": "Outcome",
@@ -3757,7 +3823,15 @@
       "casesUnresolved": "Unresolved cases"
     },
     "summaryUrgent": "Overdue or needing action now: {{count}}",
-    "needsAction": "Needs action: {{count}}"
+    "needsAction": "Needs action: {{count}}",
+    "conversations": {
+      "title": "Conversations",
+      "hint": "Facebook, Instagram and WhatsApp",
+      "overTarget": "Over response target",
+      "awaiting": "Awaiting your reply",
+      "open": "Open conversations",
+      "stats": "Recent activity: conversations replied {{replied}} · average first response {{response}} · within target {{within}}"
+    }
   },
   "financeQueue": {
     "title": "Payments to verify",
@@ -3833,12 +3907,1002 @@
       "orders": "Orders to fulfil",
       "cases": "Cases",
       "payments": "Payments to verify",
-      "actions": "Actions"
+      "actions": "Actions",
+      "conversations": "Conversations"
     },
     "overdue": "{{count}} overdue",
     "today": "{{count}} today",
     "pastValidity": "{{count}} past validity",
     "deliveryOverdue": "{{count}} delivery overdue",
-    "handOver": "Hand over work"
+    "handOver": "Hand over work",
+    "conversationsUnassigned": "Conversations without a responsible employee"
+  },
+  "messaging": {
+    "nav": {
+      "inbox": "Inbox",
+      "marketing": "Marketing and lead ads",
+      "dashboard": "Social channels dashboard",
+      "admin": "Messaging channels"
+    },
+    "unassigned": "Unassigned",
+    "close": "Close",
+    "dateFrom": "From",
+    "dateTo": "To",
+    "channel": {
+      "messenger": "Messenger",
+      "facebook_comment": "Facebook comment",
+      "instagram_dm": "Instagram message",
+      "instagram_comment": "Instagram comment",
+      "whatsapp": "WhatsApp"
+    },
+    "platform": {
+      "facebook": "Facebook",
+      "instagram": "Instagram",
+      "whatsapp": "WhatsApp"
+    },
+    "status": {
+      "open": "Open",
+      "pending": "Waiting for customer",
+      "closed": "Closed"
+    },
+    "views": {
+      "mine": "My conversations",
+      "unassigned": "Unassigned",
+      "all": "All",
+      "closed": "Closed"
+    },
+    "identity": {
+      "unlinked": "Not linked to a customer",
+      "linked": "Linked to a customer",
+      "needs_review": "Needs review"
+    },
+    "candidateReason": {
+      "phone_match": "Same phone number",
+      "other": "Possible match"
+    },
+    "modes": {
+      "reply": "Reply",
+      "human_agent": "Customer support reply (within 7 days)",
+      "template": "Approved template",
+      "comment_reply": "Public reply",
+      "private_reply": "Private message"
+    },
+    "kinds": {
+      "text": "Text",
+      "image": "Image",
+      "audio": "Audio",
+      "voice": "Voice message",
+      "video": "Video",
+      "document": "Document",
+      "sticker": "Sticker",
+      "location": "Location",
+      "contacts": "Contact card",
+      "story_mention": "Story mention",
+      "story_reply": "Story reply",
+      "comment": "Comment",
+      "reaction": "Reaction",
+      "template": "Template message",
+      "unsupported": "Message type not supported"
+    },
+    "delivery": {
+      "queued": "Sending",
+      "sent": "Sent",
+      "delivered": "Delivered",
+      "read": "Read",
+      "failed": "Not delivered"
+    },
+    "sendErrors": {
+      "generic": "The platform did not accept the message. You can try again."
+    },
+    "media": {
+      "none": "",
+      "pending": "Attachment is being prepared",
+      "stored": "Attachment",
+      "not_stored": "Attachment not stored",
+      "not_stored_policy": "Story media is not stored (platform rule)",
+      "expired": "Attachment is no longer available",
+      "failed": "Attachment could not be retrieved"
+    },
+    "reasons": {
+      "sending_unavailable": "Replies cannot be sent from the Engagement Center for this account at the moment.",
+      "thread_owned_by_other_app": "An automated assistant is handling this conversation. Take over the conversation to reply.",
+      "conversation_closed": "This conversation is closed. Reopen it to reply.",
+      "window_expired": "More than 24 hours have passed since the customer's last message. A reply is possible once the customer writes again.",
+      "human_agent_tag_not_approved": "Replies more than 24 hours after the customer's last message are not enabled for this account.",
+      "template_required": "More than 24 hours have passed since the customer's last message. Only an approved message template can be sent.",
+      "consent_required": "The customer has not agreed to receive this type of message. Record the customer's consent first.",
+      "private_reply_used": "A private message has already been sent for this comment.",
+      "private_reply_expired": "A private message can only be sent within 7 days of the comment.",
+      "text_too_long": "The message is longer than this channel allows. Shorten it to send.",
+      "no_inbound_yet": "A reply is possible once the customer has sent a message.",
+      "unknown": "A reply cannot be sent at the moment."
+    },
+    "duration": {
+      "seconds": "{{value}} s",
+      "minutes": "{{value}} min",
+      "hoursMinutes": "{{hours}} h {{minutes}} min",
+      "days": "{{value}} days"
+    },
+    "columns": {
+      "lastMessage": "Last message",
+      "channel": "Channel",
+      "status": "Status",
+      "assignee": "Responsible employee",
+      "employee": "Employee"
+    },
+    "contact": {
+      "unknown": "Unknown contact"
+    },
+    "inbox": {
+      "title": "Inbox",
+      "subtitle": "Messages and comments from Facebook, Instagram and WhatsApp in one place.",
+      "listLabel": "Conversations",
+      "channelFilter": "Channel",
+      "search": "Search by name, user name or phone",
+      "awaitingOnly": "Awaiting reply only",
+      "empty": "No conversations match these filters.",
+      "choose": "Choose a conversation to read and reply.",
+      "backToList": "Back to conversations",
+      "noPreview": "No message text",
+      "awaiting": "Awaiting reply",
+      "overTarget": "Over response target",
+      "automated": "Automated assistant"
+    },
+    "conversation": {
+      "label": "Conversation",
+      "assignee": "Responsible:",
+      "waitingSince": "Waiting since:",
+      "viewPost": "View the post",
+      "fromAd": "Started from {{source}}",
+      "windowLeft": "Reply window: {{time}} left",
+      "windowClosed": "Reply window closed",
+      "automatedBanner": "An automated assistant is handling this conversation. Messages are recorded here.",
+      "automatedNoTakeover": "The automated assistant hands this conversation over when a person is needed."
+    },
+    "attribution": {
+      "lead_ad": "a lead form advertisement",
+      "click_to_message_ad": "a message advertisement",
+      "ad_comment": "a comment on an advertisement",
+      "organic_message": "a direct message",
+      "organic_comment": "a comment"
+    },
+    "timeline": {
+      "earlier": "Show earlier messages",
+      "empty": "No messages yet.",
+      "note": "Internal note by {{name}}",
+      "system": "The system",
+      "automated": "Automated assistant",
+      "business": "Fine Touch",
+      "customer": "Customer",
+      "privateReply": "Private message",
+      "observed": "Recorded while the automated assistant handled the conversation.",
+      "retry": "Try again",
+      "redacted": "Content removed at the customer's request or under the retention policy"
+    },
+    "events": {
+      "opened": "Conversation opened",
+      "reopened": "Conversation reopened",
+      "assigned": "{{actor}} assigned the conversation to {{to}}",
+      "transferred": "{{actor}} transferred the conversation from {{from}} to {{to}}",
+      "unassigned": "{{actor}} removed the responsible employee",
+      "status_changed": "{{actor}} changed the status from {{from}} to {{to}}",
+      "customer_linked": "{{actor}} linked the conversation to a customer",
+      "thread_taken": "{{actor}} took over the conversation from the automated assistant",
+      "thread_released": "{{actor}} returned the conversation to the automated assistant",
+      "first_response": "First reply sent",
+      "consent": "{{actor}} recorded the customer's consent",
+      "other": "Conversation updated"
+    },
+    "eventReasons": {
+      "automatic": "assigned automatically",
+      "platform": "changed on the platform",
+      "automation": "requested by the automated assistant"
+    },
+    "composer": {
+      "mode": "Reply type",
+      "message": "Message",
+      "placeholder": "Write your reply…",
+      "send": "Send",
+      "counter": "{{used}} / {{max}} characters",
+      "counterBytes": "{{used}} / {{max}} bytes",
+      "replyingTo": "Replying to:",
+      "privateReplyHint": "One private message can be sent to the person who wrote this comment, within 7 days of the comment.",
+      "template": "Message template",
+      "chooseTemplate": "Choose a template",
+      "noTemplates": "No approved templates are available for this account.",
+      "parameter": "Value {{number}}",
+      "insertProduct": "Insert a product",
+      "insertSuggestion": "Suggest a reply",
+      "searchProduct": "Search the catalogue",
+      "noProducts": "No products found.",
+      "priceOnRequest": "Price on request",
+      "priceRange": "{{from}} – {{to}}"
+    },
+    "panel": {
+      "label": "Conversation details",
+      "tabs": {
+        "customer": "Customer",
+        "actions": "Actions",
+        "links": "Links",
+        "notes": "Notes"
+      },
+      "customer": "Customer",
+      "identity": "Customer link",
+      "openCustomer": "Open the customer profile",
+      "relink": "Link a different customer",
+      "relinkReason": "Reason for the change (required)",
+      "needsReview": "This phone number belongs to more than one customer. Choose the right customer.",
+      "notLinked": "This contact is not linked to a customer yet.",
+      "candidates": "Suggested customers",
+      "link": "Link",
+      "searchExisting": "Find an existing customer",
+      "linkChosen": "Link this customer",
+      "createCustomer": "Create a new customer",
+      "fullName": "Full name",
+      "phone": "Phone number",
+      "email": "Email address",
+      "createSubmit": "Create customer",
+      "customerCreated": "The customer was created and linked to this conversation.",
+      "phoneHasOwner": "This phone number already belongs to an existing customer. Link the conversation to that customer instead of creating a new one.",
+      "linkOwner": "Link the existing customer",
+      "viewOwner": "View the customer",
+      "noLinks": "No documents are linked to this conversation yet.",
+      "addNote": "Internal note",
+      "noteHint": "Notes are visible to employees only and are never sent to the customer.",
+      "saveNote": "Add note",
+      "noNotes": "No notes yet."
+    },
+    "linkKind": {
+      "opportunity": "Enquiry",
+      "quotation": "Quotation",
+      "reservation": "Reservation",
+      "order": "Order",
+      "case": "Service case"
+    },
+    "consentPurpose": {
+      "service_messages": "Service messages",
+      "order_updates": "Order updates",
+      "marketing": "Marketing messages"
+    },
+    "consentState": {
+      "granted": "Agreed",
+      "withdrawn": "Withdrawn"
+    },
+    "intent": {
+      "price": "Price enquiry",
+      "availability": "Availability",
+      "order_status": "Order status",
+      "complaint": "Complaint",
+      "other": "Other"
+    },
+    "sentiment": {
+      "pos": "Positive",
+      "neu": "Neutral",
+      "neg": "Negative"
+    },
+    "actions": {
+      "openWorkspace": "Open in Sales Workspace",
+      "salesService": "Sales and service",
+      "logLead": "Record an enquiry",
+      "createCase": "Open a service case",
+      "consent": "Customer consent",
+      "responsibility": "Responsibility",
+      "assign": "Assign",
+      "transfer": "Transfer",
+      "unassign": "Nobody (return to the queue)",
+      "employee": "Employee",
+      "reasonRequired": "Reason (required)",
+      "conversation": "Conversation",
+      "close": "Close the conversation",
+      "reopen": "Reopen the conversation",
+      "markPending": "Mark as waiting for customer",
+      "takeOver": "Take over the conversation",
+      "release": "Return to the automated assistant",
+      "leadKind": "Type of enquiry",
+      "interest": "What the customer is interested in",
+      "followUpAt": "Follow-up time (Cairo time, optional)",
+      "saveLead": "Save enquiry",
+      "leadSaved": "The enquiry was recorded and linked to this conversation.",
+      "caseCategory": "Category",
+      "casePriority": "Priority",
+      "caseSubject": "Subject",
+      "caseDescription": "Description",
+      "saveCase": "Open case",
+      "caseSaved": "The service case was opened.",
+      "openCase": "Open the case",
+      "consentPurpose": "Type of messages",
+      "consentState": "Customer's choice",
+      "consentEvidence": "How the customer expressed this choice",
+      "saveConsent": "Record consent",
+      "consentSaved": "The customer's choice was recorded.",
+      "assistance": "Assistance",
+      "summarise": "Summarise the conversation",
+      "classify": "Identify the request",
+      "assistanceHint": "Suggestions are for guidance only. Nothing is sent to the customer automatically."
+    },
+    "customer360": {
+      "tab": "Conversations",
+      "title": "Social conversations",
+      "hint": "Messages and comments from Facebook, Instagram and WhatsApp linked to this customer.",
+      "empty": "No conversations are linked to this customer.",
+      "hidden_one": "{{count}} more conversation is handled by another employee.",
+      "hidden_other": "{{count}} more conversations are handled by other employees."
+    },
+    "admin": {
+      "title": "Messaging channels",
+      "subtitle": "Facebook pages, Instagram accounts and WhatsApp numbers connected to the Engagement Center.",
+      "tabs": {
+        "accounts": "Channel accounts",
+        "health": "Connection health",
+        "templates": "Message templates",
+        "privacy": "Data deletion requests"
+      },
+      "edit": "Edit",
+      "save": "Save",
+      "on": "On",
+      "off": "Off",
+      "accounts": {
+        "title": "Channel accounts",
+        "add": "Add an account",
+        "editTitle": "Edit channel account",
+        "hint": "Receiving and sending stay off until you switch them on. Access keys are never shown here.",
+        "empty": "No channel accounts have been added.",
+        "name": "Name",
+        "platform": "Platform",
+        "status": "Status",
+        "receiving": "Receiving",
+        "sending": "Sending",
+        "keyConfigured": "Access key configured",
+        "health": "Health",
+        "lastEvent": "Last activity",
+        "externalId": "Page, account or phone number reference",
+        "businessAccount": "WhatsApp business account reference",
+        "receiveLabel": "Receive messages and comments from this account",
+        "sendingLabel": "Allow replies from this account",
+        "sendingHint": "Replies are sent only while sending is also switched on for the whole organisation.",
+        "sendingHeld": "On hold: sending is switched off for the organisation",
+        "keyReference": "Access key reference",
+        "keyReferenceHint": "The name under which the access key is kept on the server. The key itself is never entered here."
+      },
+      "health": {
+        "service": "Messaging service",
+        "receiving": "Receiving from the platforms",
+        "keys": "Security keys",
+        "sending": "Sending to customers",
+        "assistance": "Reply assistance",
+        "automation": "Automated workflows",
+        "configured": "Configured",
+        "notConfigured": "Not configured",
+        "accountsTitle": "Accounts",
+        "events24h": "Received (24 h)",
+        "failedEvents": "Not processed",
+        "pendingRetries": "Waiting to retry",
+        "sendFailures": "Sending failures (24 h)",
+        "leadsWaiting": "Lead forms waiting",
+        "failedTitle": "Messages that could not be processed",
+        "failedHint": "These items were received but could not be processed after several attempts. Process them again once the cause is resolved.",
+        "noFailed": "Every received item has been processed.",
+        "receivedAt": "Received",
+        "source": "Source",
+        "attempts": "Attempts",
+        "problem": "Problem",
+        "reprocess": "Process again",
+        "reprocessed": "The item was sent for processing again.",
+        "privacyTitle": "Privacy and data retention",
+        "activation": "Activation approved by management",
+        "erasure": "Erasing conversation data enabled",
+        "messageRetention": "Message retention period",
+        "payloadRetention": "Retention of data received from the platforms",
+        "retentionDays_one": "{{value}} day",
+        "retentionDays_other": "{{value}} days",
+        "retentionUndecided": "Kept until a retention period is decided"
+      },
+      "templates": {
+        "title": "Message templates",
+        "add": "Add a template",
+        "editTitle": "Edit message template",
+        "hint": "Approved WhatsApp templates are used to contact a customer more than 24 hours after their last message.",
+        "empty": "No message templates have been added.",
+        "name": "Template name",
+        "account": "WhatsApp account",
+        "chooseAccount": "Choose an account",
+        "language": "Language",
+        "category": "Category",
+        "status": "Status",
+        "parameters": "Number of values",
+        "parametersHint": "The number of values the employee fills in, written in the text as {{1}}, {{2}}…",
+        "preview": "Template text"
+      }
+    },
+    "accountState": {
+      "disabled": "Switched off",
+      "active": "Active",
+      "paused": "Paused"
+    },
+    "health": {
+      "ok": "Working",
+      "stale": "No recent activity",
+      "failing": "Problems",
+      "unknown": "Not yet used"
+    },
+    "serviceMode": {
+      "disabled": "Not connected",
+      "simulated": "Test mode",
+      "meta": "Connected"
+    },
+    "assistanceMode": {
+      "disabled": "Off",
+      "simulated": "Test mode"
+    },
+    "eventSource": {
+      "meta": "Facebook, Instagram or WhatsApp",
+      "automation": "Automated workflow"
+    },
+    "eventErrors": {
+      "generic": "The item could not be processed."
+    },
+    "templateCategory": {
+      "utility": "Service",
+      "marketing": "Marketing",
+      "authentication": "Verification"
+    },
+    "templateState": {
+      "approved": "Approved",
+      "pending": "Awaiting approval",
+      "rejected": "Rejected",
+      "paused": "Paused",
+      "disabled": "Switched off"
+    },
+    "leadState": {
+      "received": "Received",
+      "awaiting_retrieval": "Retrieving details",
+      "retrieval_not_approved": "Waiting for platform approval",
+      "awaiting_assignment": "Awaiting assignment",
+      "processed": "Processed",
+      "failed": "Could not be processed",
+      "duplicate": "Duplicate"
+    },
+    "marketing": {
+      "title": "Marketing and lead ads",
+      "subtitle": "Leads from Facebook and Instagram advertisements, and campaign results.",
+      "tabs": {
+        "leads": "Lead ads",
+        "campaigns": "Campaign performance"
+      },
+      "unnamedCampaign": "Unnamed campaign",
+      "leads": {
+        "title": "Lead ads queue",
+        "hint": "Each lead form opens an enquiry for a responsible employee. Leads without a responsible employee wait here for assignment.",
+        "status": "Status",
+        "empty": "No leads match this filter.",
+        "received": "Received",
+        "contact": "Contact",
+        "campaign": "Campaign",
+        "customer": "Customer",
+        "assign": "Assign",
+        "retry": "Try again",
+        "assignTitle": "Assign the lead",
+        "assignHint": "An enquiry is opened for the chosen employee, with a follow-up within the response target.",
+        "assigned": "The lead was assigned and an enquiry was opened."
+      },
+      "campaigns": {
+        "title": "Campaign performance",
+        "revenueBasis": "Revenue counts delivered and completed direct sales only. Website sales are not attributed to campaigns.",
+        "empty": "No campaign results for this period.",
+        "campaign": "Campaign",
+        "spend": "Spend",
+        "leads": "Leads",
+        "costPerLead": "Cost per lead",
+        "conversations": "Conversations",
+        "opportunities": "Enquiries",
+        "quotations": "Quotations",
+        "orders": "Orders",
+        "revenue": "Revenue",
+        "return": "Return on spend",
+        "total": "Total",
+        "won_one": "{{count}} won",
+        "won_other": "{{count}} won"
+      }
+    },
+    "dashboard": {
+      "title": "Social channels dashboard",
+      "subtitle": "Message volumes and response times. Response target: {{minutes}} minutes.",
+      "awaitingNow": "Awaiting reply now",
+      "unassignedNow": "Without a responsible employee",
+      "avgFirstResponse": "Average first response",
+      "median": "Median: {{value}}",
+      "withinTarget": "Within target",
+      "channelsTitle": "By channel",
+      "inbound": "Received",
+      "outbound": "Sent",
+      "opened": "Conversations opened",
+      "closed": "Closed",
+      "empty": "No activity in this period.",
+      "employeesTitle": "By employee",
+      "noEmployees": "No employee activity in this period.",
+      "assigned": "Assigned",
+      "replied": "Replied",
+      "messagesSent": "Messages sent",
+      "leads": "Enquiries",
+      "orders": "Orders linked"
+    },
+    "privacy": {
+      "errors": {
+        "erasure_not_approved": "Erasing conversation data is not yet enabled by the organisation's privacy policy.",
+        "already_erased": "This person's conversation data has already been erased.",
+        "request_completed": "This data deletion request has already been completed.",
+        "invalid_value": "Enter the required information, up to 500 characters, and try again.",
+        "not_found": "This record no longer exists or is not available to you.",
+        "messaging_not_ready": "Messaging is not available yet."
+      },
+      "state": {
+        "received": "Received",
+        "in_review": "In review",
+        "completed": "Completed",
+        "other": "Unknown status"
+      },
+      "erase": {
+        "action": "Erase this person's conversation data",
+        "notEnabled": "Erasing conversation data is not yet enabled by the organisation's privacy policy.",
+        "title": "Erase this person's conversation data",
+        "permanent": "This action is permanent and cannot be undone.",
+        "explanation": "The content of every message, internal note and reply suggestion is removed from all of this person's conversations. The dates, the conversation records and the history of actions are kept.",
+        "reason": "Reason (required)",
+        "request": "Related data deletion request (optional)",
+        "noRequest": "No related request",
+        "requestHint": "A chosen request is marked as completed once the data is erased.",
+        "understood": "I understand that the removed content cannot be recovered.",
+        "confirm": "Erase permanently",
+        "done": "The content was removed. Messages: {{messages}}; conversations: {{conversations}}."
+      },
+      "requests": {
+        "title": "Data deletion requests",
+        "hint": "Requests that people sent through the social platforms to have their data deleted. Mark a request in review while you check it, then complete it with a note.",
+        "erasureOn": "Erasing conversation data is enabled. A person's data can be erased from the side panel of one of their conversations.",
+        "erasureOff": "Erasing conversation data is not yet enabled by the organisation's privacy policy. Requests can still be reviewed and completed with a note.",
+        "filter": "Status",
+        "allStates": "All statuses",
+        "empty": "There are no data deletion requests.",
+        "received": "Received",
+        "code": "Confirmation code",
+        "status": "Status",
+        "handledBy": "Handled by",
+        "completed": "Completed",
+        "note": "Note",
+        "markReview": "Mark in review",
+        "complete": "Complete with note",
+        "previous": "Previous",
+        "next": "Next",
+        "page": "Page {{page}} of {{pages}}",
+        "completedDone": "The request was completed.",
+        "completeTitle": "Complete the data deletion request",
+        "completeHint": "Request {{code}} will be marked as completed. Explain what was done, for example that no data was held for this person.",
+        "completeSubmit": "Complete request",
+        "noteLabel": "Note (required)"
+      },
+      "public": {
+        "title": "Your data deletion request",
+        "unknown": "We could not find a data deletion request with this confirmation code. Please check the link you received.",
+        "message": {
+          "received": "We have received your request to delete your data and will process it.",
+          "in_review": "Your request is being reviewed.",
+          "completed": "Your request has been completed."
+        },
+        "code": "Confirmation code",
+        "status": "Status",
+        "received": "Received on",
+        "completed": "Completed on"
+      }
+    }
+  },
+  "shopify": {
+    "nav": {
+      "stores": "Shopify stores",
+      "checkouts": "Abandoned checkouts",
+      "report": "Shopify report"
+    },
+    "admin": {
+      "title": "Shopify stores",
+      "subtitle": "Connected online stores, their connection health, synchronisation and privacy requests.",
+      "tabs": {
+        "stores": "Stores",
+        "events": "Received updates",
+        "privacy": "Privacy requests",
+        "identity": "Customer changes"
+      }
+    },
+    "integration": {
+      "notApproved": "The Shopify connection has not been approved for use yet. Stores can be added and prepared, but cannot be switched on.",
+      "connectionOff": "The connection to Shopify is not available in this environment.",
+      "webhooksOff": "Receiving updates from Shopify is switched off for the organisation.",
+      "syncOff": "Synchronisation with Shopify is switched off for the organisation."
+    },
+    "stores": {
+      "title": "Stores",
+      "add": "Add store",
+      "edit": "Edit",
+      "editTitle": "Edit store",
+      "manage": "Manage",
+      "empty": "No Shopify store has been added yet.",
+      "credentialsHint": "Access keys are configured by the system administrator and are never entered or shown on this screen. Each store only names the access reference the administrator prepared.",
+      "store": "Store",
+      "status": "Status",
+      "health": "Connection health",
+      "webhooks": "Receiving updates",
+      "sync": "Synchronisation",
+      "credentials": "Access configured",
+      "lastImport": "Last import",
+      "lastReconcile": "Last reconciliation",
+      "lastEvent": "Last update received",
+      "failedEvents": "Failed updates",
+      "openPrivacy": "Open privacy requests",
+      "openIdentityChanges": "Customer changes to review"
+    },
+    "form": {
+      "credentialsNotice": "Do not enter any access key here. The system administrator configures the store's access keys; this form only records the name of the access reference.",
+      "ref": "Store code",
+      "refHint": "Lower-case letters, digits and underscores, starting with a letter (2 to 20 characters). It cannot be changed later.",
+      "domain": "Store address",
+      "domainHint": "The store's address ending in .myshopify.com. It cannot be changed later.",
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English",
+      "currency": "Currency",
+      "currencyHint": "Three-letter currency code, for example EGP.",
+      "credentialRef": "Access reference name",
+      "credentialRefHint": "Capital letters, digits and underscores, starting with a letter, as given by the system administrator.",
+      "save": "Save store"
+    },
+    "manage": {
+      "statusTitle": "Store status",
+      "switchesTitle": "Updates and synchronisation",
+      "switchesHint": "Switching something on requires the connection to be approved for use. Switching off is always possible.",
+      "syncTitle": "Synchronise now",
+      "syncHint": "Importing reads every customer, product, order and abandoned checkout of the store. Reconciliation reads only what changed since the last one. Existing records are updated, never duplicated.",
+      "uninstalledHint": "The application was removed from this store in Shopify. Activate the store again once it has been reinstalled.",
+      "activate": "Activate",
+      "pause": "Pause",
+      "disable": "Disable",
+      "webhooksOn": "Start receiving updates",
+      "webhooksOff": "Stop receiving updates",
+      "syncOn": "Switch synchronisation on",
+      "syncOff": "Switch synchronisation off",
+      "importNow": "Import now",
+      "reconcileNow": "Reconcile now",
+      "done": {
+        "activate": "The store is active.",
+        "pause": "The store is paused.",
+        "disable": "The store is disabled.",
+        "webhooksOn": "Updates from this store are now received.",
+        "webhooksOff": "Updates from this store are no longer received.",
+        "syncOn": "Synchronisation is switched on for this store.",
+        "syncOff": "Synchronisation is switched off for this store.",
+        "initial_import": "The import was started in the background. Its progress is shown below.",
+        "reconcile": "The reconciliation was started in the background. Its progress is shown below."
+      },
+      "progress": {
+        "title": "Current synchronisation",
+        "queued": "Waiting to start…",
+        "running": "In progress…",
+        "customers": "Importing customers…",
+        "products": "Importing products…",
+        "orders": "Importing orders…",
+        "abandoned_checkouts": "Importing abandoned checkouts…",
+        "identity": "Matching customers…",
+        "records": "Records processed so far: {{records}}",
+        "busyHint": "A new import or reconciliation can be started once this one has finished."
+      },
+      "outcome": {
+        "completed": {
+          "initial_import": "The import has finished. Records processed: {{records}}.",
+          "reconcile": "The reconciliation has finished. Records processed: {{records}}."
+        },
+        "failed": {
+          "initial_import": "The import did not complete.",
+          "reconcile": "The reconciliation did not complete."
+        }
+      },
+      "closedHint": "This store has stopped trading. Its customers, orders, products and abandoned checkouts are kept as history from its exports; it is never connected or updated again."
+    },
+    "confirm": {
+      "activate": {
+        "title": "Activate this store?",
+        "message": "The store's orders, customers and products will be included in the figures once updates or synchronisation are switched on.",
+        "confirm": "Activate"
+      },
+      "pause": {
+        "title": "Pause this store?",
+        "message": "Updates already received are kept. New updates are held until the store is activated again.",
+        "confirm": "Pause"
+      },
+      "disable": {
+        "title": "Disable this store?",
+        "message": "The store stops receiving updates and is no longer synchronised. Its existing records are kept.",
+        "confirm": "Disable"
+      },
+      "webhooksOn": {
+        "title": "Start receiving updates?",
+        "message": "Changes made in this store will be received as they happen.",
+        "confirm": "Start receiving"
+      },
+      "webhooksOff": {
+        "title": "Stop receiving updates?",
+        "message": "Changes made in this store will no longer arrive until receiving is switched on again. Reconciliation can catch up later.",
+        "confirm": "Stop receiving"
+      },
+      "syncOn": {
+        "title": "Switch synchronisation on?",
+        "message": "The store will be reconciled regularly, and an import can be started.",
+        "confirm": "Switch on"
+      },
+      "syncOff": {
+        "title": "Switch synchronisation off?",
+        "message": "Regular reconciliation stops for this store. Existing records are kept.",
+        "confirm": "Switch off"
+      },
+      "initial_import": {
+        "title": "Import the store now?",
+        "message": "Every customer, product, order and abandoned checkout of the store is read. This can take some time for a large store.",
+        "confirm": "Import now"
+      },
+      "reconcile": {
+        "title": "Reconcile the store now?",
+        "message": "Only what changed since the last reconciliation is read.",
+        "confirm": "Reconcile now"
+      }
+    },
+    "storeStatus": {
+      "disabled": "Disabled",
+      "active": "Active",
+      "paused": "Paused",
+      "uninstalled": "Removed from Shopify",
+      "closed": "Closed (history only)"
+    },
+    "health": {
+      "unknown": "Not checked",
+      "healthy": "Healthy",
+      "degraded": "Needs attention",
+      "failing": "Not working"
+    },
+    "healthReasons": {
+      "events_need_reprocessing": "Some updates could not be processed and need to be processed again.",
+      "events_retrying": "Some updates failed and are being retried automatically.",
+      "last_sync_failed": "The last synchronisation did not complete.",
+      "reconciliation_late": "The store has not been reconciled recently.",
+      "store_disabled": "The store is disabled.",
+      "store_paused": "The store is paused.",
+      "store_uninstalled": "The application was removed from the store in Shopify.",
+      "store_closed": "The store has stopped trading; its history is kept."
+    },
+    "problems": {
+      "generic": "A processing problem was recorded.",
+      "provider_disabled": "The connection to Shopify is not available.",
+      "connection_failed": "Shopify could not be reached.",
+      "credentials_missing": "The store's access keys are not configured.",
+      "invalid_domain": "The store address is not valid.",
+      "token_refused": "Shopify refused the store's access keys.",
+      "query_refused": "Shopify refused the request.",
+      "throttled": "Shopify asked to slow down. The work will continue later.",
+      "worker_not_started": "The synchronisation did not start within 30 minutes. Try again later.",
+      "interrupted": "The synchronisation stopped before it finished. Start it again to complete it.",
+      "queue_unavailable": "The synchronisation could not be started. Try again later."
+    },
+    "runs": {
+      "title": "Recent synchronisation runs",
+      "empty": "No synchronisation has run for this store yet.",
+      "kind": "Type",
+      "status": "Result",
+      "started": "Started",
+      "finished": "Finished",
+      "problem": "Problem",
+      "records": "Records"
+    },
+    "runKind": {
+      "initial_import": "Import",
+      "reconcile": "Reconciliation"
+    },
+    "runStatus": {
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Not completed",
+      "queued": "Waiting to start"
+    },
+    "events": {
+      "title": "Received updates",
+      "hint": "Updates sent by the stores. An update that could not be processed is retried automatically; after the last attempt it can be processed again here.",
+      "filter": "Status",
+      "allStates": "All statuses",
+      "empty": "No updates match this filter.",
+      "received": "Received",
+      "store": "Store",
+      "topic": "Update",
+      "status": "Status",
+      "attempts": "Attempts",
+      "problem": "Problem",
+      "reprocess": "Process again",
+      "reprocessed": "The update was processed again.",
+      "confirmTitle": "Process this update again?",
+      "confirmMessage": "The update is applied again. Records already up to date are not duplicated."
+    },
+    "eventStatus": {
+      "received": "Waiting",
+      "processed": "Processed",
+      "ignored": "Not needed",
+      "failed": "Failed"
+    },
+    "topicGroups": {
+      "customers": "Customer update",
+      "products": "Product update",
+      "inventory_levels": "Stock update",
+      "orders": "Order update",
+      "order_transactions": "Payment update",
+      "refunds": "Refund",
+      "fulfillments": "Shipment update",
+      "checkouts": "Checkout update",
+      "app": "Application removed",
+      "shop": "Store details update"
+    },
+    "privacy": {
+      "title": "Privacy requests",
+      "hint": "Requests sent by Shopify on behalf of customers or store owners. Erasure requests are completed automatically. Data requests are answered to the store owner outside the system and then marked as completed here.",
+      "filter": "Status",
+      "allStates": "All statuses",
+      "empty": "No privacy requests match this filter.",
+      "received": "Received",
+      "store": "Store",
+      "kind": "Request",
+      "status": "Status",
+      "orders": "Orders concerned",
+      "redacted": "Records erased",
+      "completed": "Completed",
+      "complete": "Mark as completed",
+      "completedDone": "The request was marked as completed.",
+      "confirmTitle": "Mark this request as completed?",
+      "confirmMessage": "Confirm that the store owner has received the requested information. This is recorded in the audit log."
+    },
+    "privacyKind": {
+      "customers_data_request": "Customer data request",
+      "customers_redact": "Customer data erasure",
+      "shop_redact": "Store data erasure"
+    },
+    "privacyStatus": {
+      "open": "Open",
+      "completed": "Completed"
+    },
+    "checkoutState": {
+      "abandoned": "Abandoned",
+      "recovered": "Recovered"
+    },
+    "checkouts": {
+      "title": "Abandoned checkouts",
+      "subtitle": "Checkouts started on the Shopify stores and not completed.",
+      "manualHint": "Abandoned checkouts are never followed up automatically. A follow-up is created only when you choose one and assign it to an employee.",
+      "store": "Store",
+      "allStores": "All stores",
+      "contact": "Customer",
+      "knownCustomer": "Linked customer",
+      "items": "Items",
+      "value": "Value",
+      "empty": "No abandoned checkouts match these filters.",
+      "followedUp": "Followed up",
+      "createFollowUp": "Create follow-up",
+      "followUpTitle": "Create a follow-up",
+      "followUpHint": "An opportunity is opened for the chosen employee, who contacts the customer about this checkout.",
+      "owner": "Responsible employee",
+      "chooseOwner": "Choose an employee",
+      "followUpCreated": "The follow-up was created and assigned."
+    },
+    "report": {
+      "title": "Shopify report",
+      "subtitle": "Orders, confirmed sales, collections and abandoned checkouts of the Shopify stores.",
+      "hint": "A sale is confirmed when the carrier confirms delivery. Collections are shown by evidence: confirmed by the payment provider or verified by staff.",
+      "store": "Store",
+      "allStores": "All stores",
+      "empty": "No Shopify figures for this selection.",
+      "salesTitle": "Orders and sales",
+      "paymentsTitle": "Collections and refunds",
+      "checkoutsTitle": "Abandoned checkouts",
+      "orders": "Orders",
+      "confirmedSales": "Confirmed sales (delivered)",
+      "confirmedSalesValue": "Confirmed sales value",
+      "openOrders": "Open orders",
+      "customers": "Customers",
+      "cancelledOrders": "Cancelled orders",
+      "returnedOrders": "Returned orders",
+      "collected": "Collected",
+      "gatewayVerified": "Confirmed by the payment provider",
+      "staffVerified": "Verified by staff",
+      "paymentsToVerify": "Payments to verify",
+      "refunds": "Refunds",
+      "ordersWithRefunds": "Orders with refunds",
+      "abandonedCheckouts": "Abandoned checkouts",
+      "recoveredCheckouts": "Recovered checkouts",
+      "followedUpCheckouts": "Followed-up checkouts",
+      "campaigns": {
+        "title": "Sales by campaign",
+        "hint": "Orders that carried campaign details when they were placed.",
+        "empty": "No orders with campaign details for this selection.",
+        "source": "Source",
+        "medium": "Medium",
+        "campaign": "Campaign"
+      }
+    },
+    "customer360": {
+      "title": "Abandoned checkouts",
+      "hint": "Checkouts this customer started on a Shopify store and did not complete."
+    },
+    "errors": {
+      "shopify_activation_not_approved": "This cannot be switched on before the Shopify connection is approved for use.",
+      "shopify_store_exists": "A store with this code or address already exists.",
+      "shopify_sync_unavailable": "Synchronisation is not available for this store right now.",
+      "shopify_sync_busy": "A synchronisation of this store is already running. Try again when it has finished.",
+      "shopify_checkout_completed": "This checkout was completed and can no longer be followed up.",
+      "checkout_completed": "This checkout was completed and can no longer be followed up.",
+      "event_not_reprocessable": "Only failed updates can be processed again.",
+      "privacy_request_completed": "This request is already completed.",
+      "shopify_identity_change_reviewed": "This change has already been reviewed."
+    },
+    "syncReasons": {
+      "activation_not_approved": "The Shopify connection has not been approved for use yet.",
+      "sync_switched_off": "Synchronisation is switched off for the organisation.",
+      "provider_unavailable": "The connection to Shopify is not available.",
+      "store_not_active": "The store is not active.",
+      "store_sync_off": "Synchronisation is switched off for this store."
+    },
+    "fieldErrors": {
+      "ref": "Enter a store code of 2 to 20 lower-case letters, digits or underscores, starting with a letter.",
+      "shop_domain": "Enter the store address ending in .myshopify.com.",
+      "name_ar": "Enter the store's name in Arabic.",
+      "name_en": "Enter the store's name in English.",
+      "currency": "Enter a three-letter currency code, for example EGP.",
+      "credential_ref": "Enter the access reference name in capital letters, digits or underscores, starting with a letter.",
+      "owner": "Choose an active employee.",
+      "owner_id": "Choose an active employee.",
+      "date_to": "The end date must be on or after the start date.",
+      "status": "Choose a valid status."
+    },
+    "identity": {
+      "title": "Customer changes in Shopify",
+      "hint": "When a linked customer's name, phone or email changes in Shopify, or the customer is deleted in Shopify, the change is listed here. Shopify changes are never applied automatically to the customer record: update the customer from the customer profile if needed, then mark the change as reviewed.",
+      "filter": "Status",
+      "store": "Store",
+      "allStores": "All stores",
+      "empty": "No customer changes match these filters.",
+      "detected": "Detected",
+      "customer": "Customer",
+      "change": "Change",
+      "status": "Status",
+      "reviewed": "Reviewed",
+      "markUpdated": "CRM details updated",
+      "keep": "Keep CRM details",
+      "reviewedDone": "The change was marked as reviewed.",
+      "confirm": {
+        "crm_updated": {
+          "title": "Mark the CRM details as updated?",
+          "message": "Confirm that the customer's details have already been corrected in the customer profile. Nothing is changed in Shopify.",
+          "confirm": "CRM details updated"
+        },
+        "no_change": {
+          "title": "Keep the CRM details?",
+          "message": "The customer's details stay as they are in the CRM. Nothing is changed in Shopify.",
+          "confirm": "Keep CRM details"
+        }
+      }
+    },
+    "identityRule": {
+      "channel_name_changed": "Name changed in Shopify",
+      "channel_phone_changed": "Phone changed in Shopify",
+      "channel_phone_on_other_customer": "New phone belongs to another customer",
+      "channel_email_changed": "Email changed in Shopify",
+      "channel_email_on_other_customer": "New email belongs to another customer",
+      "source_record_deleted": "Customer deleted in Shopify"
+    },
+    "identityStatus": {
+      "open": "To review",
+      "reviewed": "Reviewed"
+    },
+    "identityOutcome": {
+      "crm_updated": "CRM details updated",
+      "no_change": "CRM details kept"
+    }
   }
 }

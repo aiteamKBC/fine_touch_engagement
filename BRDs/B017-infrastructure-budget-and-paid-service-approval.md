@@ -4,7 +4,7 @@
 |---|---|
 | **ID** | B017 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
+| **Last updated** | 2026-12-29 |
 | **Status** | **Open** |
 | **Priority** | P2 |
 | **Approval basis** | Not approved |
@@ -51,11 +51,20 @@ All vendor TDRs.
 
 **Cloud-first context (2026-12-12, [B034](./B034-cloud-first-infrastructure-and-collaboration-model.md)):** Cloud-first needs a server, remote Redis, a Neon test branch, CI and recording storage. Any paid plan or paid resource among these needs approval under this BRD. The Neon development project was provided by the owner; no resource was provisioned by the agent.
 
+**Omnichannel cost items (2026-12-29, OC-6; not decided).** The omnichannel direction ([B045](./B045-omnichannel-conversations-and-unified-inbox.md)) creates possible paid items, none approved:
+- WhatsApp Business Platform per-message charges (marketing, utility and authentication templates; Meta's pricing model changes over time, including a change announced for 2026-10-01 that must be confirmed on Meta's pricing page before any estimate);
+- a WhatsApp Solution Partner, if coexistence with the WhatsApp Business app or a partner route is chosen (B028);
+- media storage for conversation attachments (T012);
+- any AI engine for conversation assistance (B026, B048);
+- ad spend is a marketing budget, not an infrastructure item; it is out of scope here.
+Messenger, Instagram messaging, Lead Ads retrieval and the Insights API carry no Meta usage fee as far as currently documented (to be confirmed at activation).
+
 ## 13. Decision and revision history
 | Date | Change | Notes |
 |---|---|---|
 | 2026-12-12 | Created | Created during Phase 1 Stage A discovery. Awaiting owner decision. |
 | 2026-12-12 | Context note (B034) | Still Open. Lists the cloud resources awaiting budget approval. |
+| 2026-12-29 | Omnichannel cost items added (OC-6) | Owner prompt "Omnichannel CRM — Documentation & Local Implementation" (2026-12-29). Still Open; nothing provisioned or purchased. |
 
 ## 14. Implementation and verification status
 Not started.

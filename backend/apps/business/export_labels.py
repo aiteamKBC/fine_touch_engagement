@@ -14,6 +14,7 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
             "engagement_center": "Engagement Center",
             "kent_wnl": "Kent WNL",
             "kent_fine_touch": "Kent Fine Touch",
+            "shopify": "Shopify",
             "ecommerce": "E-commerce platform",
         },
         "stage": {
@@ -64,6 +65,7 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
             "unclassified": "Not classified",
             "register_record": "Customer-register record",
             "historical_return_entry": "Historical return entry",
+            "historical_recognition": "Confirmed sale (approved historical)",
         },
         "collectionBasis": {
             "gateway_verified": "Verified by the payment gateway",
@@ -94,6 +96,7 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
             "engagement_center": "مركز خدمة العملاء",
             "kent_wnl": "Kent WNL",
             "kent_fine_touch": "Kent Fine Touch",
+            "shopify": "Shopify",
             "ecommerce": "منصة التجارة الإلكترونية",
         },
         "stage": {
@@ -144,6 +147,7 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
             "unclassified": "غير مصنّف",
             "register_record": "سجل في كشف العملاء",
             "historical_return_entry": "قيد مرتجع تاريخي",
+            "historical_recognition": "بيع مؤكد (تاريخي معتمد)",
         },
         "collectionBasis": {
             "gateway_verified": "مُتحقَّق منه عبر بوابة الدفع",

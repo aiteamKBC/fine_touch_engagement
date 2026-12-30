@@ -155,6 +155,8 @@ export interface WorkspaceOutcomeInput {
   delivery_address?: string;
   scheduled_delivery_date?: string | null;
   convert?: WorkspaceConvertInput | null;
+  /** Inbox conversation the outcome comes from (sent only when the workspace was opened from one). */
+  conversation_id?: string;
 }
 
 /** Save one outcome (one request key per conversation: a repeated submit returns the first). */

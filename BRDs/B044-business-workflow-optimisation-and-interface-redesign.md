@@ -121,7 +121,7 @@ Each tab keeps the permission of the screen it replaces. Transferable categories
 - Merge wording is consistent ("Merge customers" / "Undo merge"); merge history and reversal stay in Activity.
 
 ### 4.8 Navigation (D1)
-- **Groups:** My work, Customers, Sales, Finance, Products, Management and reports, Administration. Every item is permission-aware.
+- **Groups:** My work, Customers, Sales, Finance, Products, Management and reports, Administration. Every item is permission-aware. **Revision 2026-12-30 (final release readiness, B045–B049):** two groups added after Sales, so the omnichannel and Shopify screens are found where a business user looks for them: **Conversations and social media** (Unified inbox, Social media dashboard, Marketing and Lead Ads, Messaging channels) and **Online stores** (Shopify stores, Shopify report, Abandoned checkouts). The destinations, routes and permissions are unchanged; the inbox moved from My work, the others from Sales and Management.
 - **Collapsing:** groups fold only when the menu is long; the active group always stays open.
 - **Account and layout:**
   - the account link is in the user card;
@@ -240,6 +240,7 @@ Housekeeping note: `crm.review.markTest` and `crm.review.markTestReason` remain 
 |---|---|---|
 | 2026-12-28 | Created and approved; D1–D6 recorded; implemented locally | Owner prompt "B044 — Complete Business Workflow Optimization & UI/UX Redesign" |
 | 2026-12-28 | Final completion: visual pass, Customer 360, standalone phone check, caller-to-customer link, the three approved filters, financial verification. B044 becomes a separate release because B042/B043 are deployed | Owner prompt "B044 — Final Completion Before Release" |
+| 2026-12-30 | Navigation: groups "Conversations and social media" and "Online stores" added (§4); routes and permissions unchanged. Previous groups: My work (with the inbox), Customers, Sales (with abandoned checkouts), Finance, Products, Management and reports (with the social, marketing, messaging-channel and Shopify screens), Administration | Owner prompt "Final Omnichannel, Shopify & Historical Data Release Readiness — B045–B049" |
 
 ## 10. Implementation and verification status
 - **Status:** implemented locally, uncommitted and not deployed. No migration and no configuration change.

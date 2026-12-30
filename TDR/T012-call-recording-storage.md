@@ -4,8 +4,8 @@
 |---|---|
 | **ID** | T012 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-14 |
-| **Status** | **Blocked** (B016, B024, B025) · storage port with `disabled` and `filesystem` backends built in [T026](./T026-recording-processing-and-quality-evaluation-foundation.md) |
+| **Last updated** | 2026-12-29 |
+| **Status** | **Blocked** (B016, B024, B025) · storage port with `disabled` and `filesystem` backends built in [T026](./T026-recording-processing-and-quality-evaluation-foundation.md) · 2026-12-29: conversation media (photos, voice notes, videos, documents received on social channels, B045) added as an open storage question; messaging media storage is `disabled` (only value) |
 | **Approved by owner** | No |
 
 ## 1. Technical context
@@ -55,8 +55,16 @@ Storage growth; cost.
 ## 15. Implementation and verification considerations
 Not applicable until unblocked.
 
+**Conversation media (open item, 2026-12-29, OC-5).** The omnichannel inbox (B045, T034) receives media from Meta. Until this TDR is decided:
+- `FTEC_MESSAGING_MEDIA_STORAGE` accepts only `disabled`; only metadata (type, size, caption, Meta's media id) is kept, with media state `not_stored`;
+- Instagram story media is never stored (platform rule, state `not_stored_policy`), whatever is decided later;
+- Meta's media download links expire, so media that is not fetched while valid is lost; the business must accept that or decide storage.
+
+Open for the owner: whether conversation media is stored at all, where (same decision as recordings: B016 location, B017 cost), for how long (B025), and who may open it. No storage is provisioned.
+
 ## 16. Decision and revision history
 | Date | Change | Status |
 |---|---|---|
 | 2026-12-12 | Created in Phase 1 Stage A | Blocked |
 | 2026-12-14 | Storage port and disabled/filesystem backends built (T026); location and policy still undecided | Blocked |
+| 2026-12-29 | Conversation media added as an open storage item (§15, OC-5); messaging media storage `disabled` only. No decision made. Source: owner prompt "Omnichannel CRM — Documentation & Local Implementation", 2026-12-29 | Blocked |

@@ -106,7 +106,7 @@ export function useChannel(): ChannelState {
 }
 
 /**
- * Segmented control: All sources, All websites, Kent WNL, Kent Fine Touch, Direct sales,
+ * Segmented control: All sources, All online stores, Kent WNL, Kent Fine Touch, Direct sales,
  * Historical data. A
  * radio group: arrow keys move the selection (U-21), Home/End jump to the ends.
  */

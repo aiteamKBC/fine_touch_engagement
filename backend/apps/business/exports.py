@@ -104,7 +104,7 @@ TEXT: dict[str, dict[str, str]] = {
         "group.month": "Month",
         "group.year": "Year",
         "scope.all": "All sources",
-        "scope.websites": "All websites",
+        "scope.websites": "All online stores",
         "scope.historical": "Historical sales",
         "figures": "Figures",
         "fig.orders": "Orders",
@@ -243,7 +243,7 @@ TEXT: dict[str, dict[str, str]] = {
         "group.month": "الشهر",
         "group.year": "السنة",
         "scope.all": "كل المصادر",
-        "scope.websites": "كل المواقع",
+        "scope.websites": "كل المتاجر الإلكترونية",
         "scope.historical": "المبيعات السابقة",
         "figures": "الأرقام",
         "fig.orders": "الطلبات",
@@ -587,7 +587,14 @@ def _sale_row(words: _Words, row: dict) -> dict:
         "source": words.source_of(row),
         "customer": row.get("customer_name"),
         "sale_date": row.get("sale_date"),
-        "financial_class": words.value("financialClass", row.get("financial_class")),
+        # An owner-approved historical sale of the former Shopify store (SH-14) is labelled as
+        # on the screen; its class stays `confirmed` for every figure.
+        "financial_class": words.value(
+            "financialClass",
+            "historical_recognition"
+            if row.get("is_historical_recognition")
+            else row.get("financial_class"),
+        ),
         "order_status": words.value("orderStatus", row.get("order_status")),
         "payment_status": words.value("paymentStatus", row.get("payment_status")),
         "amount": row.get("net_amount"),

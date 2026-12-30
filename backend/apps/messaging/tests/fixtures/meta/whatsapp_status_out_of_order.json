@@ -1,0 +1,40 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "WABA_7001",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "15550009999",
+              "phone_number_id": "PNID_7101"
+            },
+            "statuses": [
+              {
+                "id": "wamid.OUT0100",
+                "status": "read",
+                "timestamp": "1767000300",
+                "recipient_id": "15550001111"
+              },
+              {
+                "id": "wamid.OUT0100",
+                "status": "delivered",
+                "timestamp": "1767000290",
+                "recipient_id": "15550001111"
+              },
+              {
+                "id": "wamid.OUT0100",
+                "status": "sent",
+                "timestamp": "1767000280",
+                "recipient_id": "15550001111"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

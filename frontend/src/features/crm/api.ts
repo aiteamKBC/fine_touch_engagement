@@ -410,6 +410,8 @@ export const saleRowSchema = z.object({
   is_register_record: z.boolean().optional().default(false),
   /** A historical ledger return entry: shown, never counted as a purchase order (C-02). */
   is_historical_return_entry: z.boolean().optional().default(false),
+  /** A former Shopify store's fulfilled order counted on the owner-approved historical basis. */
+  is_historical_recognition: z.boolean().optional().default(false),
   is_suspected_test: z.boolean().optional().default(false),
   is_qualifying_purchase: z.boolean().optional().default(false),
   payment_method: text,

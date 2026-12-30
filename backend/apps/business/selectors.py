@@ -793,7 +793,7 @@ def sales(
                    s.sale_at, s.sale_date, s.currency, s.net_amount, s.order_status, s.source_order_status,
                    s.payment_status, s.source_payment_status, s.is_confirmed_sale, s.confirmation_decided,
                    s.financial_class, s.collected_amount, s.receivable_amount, s.is_register_record,
-                   s.is_historical_return_entry, s.is_order,
+                   s.is_historical_return_entry, s.is_order, s.is_historical_recognition,
                    s.verified_collected_amount, s.collection_basis, s.has_refund_record,
                    s.staff_verified_amount, s.verification_status, s.unverified_amount,
                    s.verified_not_recorded_amount,
@@ -928,6 +928,18 @@ def sale_identity_review(sale: dict) -> dict | None:
     """The latest identity review of the identity behind a website order: the order contact for
     guest orders and Kent WNL, the customer account for Kent Fine Touch account orders."""
     system = sale.get("source_system")
+    if system == cv.SOURCE_SHOPIFY:  # B049: order contact, or the order's Shopify customer
+        order_pk = sale["sale_key"].split(":", 1)[1]
+        return one(
+            """SELECT r.id, r.reason, r.status, r.reference_type, r.customer_id, r.created_at, r.resolved_at
+                 FROM crm.identity_review r
+                WHERE r.source_system = 'shopify'
+                  AND ((r.reference_type = 'order_contact' AND r.external_id = %(pk)s)
+                    OR (r.reference_type = 'customer_account' AND r.external_id = (
+                          SELECT o.customer_key FROM src_shopify."order" o WHERE o.key = %(pk)s)))
+                ORDER BY (r.status = 'open') DESC, r.created_at DESC LIMIT 1""",
+            {"pk": order_pk},
+        )
     if system not in (cv.SOURCE_KENT_FINE_TOUCH, cv.SOURCE_KENT_WNL):
         return None
     order_pk = sale["sale_key"].split(":", 1)[1]
@@ -1358,6 +1370,7 @@ TIMELINE_ENTRY_TYPES = (
     "quotation",
     "reservation",
     "service_case",
+    "abandoned_checkout",  # Shopify (B049 4.6): shown only, never a sale
 )
 
 
@@ -1843,6 +1856,13 @@ def _review_record(review: dict) -> dict | None:
         return one(
             """SELECT concat_ws(' ', first_name, last_name) AS name, phone, email, created_at AS occurred_at,
                       NULL::text AS sale_key FROM src_kent_fine_touch.customer WHERE id::text = %(e)s""",
+            {"e": ext},
+        )
+    if channel == cv.SOURCE_SHOPIFY and ref_type == "customer_account":
+        return one(
+            """SELECT concat_ws(' ', first_name, last_name) AS name, phone, email,
+                      source_created_at AS occurred_at, NULL::text AS sale_key
+                 FROM src_shopify.customer WHERE key = %(e)s""",
             {"e": ext},
         )
     if ref_type == "order_contact":

@@ -1,0 +1,37 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "PAGE_1001",
+      "time": 1767000050000,
+      "messaging": [
+        {
+          "sender": {
+            "id": "PSID_2003"
+          },
+          "recipient": {
+            "id": "PAGE_1001"
+          },
+          "timestamp": 1767000050000,
+          "pass_thread_control": {
+            "new_owner_app_id": "555000222",
+            "metadata": "handoff"
+          }
+        },
+        {
+          "sender": {
+            "id": "PSID_2004"
+          },
+          "recipient": {
+            "id": "PAGE_1001"
+          },
+          "timestamp": 1767000051000,
+          "take_thread_control": {
+            "previous_owner_app_id": "555000222",
+            "metadata": ""
+          }
+        }
+      ]
+    }
+  ]
+}

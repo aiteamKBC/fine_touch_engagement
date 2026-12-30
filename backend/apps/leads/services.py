@@ -217,8 +217,10 @@ def open_channel_opportunity(
     contact_name: str = "",
     interest_summary: str = "",
     is_test: bool = False,
+    kind: str = v.KIND_QUOTE_REQUEST,
 ) -> tuple[Opportunity, bool]:
-    """One opportunity per sales-channel record (a Kent WNL quotation request, B040 #8):
+    """One opportunity per sales-channel record (a Kent WNL quotation request, B040 #8; a Shopify
+    abandoned checkout followed up by a Super Admin, B049, with `kind` product interest):
     idempotent on (channel, channel_reference); returns (opportunity, created). The owner is
     always an explicit choice of the caller: this function never assigns anybody."""
     if not channel_reference:
@@ -230,7 +232,7 @@ def open_channel_opportunity(
     ).first()
     if existing is not None:
         return existing, False
-    summary = _validate(v.KIND_QUOTE_REQUEST, "website", v.REGISTERED, interest_summary)
+    summary = _validate(kind, "website", v.REGISTERED, interest_summary)
     registered = customer_id is not None
     opportunity = Opportunity(
         customer_id=customer_id,
@@ -239,7 +241,7 @@ def open_channel_opportunity(
         contact_e164=contact_e164,
         contact_name=(contact_name or "").strip()[: v.CONTACT_NAME_MAX_LENGTH],
         is_test=is_test,
-        kind=v.KIND_QUOTE_REQUEST,
+        kind=kind,
         source_channel="website",
         channel_id=channel_code,
         channel_reference=channel_reference[:200],

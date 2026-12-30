@@ -314,11 +314,114 @@ def _attempts_sql() -> str:
       FROM ({attempts}) a"""
 
 
-def facts_sql(verifications: bool | None = None, settlements: str | None = None) -> str:
+SHOPIFY = "shopify"
+SHOPIFY_TRANSACTION_TABLE = "src_shopify.transaction"
+_shopify_ready = False
+
+
+def shopify_ready() -> bool:
+    """Whether the Shopify copy exists (migration shopify.0001 applied); remembered once true.
+    Until then no Shopify collection is recognised anywhere (there is no Shopify data either)."""
+    global _shopify_ready
+    if not _shopify_ready:
+        try:
+            from django.db import connection
+
+            with connection.cursor() as cursor:
+                cursor.execute(f"SELECT to_regclass('{SHOPIFY_TRANSACTION_TABLE}') IS NOT NULL")
+                _shopify_ready = bool(cursor.fetchone()[0])
+        except Exception:  # noqa: BLE001 - no database: no Shopify collection
+            return False
+    return _shopify_ready
+
+
+def _shopify_verified_sql() -> str:
+    """Gateway-verified Shopify collections for the per-sale facts (B049 §4.5, T037 §5.8): the
+    verified share of money already counted from the same unified.payment rows (amount 0 here,
+    so nothing is counted twice). `gateway_verified` is set by apps.shopify for a successful sale
+    or capture through a gateway Shopify confirmed is not manual, not cash on delivery and not a
+    test transaction."""
+    if not shopify_ready():
+        return ""
+    return f"""
+    UNION ALL
+    SELECT '{SHOPIFY}:' || t.order_key, 0, 0, t.amount
+      FROM {SHOPIFY_TRANSACTION_TABLE} t WHERE t.gateway_verified"""
+
+
+RECOGNITION_TABLE = "shopify_history_recognition"
+_recognitions_ready = False
+
+# Orders of a closed (former) Shopify store eligible for the owner-approved historical
+# recognition (SH-14, 2026-12-30): fulfilled, not cancelled, not refunded, partly refunded or
+# voided, still present, and without a successful refund record. Exactly the rule
+# apps.shopify.history_import.recognise() applies; "simulate" previews it read-only.
+ELIGIBLE_RECOGNITION_SQL = f"""SELECT '{SHOPIFY}:' || o.key AS sale_key
+  FROM src_shopify."order" o
+  JOIN public.shopify_store st ON st.id = o.store_id AND st.status = 'closed'
+ WHERE o.removed_at IS NULL AND o.cancelled_at IS NULL
+   AND o.fulfillment_status = 'fulfilled'
+   AND coalesce(o.financial_status, '') NOT IN ('refunded', 'partially_refunded', 'voided')
+   AND NOT EXISTS (SELECT 1 FROM {SHOPIFY_TRANSACTION_TABLE} t
+                    WHERE t.order_key = o.key AND t.kind = 'refund' AND t.status = 'success'
+                      AND t.removed_at IS NULL)"""
+
+
+def recognitions_ready() -> bool:
+    """Whether the recognition table exists (migration shopify.0005 applied); remembered once
+    true. Until then no Shopify order is recognised anywhere."""
+    global _recognitions_ready
+    if not _recognitions_ready:
+        try:
+            from django.db import connection
+
+            with connection.cursor() as cursor:
+                cursor.execute(f"SELECT to_regclass('public.{RECOGNITION_TABLE}') IS NOT NULL")
+                _recognitions_ready = bool(cursor.fetchone()[0])
+        except Exception:  # noqa: BLE001 - no database: nothing is recognised
+            return False
+    return _recognitions_ready
+
+
+def _recognised_sql(recognitions: str | None) -> str:
+    """Recognised historical Shopify sales (sale_key). `recognitions`: None = the active rows of
+    closed stores when the table exists; "simulate" = every eligible order (read-only preview);
+    "none" = no recognition."""
+    if recognitions == "simulate":
+        if not recognitions_ready():
+            return "SELECT NULL::text AS sale_key WHERE false"
+        return f"SELECT e.sale_key FROM ({ELIGIBLE_RECOGNITION_SQL}) e"
+    if recognitions == "none" or (recognitions is None and not recognitions_ready()):
+        return "SELECT NULL::text AS sale_key WHERE false"
+    return f"""SELECT DISTINCT r.sale_key FROM public.{RECOGNITION_TABLE} r
+                 JOIN public.shopify_store st ON st.id = r.store_id AND st.status = 'closed'
+                WHERE r.voided_at IS NULL"""
+
+
+def _shopify_gateway_row_sql(alias: str = "payment") -> str:
+    """Whether a unified.payment row is a gateway-verified Shopify transaction (`alias`: the
+    table's name or alias in the calling query; the unaliased table is `payment`)."""
+    if not shopify_ready():
+        return "false"
+    prefix = f"{SHOPIFY}:payment:"
+    return (
+        f"({alias}.source_system = '{SHOPIFY}' AND EXISTS (SELECT 1 FROM {SHOPIFY_TRANSACTION_TABLE} st"
+        f" WHERE st.key = substr({alias}.payment_key, {len(prefix) + 1}) AND st.gateway_verified))"
+    )
+
+
+def facts_sql(
+    verifications: bool | None = None,
+    settlements: str | None = None,
+    recognitions: str | None = None,
+) -> str:
     """unified.sale plus the derived financial columns, as a parenthesised subquery.
 
     `verifications`: include staff cash verifications (None: when their table exists).
-    `settlements`: the owner-approved historical settlement (see `_settled_sql`). Added
+    `settlements`: the owner-approved historical settlement (see `_settled_sql`).
+    `recognitions`: the owner-approved recognition of fulfilled orders of a closed Shopify store
+    (SH-14, see `_recognised_sql`): a confirmed sale with its actual payment evidence unchanged
+    (`is_historical_recognition`; receivables and collections follow the payment records). Added
     verification columns (website sales; NULL for historical sales): gateway_verified_amount,
     staff_verified_amount (capped, D-A), verification_target, verification_status,
     unverified_amount, verified_not_recorded_amount.
@@ -340,7 +443,7 @@ def facts_sql(verifications: bool | None = None, settlements: str | None = None)
         SELECT p.sale_key, p.amount, (p.amount IS NULL)::int AS without_amount, 0 AS verified_amount
           FROM unified.payment p
          WHERE p.kind = 'payment' AND p.is_collected
-           AND p.source_system <> '{HISTORICAL}' AND NOT ({DERIVED_PAYMENT}){_attempts_sql()}
+           AND p.source_system <> '{HISTORICAL}' AND NOT ({DERIVED_PAYMENT}){_attempts_sql()}{_shopify_verified_sql()}
       ) x GROUP BY x.sale_key
   ), refunds AS (
     -- A refund record counts unless the website reports it failed (F-02, 2026-12-18): a failed
@@ -352,6 +455,7 @@ def facts_sql(verifications: bool | None = None, settlements: str | None = None)
      WHERE p.kind = 'refund'
        AND m.unified_value IS DISTINCT FROM 'failed'
   ), settled AS ({_settled_sql(settlements)}
+  ), recognised AS ({_recognised_sql(recognitions)}
   ), staff AS ({_staff_sql(verifications)}
   ), base AS (
     SELECT s.*,
@@ -368,6 +472,7 @@ def facts_sql(verifications: bool | None = None, settlements: str | None = None)
              WHEN s.order_status = 'cancelled' THEN '{CANCELLED}'
              WHEN s.order_status = 'returned' THEN '{RETURNED}'
              WHEN s.is_confirmed_sale THEN '{CONFIRMED}'
+             WHEN rc.sale_key IS NOT NULL AND r.sale_key IS NULL THEN '{CONFIRMED}'
              WHEN s.order_status = 'open' THEN '{OPEN}'
              ELSE '{UNCLASSIFIED}'
            END AS financial_class,
@@ -397,13 +502,17 @@ def facts_sql(verifications: bool | None = None, settlements: str | None = None)
            END AS verification_target,
            (r.sale_key IS NOT NULL) AS has_refund_record,
            false AS is_suspected_test,
-           (se.sale_key IS NOT NULL AND {SETTLEMENT_ELIGIBLE}) IS TRUE AS is_historical_settlement
+           (se.sale_key IS NOT NULL AND {SETTLEMENT_ELIGIBLE}) IS TRUE AS is_historical_settlement,
+           (rc.sale_key IS NOT NULL AND r.sale_key IS NULL AND NOT coalesce(s.is_confirmed_sale, false)
+            AND s.order_status IS DISTINCT FROM 'cancelled' AND s.order_status IS DISTINCT FROM 'returned')
+             AS is_historical_recognition
       FROM unified.sale s
       LEFT JOIN sales_history.sale h
         ON s.source_system = '{HISTORICAL}' AND h.id::text = s.source_pk
       LEFT JOIN collected c ON c.sale_key = s.sale_key
       LEFT JOIN refunds r ON r.sale_key = s.sale_key
       LEFT JOIN settled se ON se.sale_key = s.sale_key
+      LEFT JOIN recognised rc ON rc.sale_key = s.sale_key
       LEFT JOIN staff sv ON sv.sale_key = s.sale_key
   )
   SELECT b.*,
@@ -609,7 +718,7 @@ def payment_facts_sql(verifications: bool | None = None, settlements: str | None
         staff_order = "false"
     return f"""(
   WITH pay AS (
-    SELECT {_PAYMENT_COLUMNS}, false AS gateway_verified FROM unified.payment{_verified_attempt_rows_sql()}
+    SELECT {_PAYMENT_COLUMNS}, {_shopify_gateway_row_sql()} AS gateway_verified FROM unified.payment{_verified_attempt_rows_sql()}
   ), settled AS ({_settled_sql(settlements)}
   ), facts AS (
     SELECT p.*,

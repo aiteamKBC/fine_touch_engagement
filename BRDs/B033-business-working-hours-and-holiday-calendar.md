@@ -4,7 +4,7 @@
 |---|---|
 | **ID** | B033 |
 | **Created** | 2026-12-12 |
-| **Last updated** | 2026-12-12 |
+| **Last updated** | 2026-12-29 |
 | **Status** | **Open** |
 | **Priority** | P3 |
 | **Approval basis** | Not approved |
@@ -49,10 +49,17 @@ _Pending owner decision._
 ## 12. Impact on existing requirements
 Narrows B010's scope (recorded in B010's history).
 
+**Social channel service hours and targets (2026-12-29, OC-9; not decided).** The omnichannel inbox ([B045](./B045-omnichannel-conversations-and-unified-inbox.md) §4.7, [T035](../TDR/T035-conversation-routing-presence-capacity-and-real-time.md)) measures first response against an interim target of 15 minutes in calendar time, with an interim capacity of 25 open conversations per employee and automatic assignment on (all configurable). Open for the owner:
+- service hours for social channels (same as phone hours or different), and whether the target pauses outside them and on holidays;
+- the first-response target per channel (WhatsApp may differ from comments);
+- an automatic away message outside hours (would be an outbound message; needs consent and template rules);
+- the capacity per employee.
+
 ## 13. Decision and revision history
 | Date | Change | Notes |
 |---|---|---|
 | 2026-12-12 | Created | Split from B010 after the owner approved only the time-zone handling. |
+| 2026-12-29 | Social channel service hours and targets added as an open item (OC-9); interim configurable defaults documented | Owner prompt "Omnichannel CRM — Documentation & Local Implementation" (2026-12-29). Still Open. |
 
 ## 14. Implementation and verification status
 Not started.

@@ -36,6 +36,7 @@ verifications and amounts are untouched.
 
 from __future__ import annotations
 
+import json
 from uuid import UUID
 
 from django.db import connection, transaction
@@ -415,6 +416,10 @@ def _merge_record(merge_id: UUID) -> tuple[dict, bool]:
             raise NotFound(code="merge_not_found")
         names = [d.name for d in cursor.description]
         record = dict(zip(names, row, strict=True))
+        # jsonb read through a raw cursor arrives as text: decode it (the reversal preview and
+        # the reversal read it as a mapping; final release validation 2026-12-30).
+        if isinstance(record.get("moved"), str):
+            record["moved"] = json.loads(record["moved"])
         reversed_already = False
         if _table_exists(cursor, "crm.customer_merge_reversal"):
             cursor.execute(

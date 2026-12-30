@@ -101,10 +101,20 @@ function Workload() {
   if (query.isPending) return <Spinner />;
   if (query.error) return <ErrorAlert error={query.error} />;
   const rows = query.data.employees;
+  // The conversations column appears once the server reports conversations (inbox set up).
+  const unassigned = query.data.conversations_unassigned;
+  const showConversations =
+    unassigned !== null || rows.some((row) => row.conversations_open !== null);
   if (rows.length === 0) return <EmptyState>{t("team.empty")}</EmptyState>;
   return (
     <Card>
       <p className="ui-hint mb-2.5">{t("team.workloadHint")}</p>
+      {unassigned !== null && (
+        <p className="mb-2.5 text-sm" data-testid="workload-conversations-unassigned">
+          {t("team.conversationsUnassigned")}:{" "}
+          <CountLink value={unassigned} to="/inbox?view=unassigned" tone="red" />
+        </p>
+      )}
       <div className="ui-table-wrap">
         <table className="ui-table" data-testid="workload-table">
           <thead>
@@ -117,6 +127,7 @@ function Workload() {
               <th>{t("team.col.orders")}</th>
               <th>{t("team.col.cases")}</th>
               <th>{t("team.col.payments")}</th>
+              {showConversations && <th>{t("team.col.conversations")}</th>}
               <th>
                 <span className="sr-only">{t("team.col.actions")}</span>
               </th>
@@ -124,7 +135,7 @@ function Workload() {
           </thead>
           <tbody>
             {rows.map((row) => (
-              <WorkloadLine key={row.employee.id} row={row} />
+              <WorkloadLine key={row.employee.id} row={row} showConversations={showConversations} />
             ))}
           </tbody>
         </table>
@@ -142,7 +153,13 @@ function Pair({ main, extra }: { main: ReactNode; extra?: ReactNode }) {
   );
 }
 
-function WorkloadLine({ row }: { row: WorkloadRow }) {
+function WorkloadLine({
+  row,
+  showConversations,
+}: {
+  row: WorkloadRow;
+  showConversations: boolean;
+}) {
   const { t } = useTranslation();
   const id = row.employee.id;
   const owner = `responsible_id=${id}`;
@@ -230,6 +247,11 @@ function WorkloadLine({ row }: { row: WorkloadRow }) {
           to={`/finance/verify?tab=payments&recorded_by=${id}`}
         />
       </td>
+      {showConversations && (
+        <td className="tabular-nums" data-testid={`workload-conversations-${id}`}>
+          {row.conversations_open ?? 0}
+        </td>
+      )}
       <td className="text-end">
         {row.open_items > 0 && (
           <Link

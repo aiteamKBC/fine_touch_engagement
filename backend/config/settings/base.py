@@ -71,6 +71,13 @@ INSTALLED_APPS = [
     # Native Engagement Center sales and customer service (B041/T029, owner prompt "Complete
     # Business Capability Implementation", 2026-12-27).
     "apps.orders",
+    # Omnichannel conversations and Meta Lead Ads (B045-B048 / T033-T036, owner prompt
+    # "Omnichannel CRM - Documentation & Local Implementation", 2026-12-29). Every live
+    # integration is disabled by default (settings below).
+    "apps.messaging",
+    # Shopify stores as a read-only commerce source (B049 / T037, owner prompt "B049 - Shopify
+    # Commerce Integration", 2026-12-30). Inbound only; disabled by default (settings below).
+    "apps.shopify",
 ]
 
 # --- Telephony (T011/T021/T025) -----------------------------------------------------------
@@ -113,6 +120,77 @@ CRM_CHANNEL_LIFECYCLE_ENABLED = env_bool("FTEC_CRM_CHANNEL_LIFECYCLE_ENABLED", d
 FTEC_ORDERS_DISCOUNT_LIMIT_PERCENT = env_int("FTEC_ORDERS_DISCOUNT_LIMIT_PERCENT", 0)
 if not 0 <= FTEC_ORDERS_DISCOUNT_LIMIT_PERCENT <= 100:
     raise ValueError("FTEC_ORDERS_DISCOUNT_LIMIT_PERCENT must be a whole number from 0 to 100")
+
+# --- Omnichannel conversations (B045-B048 / T033-T036; 2026-12-29) ------------------------
+# Nothing is live by default. Provider: "disabled" (default), "simulated" (test adapter, test
+# environment only: development shares the primary database, so apps.messaging.registry refuses
+# it everywhere else) or "meta" (needs FTEC_MESSAGING_LIVE_SENDING and an
+# account with sending enabled before anything is sent).
+FTEC_MESSAGING_PROVIDER = env_choice(
+    "FTEC_MESSAGING_PROVIDER", ("disabled", "simulated", "meta"), "disabled"
+)
+# The Meta webhook endpoint answers 404 unless this is on and both secrets are set.
+FTEC_MESSAGING_WEBHOOKS_ENABLED = env_bool("FTEC_MESSAGING_WEBHOOKS_ENABLED", default=False)
+# Global kill switch of real sending (the account's sending flag is also required).
+FTEC_MESSAGING_LIVE_SENDING = env_bool("FTEC_MESSAGING_LIVE_SENDING", default=False)
+FTEC_META_APP_SECRET = env_optional("FTEC_META_APP_SECRET") or ""
+# Numeric ID of the CRM's own Meta app: echoes of its own sends are not recorded twice.
+FTEC_META_APP_ID = env_optional("FTEC_META_APP_ID") or ""
+FTEC_META_WEBHOOK_VERIFY_TOKEN = env_optional("FTEC_META_WEBHOOK_VERIFY_TOKEN") or ""
+FTEC_META_GRAPH_VERSION = env_optional("FTEC_META_GRAPH_VERSION") or "v27.0"
+FTEC_META_HUMAN_AGENT_TAG_APPROVED = env_bool("FTEC_META_HUMAN_AGENT_TAG_APPROVED", default=False)
+FTEC_META_LEADS_RETRIEVAL_APPROVED = env_bool("FTEC_META_LEADS_RETRIEVAL_APPROVED", default=False)
+# Access tokens are read at call time from FTEC_META_TOKEN_<CREDENTIAL_REF>; never stored.
+FTEC_MESSAGING_AUTO_ASSIGN = env_bool("FTEC_MESSAGING_AUTO_ASSIGN", default=True)
+FTEC_MESSAGING_MAX_OPEN_PER_AGENT = env_int("FTEC_MESSAGING_MAX_OPEN_PER_AGENT", 25)
+FTEC_MESSAGING_FIRST_RESPONSE_TARGET_MINUTES = env_int(
+    "FTEC_MESSAGING_FIRST_RESPONSE_TARGET_MINUTES", 15
+)
+FTEC_MESSAGING_ATTRIBUTION_WINDOW_DAYS = env_int("FTEC_MESSAGING_ATTRIBUTION_WINDOW_DAYS", 30)
+# 0 = keep raw webhook payloads (retention pending B025).
+FTEC_MESSAGING_RAW_PAYLOAD_RETENTION_DAYS = env_int("FTEC_MESSAGING_RAW_PAYLOAD_RETENTION_DAYS", 0)
+# Media storage: "disabled" only (T012 pending): metadata is kept, files are not.
+FTEC_MESSAGING_MEDIA_STORAGE = env_choice("FTEC_MESSAGING_MEDIA_STORAGE", ("disabled",), "disabled")
+# Assistant engine: "disabled" (default) or "simulated" (test environment only). No external AI.
+FTEC_MESSAGING_AI_ENGINE = env_choice(
+    "FTEC_MESSAGING_AI_ENGINE", ("disabled", "simulated"), "disabled"
+)
+# Optional automation platform (n8n): the inbound endpoint is closed without a secret, and the
+# outbox is written only when a URL is set.
+FTEC_MESSAGING_AUTOMATION_SECRET = env_optional("FTEC_MESSAGING_AUTOMATION_SECRET") or ""
+FTEC_MESSAGING_AUTOMATION_URL = env_optional("FTEC_MESSAGING_AUTOMATION_URL") or ""
+# Owner activation gate (validation 2026-12-29): outside the test environment the Meta provider,
+# the Meta webhook and data-deletion endpoints and the automation endpoints stay closed until
+# this records the owner's activation approval (a reference such as "2027-01-15 owner prompt X"),
+# whatever the other switches say. Empty = not approved (OC-1..OC-15 open).
+FTEC_MESSAGING_ACTIVATION_APPROVAL = env_optional("FTEC_MESSAGING_ACTIVATION_APPROVAL") or ""
+# Erasure of a person's conversation content (Meta data-deletion request or a privacy request):
+# off until the owner decides B046/B025. Requests are still recorded and can be reviewed.
+FTEC_MESSAGING_ERASURE_ENABLED = env_bool("FTEC_MESSAGING_ERASURE_ENABLED", default=False)
+# 0 = keep message content (retention pending B025). >0: content of conversations closed for
+# longer than this many days is redacted (rows, times and delivery facts are kept).
+FTEC_MESSAGING_MESSAGE_RETENTION_DAYS = env_int("FTEC_MESSAGING_MESSAGE_RETENTION_DAYS", 0)
+
+# --- Shopify commerce (B049 / T037; 2026-12-30) --------------------------------------------
+# Nothing is live by default. Provider: "disabled" (default), "simulated" (test adapter, test
+# environment only) or "graphql" (Shopify GraphQL Admin API, read-only queries). Store client IDs
+# and secrets are read at call time from FTEC_SHOPIFY_CLIENT_ID_<REF> /
+# FTEC_SHOPIFY_CLIENT_SECRET_<REF> (and FTEC_SHOPIFY_CLIENT_SECRET_PREVIOUS_<REF> during a
+# rotation); never stored.
+FTEC_SHOPIFY_PROVIDER = env_choice(
+    "FTEC_SHOPIFY_PROVIDER", ("disabled", "simulated", "graphql"), "disabled"
+)
+# The webhook endpoint answers 404 unless this is on (and the store's own switch and secret).
+FTEC_SHOPIFY_WEBHOOKS_ENABLED = env_bool("FTEC_SHOPIFY_WEBHOOKS_ENABLED", default=False)
+# Import and reconciliation run only when this is on (and the store's own switch).
+FTEC_SHOPIFY_SYNC_ENABLED = env_bool("FTEC_SHOPIFY_SYNC_ENABLED", default=False)
+FTEC_SHOPIFY_API_VERSION = env_optional("FTEC_SHOPIFY_API_VERSION") or "2026-10"
+# Owner activation gate: outside the test environment nothing live opens until this records the
+# owner's activation approval (a reference such as "2027-01-20 owner prompt X"). Empty = no.
+FTEC_SHOPIFY_ACTIVATION_APPROVAL = env_optional("FTEC_SHOPIFY_ACTIVATION_APPROVAL") or ""
+# 0 = keep raw webhook payloads (retention pending B025, SH-3); >0: blank processed payloads
+# older than this many days.
+FTEC_SHOPIFY_PAYLOAD_RETENTION_DAYS = env_int("FTEC_SHOPIFY_PAYLOAD_RETENTION_DAYS", 0)
 
 # --- Customer directory (B038/T025 §7.6) ---------------------------------------------------
 # "local_crm": the interim directory in schema `crm`; "none": not configured (leads are kept
@@ -242,6 +320,11 @@ REST_FRAMEWORK = {
         "auth_account": env_optional("FTEC_AUTH_ACCOUNT_RATE") or "10/min",
         # Signed provider events (T025 §7.1): generous for a call centre, bounded against floods.
         "telephony_webhook": env_optional("FTEC_TELEPHONY_WEBHOOK_RATE") or "600/min",
+        # Meta webhooks and the optional automation (n8n) callback (T033).
+        "meta_webhook": env_optional("FTEC_META_WEBHOOK_RATE") or "600/min",
+        "automation_webhook": env_optional("FTEC_AUTOMATION_WEBHOOK_RATE") or "300/min",
+        # Shopify webhooks (T037).
+        "shopify_webhook": env_optional("FTEC_SHOPIFY_WEBHOOK_RATE") or "1200/min",
     },
     "NUM_PROXIES": FTEC_TRUSTED_PROXY_COUNT,  # defence in depth for any stock DRF throttle
 }
@@ -323,6 +406,48 @@ CELERY_BEAT_SCHEDULE = {
     "orders-expire": {
         "task": "orders.expire_due",
         "schedule": crontab(hour=0, minute=15),
+        "options": {"expires": 6 * 3600.0},
+    },
+    # Omnichannel conversations (T033/T036): retry failed webhook events, transient outbound
+    # failures and the automation outbox; refresh channel health; purge raw payloads past the
+    # retention period (no-op while FTEC_MESSAGING_RAW_PAYLOAD_RETENTION_DAYS = 0). Each does
+    # nothing before migration messaging.0001 is applied.
+    "messaging-retry": {
+        "task": "messaging.retry_due",
+        "schedule": 300.0,
+        "options": {"expires": 290.0},
+    },
+    "messaging-health": {
+        "task": "messaging.refresh_health",
+        "schedule": 600.0,
+        "options": {"expires": 590.0},
+    },
+    "messaging-purge-payloads": {
+        "task": "messaging.purge_payloads",
+        "schedule": crontab(hour=1, minute=30),
+        "options": {"expires": 6 * 3600.0},
+    },
+    # Shopify (B049 / T037): retry failed webhook events, reconcile every enabled store hourly,
+    # refresh store health, purge raw payloads past retention. Each does nothing while Shopify is
+    # disabled (provider, switches, activation approval) or before migration shopify.0001.
+    "shopify-retry": {
+        "task": "shopify.retry_due",
+        "schedule": 300.0,
+        "options": {"expires": 290.0},
+    },
+    "shopify-reconcile": {
+        "task": "shopify.reconcile_all",
+        "schedule": 3600.0,
+        "options": {"expires": 3000.0},
+    },
+    "shopify-health": {
+        "task": "shopify.refresh_health",
+        "schedule": 600.0,
+        "options": {"expires": 590.0},
+    },
+    "shopify-purge-payloads": {
+        "task": "shopify.purge_payloads",
+        "schedule": crontab(hour=1, minute=45),
         "options": {"expires": 6 * 3600.0},
     },
 }

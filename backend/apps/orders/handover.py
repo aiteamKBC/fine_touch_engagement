@@ -24,12 +24,25 @@ from apps.orders import permissions as p
 from apps.orders import vocabulary as v
 from apps.orders.models import Order, OrderEvent, Quotation, Reservation, ServiceCase
 
-KINDS = ("opportunities", "quotations", "reservations", "orders", "cases")
+# "conversations" (omnichannel, B045): moved by apps.messaging.services.transfer_open_conversations
+# once migration messaging.0001 is applied; skipped before that.
+KINDS = ("opportunities", "quotations", "reservations", "orders", "cases", "conversations")
+
+
+def _messaging_available() -> bool:
+    from apps.messaging import selectors as messaging
+
+    return messaging.available()
 
 
 def open_work(user_id) -> dict:
     """Counts of an employee's open work (for the handover screen and suspension)."""
     now = timezone.now()
+    conversations = 0
+    if _messaging_available():
+        from apps.messaging import selectors as messaging
+
+        conversations = messaging.open_count_of(user_id)
     follow_ups = Opportunity.objects.filter(
         owner_id=user_id,
         status=lv.OPEN,
@@ -53,6 +66,7 @@ def open_work(user_id) -> dict:
         "overdue_cases": ServiceCase.objects.filter(
             owner_id=user_id, status__in=v.CASE_UNRESOLVED, due_at__lt=now
         ).count(),
+        "conversations": conversations,
     }
 
 
@@ -115,6 +129,16 @@ def transfer(actor, *, from_user_id, to_user_id, kinds, reason: str, context=Non
                         },
                     )
             result[kind] = {"moved": len(rows), "skipped": []}
+        if "conversations" in kinds and _messaging_available():
+            from apps.messaging import services as messaging
+
+            result["conversations"] = messaging.transfer_open_conversations(
+                actor,
+                from_user_id=from_user_id,
+                to_user_id=to_user_id,
+                reason=reason,
+                context=context,
+            )
         audit.record(
             "orders.work_transferred",
             actor=actor,

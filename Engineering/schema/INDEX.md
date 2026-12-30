@@ -1,6 +1,6 @@
 # Schema Index — Entity Inventory, Master ERD and Traceability
 
-Part of the database documentation. Conventions and governance: [../database.md](../database.md). Last updated: 2026-12-27.
+Part of the database documentation. Conventions and governance: [../database.md](../database.md). Last updated: 2026-12-29 (omnichannel messaging design, B045–B048/T033–T036; earlier: 2026-12-27).
 
 **Status:** 🟢 Implemented · 🔵 Approved requirement (business need approved; table design still a proposal) · 🟡 Proposed · 🔴 Blocked.
 Only 🟢 tables exist (foundation, Phase 2 and Phase 3A, applied to the Fine Touch Neon database on 2026-12-12; the shared CRM in schema `crm`, applied on 2026-12-13, B035/T022; guest-checkout identity, lifecycle history, opportunities and call outcomes, applied on 2026-12-13, B036/T023). **No other table may be created until its governing BRD/TDR and its schema design are approved** in a later batch.
@@ -21,7 +21,9 @@ Only 🟢 tables exist (foundation, Phase 2 and Phase 3A, applied to the Fine To
 | [telephony-calls.md](./telephony-calls.md) | Queues, numbers, calls, callbacks | Queue, QueueMembership, PhoneNumber, Disposition, Call, CallEvent, CallLeg, CallbackTask | 🟢 Call, CallEvent (Phase 3A, simulated); rest Phase 3 pilot |
 | [presence.md](./presence.md) | Agent presence | AgentPresence, PresenceEvent | 🟢 Phase 3A |
 | [recordings-ai.md](./recordings-ai.md) | Recordings, transcription, AI analysis | Recording, Transcript, TranscriptSegment, CallAnalysis | Blocked |
-| [messaging.md](./messaging.md) | WhatsApp | Conversation, Message | Blocked |
+| [omnichannel-messaging.md](./omnichannel-messaging.md) | Omnichannel conversations (Messenger, Facebook comments, Instagram, WhatsApp), platform identities, consent, Lead Ads, attribution, advertising figures, AI suggestions, automation outbox, raw webhook events | ChannelAccount, WebhookEvent, Contact, Conversation, Message, ConversationNote, ConversationEvent, ConversationLink, ConsentRecord, MessageTemplate, LeadAdSubmission, Attribution, AdInsightDaily, AiSuggestion, AutomationDelivery, DataDeletionRequest | 🟡 prepared 2026-12-29, not applied (B045–B048/T033–T036) |
+| [shopify-commerce.md](./shopify-commerce.md) | Shopify commerce channel: store connections, webhook events, synchronisation runs, privacy requests, local copy of customers, products, orders, payments, fulfilments and abandoned checkouts | Store, WebhookEvent, SyncRun, PrivacyRequest; `src_shopify` Customer, Address, Product, Variant, Media, InventoryLevel, Order, OrderLine, Transaction, Refund, Fulfillment, AbandonedCheckout | 🟡 prepared 2026-12-30, not applied (B049/T037) |
+| [messaging.md](./messaging.md) | WhatsApp (earlier proposal) | Conversation, Message | ⚪ Superseded 2026-12-29 by omnichannel-messaging.md (T034) |
 | [followups-notifications-reporting.md](./followups-notifications-reporting.md) | Follow-ups, notifications, exports | FollowUpTask, Notification, ExportJob | Later phases |
 | [transactional-workflows.md](./transactional-workflows.md) | Cross-domain transaction design | — | Design (T020) |
 
@@ -34,6 +36,8 @@ Only 🟢 tables exist (foundation, Phase 2 and Phase 3A, applied to the Fine To
 | ⚪ Superseded | 2 | CallbackTask (replaced by Callback); CallLeg (legs are rows of `calls_call`) |
 | 🟡 Proposed | 8 | WorkingHours, Holiday, Disposition, Queue, QueueMembership, FollowUpTask, Notification, ExportJob |
 | 🔴 Blocked | 6 | PhoneNumber, Transcript, TranscriptSegment, CallAnalysis, Conversation, Message |
+
+**Count update (2026-12-29, omnichannel messaging, B045–B048/T034).** The blocked WhatsApp-only Conversation and Message (rows 28, 29) are ⚪ Superseded by a new design of the same tables (rows 28d, 28e). Sixteen `messaging_*` tables (rows 28a–28p) are 🟡 prepared locally, not applied (`messaging.0001`, `messaging.0002`; `leads.0005` alters only a CHECK constraint). The table above keeps its last full recount; with this change the blocked count falls by 2 (to 4) and the superseded count rises by 2. The native sales, B042 and B043 tables prepared since 2026-12-27 are counted in their own documents and not repeated here.
 
 **Count history and correction (2026-12-12).** The Stage B catalogue had 23 rows; some held two entities, giving 28; UserSession (B013) made 29. The review report of 2026-12-12 summarised them wrongly: it labelled the proposed group "16" while listing 18, and counted Call's blocked provider fields as a separate blocked entity ("10" instead of 9). The documents themselves listed 29 correctly. Phase 2 then implemented the 5 approved identity entities and added 3 required by approved decisions — PasswordReset (B012 manual recovery links), MfaDevice and MfaRecoveryCode (B014 mandatory Super Admin MFA) — giving 32. A mixed-status entity is counted once, under its table's status. Phase 3A (2026-12-12, T021) implemented Call, CallEvent, AgentPresence and PresenceEvent: 12 implemented, 11 proposed, 9 blocked (total unchanged at 32). Phase 4A (2026-12-13, B035/T022) replaced the proposed `customers_*` design with the shared CRM in schema `crm`: Customer (🟡→🟢), CustomerPhone (🟡, generalised into ContactPoint 🟢 for phones and e-mail), ExternalReference (🔴→🟢, its blocker answered by B035), plus new Address, IdempotencyRecord and CustomerEvent: 18 implemented, 9 proposed, 8 blocked (total 35). Phase 4A identity (2026-12-13, B036/T023) added LifecycleTransition (`crm`), Opportunity (`leads`) and CallOutcome (`calls`): 21 implemented, 9 proposed, 8 blocked (total 38). Disposition stays 🟡 (configurable KPI list, B031); the six lead-capture outcomes are a fixed vocabulary on CallOutcome. Phase 4B (2026-12-13, B037/T024) built ImportBatch, SourceFile, SourceRow, Sale and ReconciliationLine in schema `sales_history` (migration not applied): 21 implemented, 5 built, 9 proposed, 8 blocked (total 43).
 
@@ -75,8 +79,24 @@ Only 🟢 tables exist (foundation, Phase 2 and Phase 3A, applied to the Fine To
 | 25 | Transcript | `ai_insights_transcript` | ai_insights | 🔴 Blocked | B026, B016 · T013 | AI provider, location | [recordings-ai](./recordings-ai.md) |
 | 26 | TranscriptSegment | `ai_insights_transcriptsegment` | ai_insights | 🔴 Blocked | B026 · T013 | Same | [recordings-ai](./recordings-ai.md) |
 | 27 | CallAnalysis | `ai_insights_callanalysis` | ai_insights | 🔴 Blocked | B026 · T013 | Same | [recordings-ai](./recordings-ai.md) |
-| 28 | Conversation | `messaging_conversation` | messaging | 🔴 Blocked | B028, B017 | Scope, provider, budget | [messaging](./messaging.md) |
-| 29 | Message | `messaging_message` | messaging | 🔴 Blocked | B028 | Same | [messaging](./messaging.md) |
+| 28 | Conversation (WhatsApp-only proposal) | `messaging_conversation` | messaging | ⚪ Superseded 2026-12-29 by row 28d (same table name, new design, T034) | B028 | — | [messaging](./messaging.md) |
+| 29 | Message (WhatsApp-only proposal) | `messaging_message` | messaging | ⚪ Superseded 2026-12-29 by row 28e (same table name, new design, T034) | B028 | — | [messaging](./messaging.md) |
+| 28a | ChannelAccount | `messaging_channel_account` | messaging | 🟡 Prepared 2026-12-29, not applied | B045 · T033, T034 | Meta assets and access (OC-1) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28b | WebhookEvent (raw event store) | `messaging_webhook_event` | messaging | 🟡 Prepared 2026-12-29, not applied | B045 · T033 | Payload retention (B025, OC-4) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28c | Contact (platform identity) | `messaging_contact` | messaging | 🟡 Prepared 2026-12-29, not applied | B046 · T034, T030 | Linking policy (OC-8), real data (B016, OC-14) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28d | Conversation | `messaging_conversation` | messaging | 🟡 Prepared 2026-12-29, not applied | B045 · T034, T035 | Service targets and hours (OC-9) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28e | Message | `messaging_message` | messaging | 🟡 Prepared 2026-12-29, not applied | B045 · T033, T034 | Retention (B025), media storage (T012, OC-5) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28f | ConversationNote | `messaging_conversation_note` | messaging | 🟡 Prepared 2026-12-29, not applied | B045 · T034 | Retention (B025) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28g | ConversationEvent | `messaging_conversation_event` | messaging | 🟡 Prepared 2026-12-29, not applied | B045 · T035 | — | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28h | ConversationLink | `messaging_conversation_link` | messaging | 🟡 Prepared 2026-12-29, not applied | B045 · T034, T031 | — | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28i | ConsentRecord | `messaging_consent_record` | messaging | 🟡 Prepared 2026-12-29, not applied | B046 · T034 | Consent model (OC-7) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28j | MessageTemplate | `messaging_message_template` | messaging | 🟡 Prepared 2026-12-29, not applied | B045, B032 · T033 | Order notifications and templates (OC-13) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28k | LeadAdSubmission | `messaging_lead_ad_submission` | messaging | 🟡 Prepared 2026-12-29, not applied | B047 · T036 | Lead retention, App Review (OC-12) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28l | Attribution | `messaging_attribution` | messaging | 🟡 Prepared 2026-12-29, not applied | B047 · T036 | Attribution window and model (OC-15) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28m | AdInsightDaily | `messaging_ad_insight_daily` | messaging | 🟡 Prepared 2026-12-29, not applied | B047 · T036 | Insights access (OC-1) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28n | AiSuggestion | `messaging_ai_suggestion` | messaging | 🟡 Prepared 2026-12-29, not applied | B048, B026 · T013 | AI scope (OC-11) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28o | AutomationDelivery (n8n outbox) | `messaging_automation_delivery` | messaging | 🟡 Prepared 2026-12-29, not applied | B048, B029 · T033 | Existing bots and coexistence (OC-2) | [omnichannel-messaging](./omnichannel-messaging.md) |
+| 28p | DataDeletionRequest | `messaging_data_deletion_request` | messaging | 🟡 Prepared 2026-12-29, not applied | B046, B025 · T033 | Deletion procedure (B025) | [omnichannel-messaging](./omnichannel-messaging.md) |
 | 30 | FollowUpTask | `followups_followuptask` | followups | 🟡 Proposed | B029 | Engine (B029) | [followups-notifications-reporting](./followups-notifications-reporting.md) |
 | 31 | Notification | `notifications_notification` | notifications | 🟡 Proposed | B032 · T009 | Channels (B032) | [followups-notifications-reporting](./followups-notifications-reporting.md) |
 | 32 | ExportJob | `reporting_exportjob` | reporting | 🟡 Proposed | B031 · T010 | KPIs/exports (B031) | [followups-notifications-reporting](./followups-notifications-reporting.md) |
@@ -147,8 +167,11 @@ erDiagram
   TRANSCRIPT ||--|{ TRANSCRIPT_SEGMENT : "turns [BLOCKED B026]"
   TRANSCRIPT ||--o| CALL_ANALYSIS : "analysed [BLOCKED B026]"
   %% messaging
-  CUSTOMER ||--o{ CONVERSATION : "WhatsApp [BLOCKED B028]"
-  CONVERSATION ||--o{ MESSAGE : "contains [BLOCKED B028]"
+  CUSTOMER |o--o{ CONTACT : "platform identity [PREP T034]"
+  CONTACT ||--o{ CONVERSATION : "thread [PREP T034]"
+  CONVERSATION ||--o{ MESSAGE : "contains [PREP T034]"
+  USER |o--o{ CONVERSATION : "assigned [PREP T035]"
+  OPPORTUNITY |o--o{ LEAD_AD_SUBMISSION : "lead ad [PREP T036]"
   %% followups / notifications / reporting
   CUSTOMER ||--o{ FOLLOW_UP_TASK : "follow-up [PROP B029]"
   USER ||--o{ FOLLOW_UP_TASK : "owner [PROP B029]"
@@ -352,9 +375,19 @@ erDiagram
     uuid id PK
     uuid transcript_id FK "UNIQUE"
   }
-  CONVERSATION {
-    uuid id PK
+  CONTACT {
+    uuid id PK "messaging_contact"
+    varchar scoped_id
     uuid customer_id FK
+  }
+  CONVERSATION {
+    uuid id PK "messaging_conversation"
+    uuid contact_id FK
+    uuid assigned_to_id FK
+  }
+  LEAD_AD_SUBMISSION {
+    uuid id PK "messaging_lead_ad_submission"
+    varchar leadgen_id UK
   }
   MESSAGE {
     uuid id PK
@@ -392,7 +425,7 @@ erDiagram
 | presence | AgentPresence, PresenceEvent |
 | recordings | Recording |
 | ai_insights | Transcript, TranscriptSegment, CallAnalysis |
-| messaging | Conversation, Message |
+| messaging | ChannelAccount, WebhookEvent, Contact, Conversation, Message, ConversationNote, ConversationEvent, ConversationLink, ConsentRecord, MessageTemplate, LeadAdSubmission, Attribution, AdInsightDaily, AiSuggestion, AutomationDelivery, DataDeletionRequest (🟡 prepared 2026-12-29) |
 | followups | FollowUpTask |
 | notifications | Notification |
 | reporting | ExportJob |
@@ -423,7 +456,8 @@ The **foundation ERD** (implemented) is in [foundation.md §2](./foundation.md#2
 | B031 Reporting | T008, T010 | Disposition, ExportJob | telephony-calls, followups-notifications-reporting | — 🟡 |
 | B024 Recording, B025 Retention, B016 Hosting | T012 | Recording | recordings-ai | — 🔴 |
 | B026 AI | T013 | Transcript, TranscriptSegment, CallAnalysis | recordings-ai | — 🔴 |
-| B028 WhatsApp | — | Conversation, Message | messaging | — 🔴 |
+| B028 WhatsApp (superseded design) | — | Conversation, Message | messaging | — ⚪ superseded 2026-12-29 |
+| B045 Omnichannel inbox, B046 Identity and consent, B047 Lead Ads and attribution, B048 Automation and AI (B028 revised, B029 revised) | T033, T034, T035, T036, T013 | ChannelAccount, WebhookEvent, Contact, Conversation, Message, ConversationNote, ConversationEvent, ConversationLink, ConsentRecord, MessageTemplate, LeadAdSubmission, Attribution, AdInsightDaily, AiSuggestion, AutomationDelivery, DataDeletionRequest; Opportunity source channels | omnichannel-messaging | `apps/messaging` · `messaging/0001`, `messaging/0002`, `leads/0005` 🟡 prepared 2026-12-29, not applied |
 | B029 Follow-ups | T010 | FollowUpTask | followups-notifications-reporting | — 🟡 |
 | B032 Notifications | T009 | Notification | followups-notifications-reporting | — 🟡 |
 | B034 Cloud-first | T006, T015, T016 | (all; Neon hosting of the schema) | ../database.md | `config/settings/*`, `config/env.py` 🟢 |

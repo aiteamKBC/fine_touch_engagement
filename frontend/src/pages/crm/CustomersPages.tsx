@@ -62,6 +62,7 @@ import {
 import { Incomplete } from "../../features/crm/finance";
 import {
   CustomerActivity,
+  CustomerCheckouts,
   CustomerCalls,
   CustomerOrders,
   CustomerPayments,
@@ -80,6 +81,7 @@ import {
 import { WebsiteAccounts } from "../../features/crm/WebsiteAccounts";
 import { type CustomerBrief, identifyPhone } from "../../features/orders/workspace";
 import { unrecognised } from "../../lib/labels";
+import { CustomerConversations, INBOX_READERS } from "../../features/messaging/components";
 import { ExportButtons } from "../../features/crm/ExportButtons";
 import {
   CustomerInteractions,
@@ -606,6 +608,9 @@ export function CustomerDetailView({
       ? [{ key: "quotes" as const, label: t("crm.customer360.tabs.quotes") }]
       : []),
     { key: "calls", label: t("crm.customer360.tabs.calls") },
+    ...(INBOX_READERS.some(can)
+      ? [{ key: "conversations" as const, label: t("messaging.customer360.tab") }]
+      : []),
     { key: "activity", label: t("crm.customer360.tabs.activity") },
   ];
   const select = (next: CustomerTab) => {
@@ -634,7 +639,12 @@ export function CustomerDetailView({
           <CustomerSalesDesk customerId={customerId} active={data.customer.status === "active"} />
         );
       case "orders":
-        return <CustomerOrders customerId={customerId} showSales={showSales} />;
+        return (
+          <div className="space-y-8">
+            <CustomerOrders customerId={customerId} showSales={showSales} />
+            <CustomerCheckouts customerId={customerId} showAmounts={showSales} />
+          </div>
+        );
       case "payments":
         return <CustomerPayments customerId={customerId} />;
       case "contacts":
@@ -662,6 +672,8 @@ export function CustomerDetailView({
             }
           />
         );
+      case "conversations":
+        return <CustomerConversations customerId={customerId} />;
       case "notes":
         return (
           <CustomerNotes

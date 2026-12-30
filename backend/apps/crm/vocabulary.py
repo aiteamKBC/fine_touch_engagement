@@ -48,6 +48,9 @@ SOURCE_SYSTEMS = (SOURCE_ENGAGEMENT_CENTER, SOURCE_ECOMMERCE, SOURCE_HISTORICAL_
 SOURCE_KENT_WNL = "kent_wnl"  # Kent WNL, 3D storefront (FTEC_ECOMMERCE_DATABASE_URL)
 SOURCE_KENT_FINE_TOUCH = "kent_fine_touch"  # Kent Fine Touch, 2D storefront (FTEC_PRODUCTS_…)
 SALES_CHANNELS = (SOURCE_KENT_WNL, SOURCE_KENT_FINE_TOUCH)
+# Shopify stores (B049 / T037): one sales channel registered by crm.0011 (inactive until a store
+# is activated). Not part of SOURCE_REGISTRY (the frozen crm.0006 seed).
+SOURCE_SHOPIFY = "shopify"
 
 # Registry kinds. Only `sales_channel` rows appear in the Global Channel Selector.
 KIND_INTERNAL = "internal"

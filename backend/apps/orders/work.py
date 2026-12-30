@@ -35,6 +35,14 @@ VIEW_OPERATIONS = "calls.view_operations"
 VIEW_SALES = "business.view_sales"
 VIEW_QUOTES = "business.view_quotes"
 REVIEW_DATA = "business.review_data"
+HANDLE_CONVERSATIONS = "messaging.handle_conversations"
+
+
+def _messaging_available() -> bool:
+    """Omnichannel conversations exist only once migration messaging.0001 is applied."""
+    from apps.messaging import selectors as messaging
+
+    return messaging.available()
 
 
 def _day_bounds(now):
@@ -140,7 +148,12 @@ def my_work(user) -> dict:
         "finance": None,
         "review": None,
         "team": None,
+        "conversations": None,
     }
+    if user.has_perm(HANDLE_CONVERSATIONS) and _messaging_available():
+        from apps.messaging import selectors as messaging
+
+        result["conversations"] = messaging.my_work_counts(user, now)
     if user.has_perm(HANDLE_CALLS):
         from apps.calls import callbacks
 
@@ -209,6 +222,7 @@ def team_workload() -> dict:
         ("orders", "manage_orders"),
         ("orders", "manage_cases"),
         ("calls", "handle_calls"),
+        ("messaging", "handle_conversations"),
     ):
         ids.update(active_users_with_permission(app_label, codename).values_list("pk", flat=True))
     people = list(User.objects.filter(pk__in=ids).order_by("full_name"))
@@ -284,6 +298,12 @@ def team_workload() -> dict:
         ("cases_overdue", cases),
         ("payments_awaiting_verification", payments),
     )
+    messaging_ready = _messaging_available()
+    conversations: dict = {}
+    if messaging_ready:
+        from apps.messaging import selectors as messaging
+
+        conversations = messaging.open_counts_by_assignee(ids)
     employees = []
     for person in people:
         row = {"employee": c.person(person)}
@@ -292,8 +312,14 @@ def team_workload() -> dict:
         row["open_items"] = sum(
             row[k] for k in ("opportunities", "quotations", "reservations", "orders", "cases")
         )
+        # Omnichannel (B045): open and pending conversations; not part of open_items.
+        row["conversations_open"] = int(conversations.get(person.pk) or 0)
         employees.append(row)
-    return {"generated_at": now, "employees": employees}
+    return {
+        "generated_at": now,
+        "employees": employees,
+        "conversations_unassigned": messaging.unassigned_count() if messaging_ready else None,
+    }
 
 
 # --- financial queues -----------------------------------------------------------------------------

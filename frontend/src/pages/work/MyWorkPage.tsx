@@ -11,6 +11,8 @@ import { Link } from "react-router";
 
 import { Badge, Card, ErrorAlert, PageHeader, Spinner } from "../../components/ui";
 import { useSession } from "../../features/auth/api";
+import { useMyStats } from "../../features/messaging/api";
+import { useDuration } from "../../features/messaging/components";
 import { useMyWork, type MyWork } from "../../features/work/api";
 
 type Tone = "urgent" | "attention" | "normal";
@@ -63,7 +65,17 @@ function needsAction(items: Item[]) {
   return items.reduce((sum, item) => sum + (item.tone === "urgent" ? item.count : 0), 0);
 }
 
-function Section({ title, hint, items }: { title: string; hint?: ReactNode; items: Item[] }) {
+function Section({
+  title,
+  hint,
+  items,
+  footer,
+}: {
+  title: string;
+  hint?: ReactNode;
+  items: Item[];
+  footer?: ReactNode;
+}) {
   const { t } = useTranslation();
   if (items.length === 0) return null;
   const urgent = needsAction(items);
@@ -81,6 +93,7 @@ function Section({ title, hint, items }: { title: string; hint?: ReactNode; item
           <WorkTile key={item.key} item={item} />
         ))}
       </div>
+      {footer}
     </Card>
   );
 }
@@ -92,7 +105,8 @@ function urgentTotal(data: MyWork) {
     (data.sales?.quotations.past ?? 0) +
     (data.sales?.reservations.past ?? 0) +
     (data.sales?.orders.delivery_overdue ?? 0) +
-    (data.cases?.overdue ?? 0)
+    (data.cases?.overdue ?? 0) +
+    (data.conversations?.over_target ?? 0)
   );
 }
 
@@ -105,8 +119,46 @@ export function MyWorkPage() {
   const data = work.data;
   const canSell = perms.includes("orders.manage_orders");
 
-  const sections: { key: string; title: string; hint?: string; items: Item[] }[] = [];
+  const handlesConversations = perms.includes("messaging.handle_conversations");
+  const sections: {
+    key: string;
+    title: string;
+    hint?: string;
+    items: Item[];
+    footer?: ReactNode;
+  }[] = [];
   if (data) {
+    if (data.conversations) {
+      const c = data.conversations;
+      sections.push({
+        key: "conversations",
+        title: t("myWork.conversations.title"),
+        hint: t("myWork.conversations.hint"),
+        items: [
+          {
+            key: "conversations-over-target",
+            label: t("myWork.conversations.overTarget"),
+            count: c.over_target,
+            to: "/inbox?awaiting=1",
+            tone: "urgent",
+          },
+          {
+            key: "conversations-awaiting",
+            label: t("myWork.conversations.awaiting"),
+            count: c.awaiting_reply,
+            to: "/inbox?awaiting=1",
+            tone: "attention",
+          },
+          {
+            key: "conversations-open",
+            label: t("myWork.conversations.open"),
+            count: c.open,
+            to: "/inbox",
+          },
+        ],
+        footer: handlesConversations ? <MyConversationStats /> : undefined,
+      });
+    }
     const telephonyOn = data.telephony?.configured === true;
     if (data.follow_ups) {
       sections.push({
@@ -434,9 +486,28 @@ export function MyWorkPage() {
             title={section.title}
             hint={section.hint}
             items={section.items}
+            footer={section.footer}
           />
         ))
       )}
     </div>
+  );
+}
+
+/** The employee's own reply figures (server's default period; shown only when available). */
+function MyConversationStats() {
+  const { t } = useTranslation();
+  const duration = useDuration();
+  const stats = useMyStats({});
+  if (!stats.data) return null;
+  const pct = stats.data.within_target_pct;
+  return (
+    <p className="ui-hint mt-2.5" data-testid="my-conversation-stats">
+      {t("myWork.conversations.stats", {
+        replied: stats.data.replied_conversations,
+        response: duration(stats.data.avg_first_response_seconds),
+        within: pct === null ? "—" : `${Math.round(pct)}%`,
+      })}
+    </p>
   );
 }

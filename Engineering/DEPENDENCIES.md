@@ -1,6 +1,6 @@
 # Dependency and Version Matrix
 
-Supports [T001](../TDR/T001-technology-stack-and-pinned-versions.md) (**Accepted 2026-12-12; installed and verified in Stage B**). Last updated: 2026-12-12.
+Supports [T001](../TDR/T001-technology-stack-and-pinned-versions.md) (**Accepted 2026-12-12; installed and verified in Stage B**). Last updated: 2026-12-30 (Shopify commerce: no new dependency). Earlier: 2026-12-29 (omnichannel messaging: no new dependency). Earlier: 2026-12-12.
 
 ## 1. Runtimes and services (installed and verified)
 | Component | Version | Source / evidence |
@@ -30,6 +30,10 @@ Full transitive lock: `backend/requirements/base.txt`. `pip check`: *No broken r
 
 **Deferred (approved for a future phase):** `django-axes`, `drf-spectacular`.
 **Deliberately not used:** `django-environ` (stdlib helper `config/env.py`), `django-celery-results`, `django-cors-headers` (same origin), `pytest-django` (Django runner).
+
+**Shopify commerce (2026-12-30, [T037](../TDR/T037-shopify-commerce-integration-architecture.md)): no new dependency, backend or frontend.** GraphQL Admin API calls use the standard library (`urllib.request`, `json`); webhook signatures use `hmac`, `hashlib` and `base64`; no Shopify SDK or HTTP client library was added.
+
+**Omnichannel messaging (2026-12-29, [T033](../TDR/T033-meta-integration-boundary.md)): no new dependency, backend or frontend.** Meta Graph API calls use the standard library (`urllib.request`, `json`); webhook and automation signatures use `hmac` and `hashlib`; no Meta SDK, HTTP client library, AI SDK or n8n client was added. Any future dependency (for example an official SDK or a media-processing library) needs a TDR entry and owner approval (AGENTS.md §2).
 
 ## 3. Frontend: exact pins (`frontend/package.json`, lock `package-lock.json`)
 `npm install`: 328 packages audited, **0 vulnerabilities**. No prerelease versions. Only unmet entries in `npm ls` are optional binaries for other platforms (Tailwind oxide).

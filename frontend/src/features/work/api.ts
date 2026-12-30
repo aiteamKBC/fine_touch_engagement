@@ -51,6 +51,12 @@ export const myWorkSchema = z.object({
     .nullable(),
   payments: z.object({ recorded_awaiting_verification: count }).nullable(),
   cases: z.object({ unresolved: count, overdue: count, urgent: count }).nullable(),
+  /** Social and messaging conversations of the employee (absent before the inbox is set up). */
+  conversations: z
+    .object({ open: count, awaiting_reply: count, over_target: count })
+    .nullable()
+    .optional()
+    .default(null),
   finance: z
     .object({
       native_payments: count,
@@ -123,13 +129,20 @@ export const workloadRowSchema = z.object({
   cases_overdue: count,
   payments_awaiting_verification: count,
   open_items: count,
+  /** Open and waiting conversations of the employee (absent before the inbox is set up). */
+  conversations_open: z.number().int().nullable().optional().default(null),
 });
 export type WorkloadRow = z.infer<typeof workloadRowSchema>;
 
 export function fetchTeamWorkload() {
   return requestJson(
     "/api/v1/crm/work/team/",
-    z.object({ generated_at: z.string(), employees: z.array(workloadRowSchema) }),
+    z.object({
+      generated_at: z.string(),
+      employees: z.array(workloadRowSchema),
+      /** Conversations nobody is responsible for yet (absent before the inbox is set up). */
+      conversations_unassigned: z.number().int().nullable().optional().default(null),
+    }),
   );
 }
 

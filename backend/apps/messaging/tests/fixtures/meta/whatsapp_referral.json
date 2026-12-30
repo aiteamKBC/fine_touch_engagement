@@ -1,0 +1,49 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "WABA_7001",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "15550009999",
+              "phone_number_id": "PNID_7101"
+            },
+            "contacts": [
+              {
+                "profile": {
+                  "name": "Ad Visitor"
+                },
+                "wa_id": "15550002222"
+              }
+            ],
+            "messages": [
+              {
+                "from": "15550002222",
+                "id": "wamid.REF0005",
+                "timestamp": "1767000240",
+                "type": "text",
+                "text": {
+                  "body": "Details please"
+                },
+                "referral": {
+                  "source_url": "https://fb.me/synthetic",
+                  "source_id": "AD_3002",
+                  "source_type": "ad",
+                  "headline": "Sofa sale",
+                  "body": "Up to 20%",
+                  "media_type": "image",
+                  "image_url": "https://example.com/sofa.jpg",
+                  "ctwa_clid": "CTWA_CLID_SYNTH_1"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

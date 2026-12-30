@@ -166,7 +166,36 @@ _QUERIES = (
         "SELECT id::text, coalesce(name, ''), coalesce(phone, ''), coalesce(email, '')"
         " FROM src_kent_wnl.quote_request WHERE sync_deleted_at IS NULL ORDER BY created_at NULLS LAST, id",
     ),
+    # Shopify (B049 / T037 §5.6): customers of every connected store, and the contacts of guest
+    # orders or of orders whose customer is not (or no longer) in the copy. Redacted people are
+    # never resolved. External IDs are store-qualified ("<store_ref>:<id>").
+    (
+        "shopify",
+        "customer_account",
+        "customer_account",
+        "SELECT key, concat_ws(' ', nullif(btrim(first_name), ''), nullif(btrim(last_name), '')),"
+        " coalesce(phone, ''), coalesce(email, '') FROM src_shopify.customer"
+        " WHERE removed_at IS NULL AND redacted_at IS NULL ORDER BY source_created_at NULLS LAST, key",
+    ),
+    (
+        "shopify",
+        "order_contact",
+        "order",
+        "SELECT o.key, coalesce(o.contact_name, ''), coalesce(o.contact_phone, ''),"
+        " coalesce(o.contact_email, '') FROM src_shopify.\"order\" o"
+        " WHERE o.redacted_at IS NULL AND (o.customer_key = '' OR NOT EXISTS ("
+        "   SELECT 1 FROM src_shopify.customer c WHERE c.key = o.customer_key"
+        "      AND c.removed_at IS NULL AND c.redacted_at IS NULL))"
+        " ORDER BY o.source_created_at NULLS LAST, o.key",
+    ),
 )
+# Sources resolved only when asked for by name (`resolve("shopify")` from apps.shopify): the
+# website cycles (channel None) never read them, so their schedules and outcomes are unchanged.
+EXPLICIT_ONLY = frozenset({"shopify"})
+
+
+def _selected(code: str, channel: str | None) -> bool:
+    return code == channel if channel else code not in EXPLICIT_ONLY
 
 
 def pending_identities(channel: str | None = None) -> list[Identity]:
@@ -186,7 +215,7 @@ def pending_identities(channel: str | None = None) -> list[Identity]:
     result: list[Identity] = []
     with connection.cursor() as cur:
         for code, ref_type, entity, sql in _QUERIES:
-            if channel and code != channel:
+            if not _selected(code, channel):
                 continue
             cur.execute(sql)
             for ext_id, name, phone, email in cur.fetchall():
@@ -473,14 +502,44 @@ def _live_identities(channel: str | None) -> dict[tuple, Identity]:
     found = {}
     with connection.cursor() as cur:
         for code, ref_type, entity, sql in _QUERIES:
-            if channel and code != channel:
+            if not _selected(code, channel):
                 continue
             cur.execute(sql)
-            for ext_id, name, phone, email, local in cur.fetchall():
+            # Four columns, as in `pending_identities` (B042 removed the former test-sign column;
+            # the five-column unpack left here made every change detection fail, which skipped
+            # the lifecycle evaluation after each website cycle; fixed 2026-12-30).
+            for ext_id, name, phone, email in cur.fetchall():
                 found[(code, ref_type, ext_id)] = Identity(
-                    code, ref_type, ext_id, entity, name or "", phone, email, bool(local)
+                    code, ref_type, ext_id, entity, name or "", phone, email
                 )
     return found
+
+
+def live_identities(channel: str) -> dict[tuple, Identity]:
+    """Current identities of one source keyed by (source, reference type, external ID), for
+    sources that keep their own change baselines (Shopify, B049 SH-9)."""
+    return _live_identities(channel)
+
+
+def assess_changes(identity: Identity, customer_id, fields: list[str]) -> list[dict]:
+    """The conflict facts of a changed linked identity under the channel rules (C1): one entry per
+    changed field with its rule (`channel_<field>_changed`, or `..._on_other_customer` when the new
+    phone or email belongs to another active customer) and the CRM and source value hashes.
+    Nothing is applied: the CRM record is never rewritten from a source."""
+    current = identity_hashes(identity)
+    crm = _crm_hashes(customer_id)
+    facts = []
+    for field_name in fields:
+        other = field_name != "name" and _owned_by_other(identity, field_name, customer_id)
+        facts.append(
+            {
+                "field_name": field_name,
+                "rule": change_rule(field_name, other),
+                "crm_hash": crm[field_name],
+                "source_hash": current[field_name],
+            }
+        )
+    return facts
 
 
 def _mirror_row_state(system: str, ref_type: str, external_id: str) -> str:
@@ -573,7 +632,9 @@ def baselines_installed() -> bool:
 
 
 def save_baseline(identity: Identity, customer_id) -> None:
-    if not baselines_installed():
+    # Baselines belong to the website channels' `sync.source` rows; explicitly resolved sources
+    # (Shopify, B049) have none, so they keep no baseline (T037 §5.6).
+    if identity.channel in EXPLICIT_ONLY or not baselines_installed():
         return
     hashes = identity_hashes(identity)
     IdentityBaseline.objects.update_or_create(

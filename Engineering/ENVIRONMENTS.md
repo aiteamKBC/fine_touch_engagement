@@ -9,7 +9,7 @@ Governed by:
 
 Replaces the former `LOCAL_DEVELOPMENT.md` (local-first; superseded 2026-12-12).
 
-Last updated: 2026-12-14 (production settings and VPS deployment preparation)
+Last updated: 2026-12-30 (Shopify variables, all off; B049 validation database exception; B049, T037). Earlier: 2026-12-29 (omnichannel messaging variables, all live switches off; B045–B048, T033). Earlier: 2026-12-14 (production settings and VPS deployment preparation)
 
 > **Cloud-first.** Shared cloud services are the normal workflow. Developer machines are for editing, documentation, Git and review. They do not need to run PostgreSQL, Redis, Celery, Django or a frontend dev server.
 >
@@ -79,6 +79,52 @@ Template with placeholders: [`.env.example`](../.env.example). Real values live 
 | `FTEC_ECOMMERCE_DATABASE_URL` (Kent WNL), `FTEC_PRODUCTS_DATABASE_URL` (Kent Fine Touch) | unset | **Secret.** Existing owner connections of the channel databases. Used only by the explicitly confirmed one-time snapshot (`channel_sync snapshot --one-time-existing-connection --confirm`, authorised 2026-12-15) inside READ ONLY transactions; never written to. Replace with the reader logins above. |
 | `FTEC_ORDERS_DISCOUNT_LIMIT_PERCENT` | `0` | Whole number 0–100 (outside that range start-up fails). Share of a native quotation's, reservation's or order's list value that discounts and agreed prices below the catalogue price may remove together ([B041](../BRDs/B041-native-engagement-center-sales-quotations-orders-payments-and-service.md) BD-5, 2026-12-27). `0` = no reduction by anyone. Set a higher value only with the owner's approved figure (decision BD-5a). |
 
+**Shopify variables (2026-12-30, [T037](../TDR/T037-shopify-commerce-integration-architecture.md); implemented locally, not deployed).** All optional and **all off by default**. Turning any on in a shared or production environment needs the owner's activation approval ([shopify-setup.md](./integration/shopify-setup.md)). Secrets go only in the server's secret store; none is set today.
+
+| Variable | Default | Allowed values / rules |
+|---|---|---|
+| `FTEC_SHOPIFY_PROVIDER` | `disabled` | `disabled`, `simulated` (test environment only; refused elsewhere), `graphql` (refused without `FTEC_SHOPIFY_ACTIVATION_APPROVAL`) |
+| `FTEC_SHOPIFY_ACTIVATION_APPROVAL` | `""` | Owner approval reference. Empty: no store can be switched on, webhooks answer 404, no synchronisation |
+| `FTEC_SHOPIFY_WEBHOOKS_ENABLED` | `false` | Global webhook switch |
+| `FTEC_SHOPIFY_SYNC_ENABLED` | `false` | Global import and reconciliation switch |
+| `FTEC_SHOPIFY_API_VERSION` | `2026-10` | GraphQL Admin API version |
+| `FTEC_SHOPIFY_PAYLOAD_RETENTION_DAYS` | `0` | `0` = keep payloads (B025 open) |
+| `FTEC_SHOPIFY_WEBHOOK_RATE` | `1200/min` | Webhook throttle |
+| `FTEC_SHOPIFY_CLIENT_ID_<REF>`, `FTEC_SHOPIFY_CLIENT_SECRET_<REF>`, `FTEC_SHOPIFY_CLIENT_SECRET_PREVIOUS_<REF>` | unset | **Secrets**, one set per store, named by the store's credential reference; read at call time, never stored or logged |
+
+Celery Beat entries (inactive while the switches are off): `shopify-retry` (5 min), `shopify-reconcile` (hourly), `shopify-health` (10 min), `shopify-purge-payloads` (daily 01:45).
+
+**Omnichannel messaging variables (2026-12-29, [T033](../TDR/T033-meta-integration-boundary.md)–[T036](../TDR/T036-attribution-and-marketing-data.md); implemented locally, not deployed).** All optional. **Every live switch is off by default**, and turning any of them on in a shared or production environment needs the owner's approval at the matching gate of [omnichannel-meta-setup.md](./integration/omnichannel-meta-setup.md). Secrets go only in the git-ignored `.env` or the server's secret store; none is set today.
+
+| Variable | Default | Allowed values / rules |
+|---|---|---|
+| `FTEC_MESSAGING_PROVIDER` | `disabled` | `disabled` (refuses every send, thread-control, lead fetch and insight import), `simulated` (deterministic, no network; **refused in every environment except `test`**, ImproperlyConfigured), `meta` (Graph API; unverified against Meta; only after activation approval) |
+| `FTEC_MESSAGING_WEBHOOKS_ENABLED` | `false` | When false (or the app secret or verify token is unset) the Meta webhook and data-deletion endpoints answer 404 |
+| `FTEC_MESSAGING_LIVE_SENDING` | `false` | Global kill switch: the Meta adapter refuses to send unless true **and** the channel account's sending switch is on |
+| `FTEC_META_APP_SECRET` | unset | **Secret.** Verifies `X-Hub-Signature-256` and the data-deletion `signed_request` |
+| `FTEC_META_WEBHOOK_VERIFY_TOKEN` | unset | **Secret.** Compared with `hub.verify_token` in the GET handshake |
+| `FTEC_META_TOKEN_<CREDENTIAL_REF>` | unset | **Secret.** One per channel account, named by its `credential_ref` (upper-case); read at call time, never stored in the database |
+| `FTEC_META_APP_ID` | `""` | The CRM Meta app's id. Messenger and Instagram echoes with this `app_id` are the CRM's own sends and are skipped before processing; echoes from other apps (for example the existing bots) are recorded as automation messages. Not a secret |
+| `FTEC_META_GRAPH_VERSION` | `v27.0` | Graph API version; confirm it is current at activation |
+| `FTEC_META_HUMAN_AGENT_TAG_APPROVED` | `false` | Set true only after Meta approves the human-agent tag for the CRM app |
+| `FTEC_META_LEADS_RETRIEVAL_APPROVED` | `false` | Set true only after `leads_retrieval` is approved; until then submissions stay "retrieval not approved" |
+| `FTEC_MESSAGING_AUTO_ASSIGN` | `true` | Automatic assignment of new conversations (T035) |
+| `FTEC_MESSAGING_MAX_OPEN_PER_AGENT` | `25` | Interim capacity (OC-9) |
+| `FTEC_MESSAGING_FIRST_RESPONSE_TARGET_MINUTES` | `15` | Interim target, calendar minutes (OC-9) |
+| `FTEC_MESSAGING_ATTRIBUTION_WINDOW_DAYS` | `30` | Interim attribution window (OC-15) |
+| `FTEC_MESSAGING_RAW_PAYLOAD_RETENTION_DAYS` | `0` | `0` = keep raw payloads (B025 open); the daily purge is a no-op |
+| `FTEC_MESSAGING_MEDIA_STORAGE` | `disabled` | Only `disabled` is accepted (T012 open) |
+| `FTEC_MESSAGING_AI_ENGINE` | `disabled` | `disabled` or `simulated` (works only in `test`). No external engine exists (B026) |
+| `FTEC_MESSAGING_AUTOMATION_SECRET` | unset | **Secret.** Enables the signed n8n automation endpoint; unset = 404 |
+| `FTEC_MESSAGING_AUTOMATION_URL` | unset | Where the CRM outbox would deliver identifier-only events to n8n; unset = no outbox rows are created |
+| `FTEC_MESSAGING_ACTIVATION_APPROVAL` | unset | **Owner activation gate (added 2026-12-29).** Outside `test`, the Meta provider, the Meta webhook and data-deletion endpoints, and the automation endpoint and outbox stay closed while this is unset, whatever the other switches say. Set it only to the reference of the owner's written activation approval (for example `2027-01-15 owner prompt "…"`) |
+| `FTEC_MESSAGING_ERASURE_ENABLED` | `false` | Erasure of a person's conversation content (B046/B025 open). Off = requests are recorded and reviewed, and erasure answers 409 `erasure_not_approved` |
+| `FTEC_MESSAGING_MESSAGE_RETENTION_DAYS` | `0` | `0` = keep message content (B025 open). `> 0` redacts the content of conversations closed longer than this, in the daily purge |
+
+Throttle scopes: `meta_webhook` (`FTEC_META_WEBHOOK_RATE`, 600/min), `automation_webhook` (`FTEC_AUTOMATION_WEBHOOK_RATE`, 300/min). Celery Beat entries: `messaging-retry` (`messaging.retry_due`, every 5 min), `messaging-health` (`messaging.refresh_health`, every 10 min), `messaging-purge-payloads` (daily at 01:30). Every task is a no-op until `messaging.0001` is applied. `FTEC_ENVIRONMENT` is not an environment variable: it is fixed by the settings module (`development`, `production`, `test`).
+
+**Shared database.** `config.settings.development` points at the primary Neon database, which is also production (B034). The simulated provider and AI engine are therefore refused in every environment except `test`. `manage.py messaging_simulate` additionally needs `FTEC_TEST_DATABASE_CONFIGURED` and provider `simulated`, so it is BLOCKED until an isolated database exists.
+
 **Central CRM synchronisation (2026-12-15).** `manage.py channel_sync status|snapshot|identities|suggest-products|run|reconcile|enable|disable` ([central-crm-synchronization.md §10a](./integration/central-crm-synchronization.md)). Read-only on the channel databases; the worker tasks need cloud Redis and a Linux Celery host (T010). **2026-12-16:** capture installed on both channels; both channels `live` with verified capture and starting positions set; no continuous worker runs (cloud Redis and a Linux Celery host are still missing), so consumption happens only when an operator runs `channel_sync run --once` or a bounded `--interval` session. **2026-12-18:** the owner confirmed that Redis and a Celery worker run on the production server; continuous scheduling there is not verified and both sources stay `enabled = false` ([checkpoint](./integration/central-crm-production-sync-checkpoint.md)).
 
 **Production checks (2026-12-14).** With `config.settings.production`, DEBUG is off and cookies are HTTPS-only regardless of variables. System checks add: `core.E004` (explicit `DJANGO_ALLOWED_HOSTS`), `core.E005` (`https://` CSRF origins), `core.E006` (recording storage must stay `disabled` until B016), `core.W003` (`FTEC_TRUSTED_PROXY_COUNT` 0 behind nginx); `core.E002` (MFA key) applies as in development; `core.W002` no longer warns for a Redis on loopback. With Redis configured, the Django cache moves to Redis so throttling, telephony status and maintenance locks are shared by Daphne, the worker and beat.
@@ -138,6 +184,19 @@ npm run typecheck && npm run lint && npm run format:check && npm test && npm run
 ```
 - Tag `cloud` marks tests that need the isolated test database. Redis round-trip tests are skipped with a `BLOCKED` reason unless `FTEC_TEST_REDIS_URL` is set.
 - **Windows note:** run Vitest from PowerShell or cmd. Under Git Bash a lower-case drive letter (`d:`) can make Vitest load twice and fail with "failed to find the current suite".
+- **Omnichannel validation database (owner-approved one-off exception, 2026-12-29).** The owner prompt "B045–B048 — Final Validation & Release Readiness" asked for a disposable isolated database. The owner then chose a local Docker PostgreSQL. It is a one-time exception to cloud-first (B034) for that validation only and is not a standing environment.
+  - **Container:** one new disposable container, `ftec-omni-validate` (`postgres:18.7`, the production version, already present locally).
+  - **Network and storage:** bound to `127.0.0.1:55433`, with data in tmpfs.
+  - **Data:** synthetic data only.
+  - **Settings:** `.local/omni_validate/isolated_settings.py` layers `config.settings.test` with that database and a socket guard that refuses every non-loopback connection.
+  - **Process isolation:** runs use a mirror of `backend/` under `.local/`, so the repository `.env` is never loaded.
+  - **Unchanged:** the superseded `finetouch-ec` stack and every other Docker resource.
+  - **Results:** see [omnichannel-validation-report.md](./integration/omnichannel-validation-report.md). The container is removed at the end of the validation.
+- **Shopify validation database (owner-approved one-off exception, 2026-12-30).** For B049 the owner chose "Local Docker again" (owner answer, 2026-12-30): the same exception as the omnichannel validation, for that validation only. The owner prompt "Finalize B049 before release" (2026-12-30) asked again for "an isolated disposable database with synthetic data": the same container (`ftec-shopify-validate`, 127.0.0.1:55434, tmpfs) was started for the finalisation run and removed afterwards.
+  - **Container:** `ftec-shopify-validate` (`postgres:18.7`), bound to `127.0.0.1:55434`, data in tmpfs, synthetic data only.
+  - **Settings:** `.local/shopify_validate/isolated_settings.py` (Shopify switches off, a loopback-only socket guard, the mirrored `backend/` so `.env` is never loaded).
+  - **Results:** [shopify-validation-report.md](./integration/shopify-validation-report.md). The container is removed at the end of the validation.
+  - **Former store historical import (2026-12-30):** the owner prompt asked to "test locally using an isolated database and synthetic data"; the same container was used once more under the same conditions. The real CSV exports were parsed **offline only** and never loaded into any database; the database tests used synthetic exports ([shopify-history-import.md](./integration/shopify-history-import.md)).
 - **Isolated test database:** not created (owner decision 2026-12-12). If one is approved later, the earlier proposal applies:
   - a Neon branch `test` created from development's schema, with its own role and password;
   - Django creates `test_<db>` on it and drops it after each run;

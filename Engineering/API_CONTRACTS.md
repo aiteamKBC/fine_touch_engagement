@@ -1,6 +1,6 @@
 # API Contracts
 
-Last updated: 2026-12-14 (§5: pre-telecom operations, T025/T026). Governed by:
+Last updated: 2026-12-30 (final release readiness: `is_historical_recognition` on sales rows and the sale detail). Earlier: 2026-12-30 (§13: Shopify commerce, B049/T037, implemented locally, not deployed). Earlier: 2026-12-29 (§12: omnichannel messaging, B045–B048/T033–T036, implemented locally, not deployed). Earlier: 2026-12-14 (§5: pre-telecom operations, T025/T026). Governed by:
 - [T008](../TDR/T008-api-design-conventions.md) (**Accepted 2026-12-12**)
 - [T007](../TDR/T007-validation-strategy.md) (Accepted)
 - [T018](../TDR/T018-same-origin-frontend-backend-topology.md) (Accepted)
@@ -456,7 +456,7 @@ Owner prompt "Master Implementation, Remediation & Operational Readiness", 2026-
 - **`reports/sales/` `excluded_test_records`:** counted with the same channel, scope and date filters as the report.
 - **`GET sales/{sale_key}/` `history`** (historical sales only, otherwise `null`): `{"corrections_available", "can_correct", "values" (the correctable fields as stored; `null` = unknown), "source_layout", "date_as_recorded", "date_interpretation", "source_page_reference", "original_values" (each corrected field as imported), "corrections" (newest first: `id`, `correction_group`, `field`, `previous_value`, `new_value`, `reason`, `evidence_reference`, `actor_name`, `created_at`), "options" (`payment_status`, `payment_method_code`)}`. `corrections_available` is false until `sales_history.0003` is applied; `can_correct` requires it and `business.correct_history`.
 - **`POST sales/{sale_key}/corrections/`** (view_sales + correct_history; historical sales only, otherwise 400 `not_historical_record`): body `{"changes": {field: value \| null}, "expected": {field: value \| null}, "reason" (required, ≤500), "evidence_reference" (≤200)}`. Correctable fields: `invoice_number`, `sale_date`, `currency`, `total_amount`, `deduction_amount`, `net_amount`, `payment_status`, `payment_method_code`, `collection_details`, `items_description`. `null` (or an empty amount or date) records the value as unknown; `0` is a confirmed zero. `expected` must hold the value the employee saw for every changed field. Answers 200 `{"correction_group", "changed": [fields]}`. Errors: 400 `reason_required`, `expected_required`, `field_not_correctable`, `nothing_to_update`, `inconsistent_values` and field codes (`invalid_amount`, `amount_too_large`, `must_not_be_negative`, `deduction_exceeds_total`, `returned_net_must_not_be_positive`, `invalid_date`, `date_out_of_range`, `invalid_currency`, `invalid_choice`, `too_long`); 404 for an unknown sale; 409 `record_changed` (a value changed since it was read: nothing written) and 409 `corrections_unavailable` (migration not applied). Every correction updates the sale in place, writes one `sales_history.sale_correction` row per field and the audit event `business.historical_correction`, in one transaction, then re-evaluates the customer's lifecycle stage through the existing rule.
-- **Purchase orders (C-02, owner decision 2026-12-18, prompt "Final Remediation and Deployment Readiness").** A historical ledger return entry (`financial_class` `returned` from the historical import) is not a purchase order. `Figures.orders`, `order_value`, `orders_without_amount`, `historical_sales(_value)`, `without_currency`, `suspected_test_orders`, the dashboard `status_breakdown`, `monthly`, the report `by_payment_method` and the per-customer `sales` / first and last sale dates count purchase orders only, and the `orders_only` drill-down filter lists exactly them. The entries stay in every sales list with their signed value (`is_historical_return_entry: true` on `sales/` rows, which also carry `is_order`) and keep their own figures `historical_return_entries(_value)`.
+- **Purchase orders (C-02, owner decision 2026-12-18, prompt "Final Remediation and Deployment Readiness").** A historical ledger return entry (`financial_class` `returned` from the historical import) is not a purchase order. `Figures.orders`, `order_value`, `orders_without_amount`, `historical_sales(_value)`, `without_currency`, `suspected_test_orders`, the dashboard `status_breakdown`, `monthly`, the report `by_payment_method` and the per-customer `sales` / first and last sale dates count purchase orders only, and the `orders_only` drill-down filter lists exactly them. The entries stay in every sales list with their signed value (`is_historical_return_entry: true` on `sales/` rows, which also carry `is_order`; since 2026-12-30 they also carry `is_historical_recognition`, true for a former Shopify store's order counted as an owner-approved historical sale (SH-14): its `financial_class` is `confirmed` while `is_confirmed_sale` stays false; the sale detail carries the same field) and keep their own figures `historical_return_entries(_value)`.
 - **Outstanding (F-01).** `Figures.receivable_records` = `receivables` (verified amount due) + `receivables_unverified` (amount due cannot be verified); it is exactly the record count of the `receivable=due_or_unverified` drill-down. Unknown amounts are never counted as zero.
 - **Undated records (F-06).** `Figures.undated_records`; `dashboard/` and `reports/sales/` answer `"undated": {"records", "orders", "register_records", "historical_return_entries", "confirmed_sales", "historical_records", "excluded_by_date_range"}` computed for the channel/scope **without** the date range, with `excluded_by_date_range` true when a range is applied and such records exist. `sales/?undated=true` lists records without a sale date (send no date range with it). Dates are never invented; an authorised employee completes them through `POST sales/{sale_key}/corrections/`.
 - **Catalogue currency (F-07).** `price_currency` of Kent Fine Touch products is `null` (the source records no currency for variant prices) once `unified.0003` is applied; Kent WNL stays `EGP` (source column `price_egp`). The interface shows "currency not recorded" for a price without currency.
@@ -635,3 +635,185 @@ Tests:
 - `frontend/src/pages/SalesDeskWorkflow.test.tsx`;
 - `backend/apps/business/tests/test_b044_filters_offline.py`, `backend/apps/calls/tests/test_outcomes_offline.py` (caller link), `frontend/src/pages/B044Filters.test.tsx`, `frontend/src/pages/agent/CallerPanel.test.tsx`;
 - database-backed tests are **BLOCKED**.
+
+## 12. Omnichannel messaging (🟡 implemented locally 2026-12-29, not deployed; [B045](../BRDs/B045-omnichannel-conversations-and-unified-inbox.md), [B046](../BRDs/B046-social-identity-consent-and-messaging-privacy.md), [B047](../BRDs/B047-meta-lead-ads-campaign-attribution-and-marketing-analytics.md), [B048](../BRDs/B048-conversation-automation-existing-bots-and-ai-assistance.md); [T033](../TDR/T033-meta-integration-boundary.md), [T034](../TDR/T034-conversation-and-message-data-model.md), [T035](../TDR/T035-conversation-routing-presence-capacity-and-real-time.md), [T036](../TDR/T036-attribution-and-marketing-data.md))
+
+Reconciled with the finished implementation (`apps/messaging/api/`) on 2026-12-29.
+
+**General rules:**
+- **Base path and conventions:**
+  - base path `/api/v1/messaging/`;
+  - T008 error envelope and `Cache-Control: no-store`;
+  - staff session authentication, with CSRF on unsafe methods except the three public intake endpoints;
+  - superuser and platform-staff accounts are refused by every permission class.
+- **Migrations:**
+  - `leads.0005`, `messaging.0001` and `messaging.0002` are prepared, not applied ([schema/omnichannel-messaging.md](./schema/omnichannel-messaging.md));
+  - until `messaging.0001` is applied, the endpoints marked **(ready)** answer 409 `messaging_not_ready`;
+  - `vocabulary/` and `health/` answer with `ready: false`, and `customers/{id}/conversations/` answers empty.
+- **No live integration:**
+  - the provider is `disabled` by default;
+  - `simulated` (test fixtures) and the simulated AI engine are refused in every environment except `test`;
+  - webhooks, live sending, media storage, AI and automation are all off by default (ENVIRONMENTS §2).
+- **Permissions** (seeded by `messaging.0002`):
+  - `messaging.handle_conversations`: Agent and Super Admin;
+  - `messaging.view_all_conversations`, `messaging.assign_conversations`, `messaging.manage_channels` and `messaging.view_marketing`: Super Admin only.
+
+  "Inbox" below means `handle_conversations` or `view_all_conversations`.
+- **Visibility:** without `view_all_conversations`, an employee sees and acts only on conversations assigned to them. A conversation that is not visible returns **404 `not_found`**, the same as an unknown id (no existence leak).
+- **People:** always `{id, name}`.
+- **Optimistic concurrency:**
+  - conversation actions carry `version`; a stale value returns 409 `conversation_changed`;
+  - accounts and templates return 409 `account_changed` and `template_changed`.
+- **Audit:** `messaging.*` events carry identifiers, modes and `error_code` only, never message bodies, phone numbers or tokens. Every action has an Arabic and an English label. The actions are:
+  - accounts and templates: `account_created`, `account_updated`, `template_saved`;
+  - conversations: `assigned`, `transferred`, `status_changed`, `thread_taken`, `thread_released`;
+  - customers and leads: `customer_linked`, `customer_created`, `consent_recorded`, `lead_created`, `lead_assigned`;
+  - messages: `message_sent`, `message_retried`;
+  - operations: `event_reprocessed`, `ai_requested`, `deletion_request_received`.
+
+### 12.1 Inbox (staff)
+| Method and path | Permission | Request | Response |
+|---|---|---|---|
+| `GET vocabulary/` | Inbox, `manage_channels` or `view_marketing` | — | `{channels: [{code, platform}], statuses, modes, consent_purposes, link_kinds, lead_states, limits: {channel: {max, unit}}, first_response_target_minutes, sending_available, ai_available, can_view_all, can_assign, can_manage_channels, can_view_marketing, ready}` |
+| `GET staff/` | Inbox | — | **Plain list** `[{id, name}]` of active users holding `handle_conversations`, Super Admins included. Used by every assign, transfer and lead-assignment picker |
+| `GET conversations/` (ready) | Inbox. `view=unassigned` and `view=all` also need `view_all_conversations` (403 `view_not_allowed`) | `view` (`mine` default, `unassigned`, `all`, `closed`), `status`, `channel`, `account` (uuid), `q` (≤ 100), `awaiting` (bool), `page`, `page_size` (≤ 100, default 25) | `{results: [ConversationRow], count, page, page_size}`.<br>ConversationRow: `{id, channel, account: {id, display_name, platform}, contact: {display_name, username, phone_masked}, customer: {id, full_name} or null, identity_state, status, thread_owner, assigned_to: {id, name} or null, last_message_at, last_message_preview, awaiting_reply, waiting_since, over_target, window_ends_at, version}` |
+| `GET conversations/{id}/` (ready) | Inbox, visible | — | ConversationRow plus:<br>• `post_permalink`, `cycle`, `cycle_opened_at`, `first_response_at`;<br>• `referral`: `{source, campaign_id, ad_id, headline}` or null;<br>• `policy`: `{can_reply, modes, window_ends_at, reason, max_length, length_unit, private_reply_available, private_reply_deadline, needs_template}`;<br>• `links`: `[{kind, object_id, label, created_at}]`;<br>• `consent` (rows per purpose);<br>• `candidates`: `[{customer_id, full_name, reason: "phone_match"}]`;<br>• `templates`: `[{id, name, language, category, parameter_count, body_preview}]`, the account's approved templates, WhatsApp only |
+| `GET conversations/{id}/timeline/` (ready) | Inbox, visible | `before` (datetime), `limit` (≤ 200, default 50) | `{items, has_more}`, oldest first. Item types:<br>• `{type: "message", id, at, direction, kind, body, sender, automation, mode, delivery_status, error_code, media_state, media_mime, media_caption, reply_to_id, private_reply, observed_in_standby}`;<br>• `{type: "note", id, at, author, body}`;<br>• `{type: "event", id, at, kind, actor, from_value, to_value, reason, seconds}` |
+| `POST conversations/{id}/messages/` (ready) | Inbox, visible | `request_key` (string ≤ 64), `mode` (`reply`, `human_agent`, `template`, `comment_reply`, `private_reply`), `body`, `template_id`, `template_params` [], `reply_to_id` | 201 timeline message item; 200 for a repeated `request_key`. The message is queued and delivered after commit.<br>Errors:<br>• 409 with `error.code` = the policy reason: `sending_unavailable`, `thread_owned_by_other_app`, `conversation_closed`, `window_expired`, `human_agent_tag_not_approved`, `template_required`, `consent_required`, `private_reply_used`, `private_reply_expired`, `text_too_long`, `no_inbound_yet`, `mode_not_allowed`, `empty_message`;<br>• 409 `idempotency_conflict` when a key is reused with different content |
+| `POST messages/{id}/retry/` (ready) | Inbox, visible | — | Message item. 409 `not_failed` |
+| `POST conversations/{id}/notes/` (ready) | Inbox, visible | `body` | 201 `{type: "note", id, at, author, body}` |
+| `POST conversations/{id}/assign/` (ready) | `assign_conversations` | `user_id` or null, `reason`, `version` | Conversation detail. 400 `employee_not_eligible` |
+| `POST conversations/{id}/transfer/` (ready) | Inbox, and either the current assignee (holding `handle_conversations`) or `assign_conversations`; otherwise 403 `transfer_not_allowed` | `user_id`, `reason` (required), `version` | Conversation detail, or `{transferred: true}` when the caller can no longer see the conversation |
+| `POST conversations/{id}/status/` (ready) | Inbox, visible | `status` (`open`, `pending`, `closed`), `version` | Conversation detail. Reopening a closed conversation starts a new cycle |
+| `POST conversations/{id}/link-customer/` (ready) | Inbox, visible. Relinking an already linked contact needs `view_all_conversations` and a reason (403 `relink_not_allowed`) | `customer_id`, `reason`, `version` | Conversation detail. The platform identity's earlier interactions are attached to the customer.<br>Errors: 404 `customer_not_found`, 409 `already_linked` |
+| `POST conversations/{id}/create-customer/` (ready) | Inbox, visible | `request_key` (uuid), `full_name`, `phone`, `email` | 201 `{customer_id}`.<br>When the phone already has an owner: 409 `{"error": {"code": "phone_has_owner", "message", "fields": {"phone": ["has_owner"]}, "existing_customer_id"}}`. The screen then offers linking instead; customers are never merged |
+| `POST conversations/{id}/lead/` (ready) | Inbox, visible | `request_key` (uuid), `kind` (leads follow-up kinds), `interest_summary`, `follow_up_due_at` | 201 `{opportunity_id}`; 200 on a replay. The source channel is `facebook`, `instagram` or `whatsapp`, and a conversation link is written. Audited `messaging.lead_created` |
+| `POST conversations/{id}/case/` (ready) | Inbox, visible, **and `orders.manage_cases`** (403 `cases_not_allowed`). The conversation needs a linked customer (409 `customer_required`) | `request_key`, `category`, `priority`, `subject`, `description`, `order_id` | 201 `{case_id, number}`; 200 on a replay. A conversation link is written |
+| `POST conversations/{id}/consent/` (ready) | Inbox, visible | `purpose`, `state` (`granted`, `withdrawn`), `evidence` (required) | 201 `{purpose, state, recorded_at}`. Inbound words such as "STOP" are never processed automatically |
+| `POST conversations/{id}/take-over/`, `…/release/` (ready) | Inbox, visible | — | Conversation detail.<br>Errors:<br>• 409 `thread_control_not_supported` (not Messenger, or the provider cannot do it);<br>• 409 `sending_unavailable` |
+| `POST conversations/{id}/assist/` (ready) | Inbox, visible | `kind` (`summary`, `classification`, `suggested_reply`) | 201 `{id, kind, content, created_at}`. 409 `ai_unavailable` while the engine is disabled. A suggestion is never sent automatically: the employee edits and sends it |
+| `GET customers/{customer_id}/conversations/` | Inbox | — | `{results: [{id, channel, status, last_message_at, last_message_preview, assigned_to}], count_hidden}`. Covers the merged-customer group. Without `view_all_conversations`, only the caller's conversations are listed and `count_hidden` counts the rest. Empty before the migration |
+| `GET my-stats/` (ready) | Inbox | `from`, `to` | `{from, to, first_response_target_minutes, employee, assigned, replied_conversations, messages_sent, first_response_avg_seconds, within_target_pct, closed, leads, orders_linked}` |
+
+### 12.2 Channels, health and templates (`manage_channels`, Super Admin)
+| Method and path | Request | Response |
+|---|---|---|
+| `GET channel-accounts/` (ready) | — | `{results: [AccountPayload]}`. The token is never returned.<br>AccountPayload: `{id, platform, external_id, business_account_id, display_name, status, receive_enabled, sending_enabled, effective_sending, credential_ref, token_configured, last_event_at, last_error_at, last_error_code, health_state, outbound_failed_24h, lead_submissions_waiting, version}` |
+| `POST channel-accounts/` | `platform`, `external_id`, `business_account_id`, `display_name`, `status`, `receive_enabled`, `sending_enabled`, `credential_ref` (`^[A-Za-z0-9_]{0,40}$`) | 201 AccountPayload. Accounts default to `disabled`, with receiving and sending off. 409 `account_exists` |
+| `PATCH channel-accounts/{id}/` | `display_name`, `status`, `receive_enabled`, `sending_enabled`, `credential_ref`, `version` | AccountPayload. `effective_sending` stays false while live sending is off. 409 `account_changed` |
+| `GET health/` | — | `{generated_at, global, events: {events_24h, failed, pending_retries, ignored_24h}, accounts: [AccountPayload], ready}`.<br>`global`: `{provider, webhooks_enabled, webhook_endpoint_open, app_secret_configured, verify_token_configured, live_sending, sending_available, human_agent_tag_approved, leads_retrieval_approved, graph_version, ai_engine, ai_available, automation_inbound_configured, automation_outbox_configured, media_storage, activation_approved, erasure_enabled, message_retention_days, raw_payload_retention_days}`. The last four were added on 2026-12-29 (validation) |
+| `GET webhook-events/` (ready) | `status`, `page`, `page_size` | `{results: [{id, source, object_type, received_at, status, attempts, next_attempt_at, last_error, processed_at, item_count}], count, page, page_size}`. The payload is never returned |
+| `POST webhook-events/{id}/reprocess/` (ready) | — | Event row. 409 `already_processed` |
+| `GET templates/` (ready) | — | `{results: [{id, channel_account_id, channel_account: {id, display_name}, name, language, category, status, body_preview, parameter_count, version, updated_at}]}` (`channel_account` added 2026-12-29) |
+| `POST templates/` | `channel_account_id`, `name`, `language`, `category`, `status`, `body_preview` | 201 template row. 409 `template_exists` |
+| `PATCH templates/{id}/` | Same fields, all optional, plus `version` | Template row. 409 `template_changed` |
+
+### 12.3 Lead Ads and analytics
+| Method and path | Permission | Request | Response |
+|---|---|---|---|
+| `GET lead-ads/` (ready) | `view_marketing` | `status`, `page`, `page_size` | `{results: [{id, account: {id, display_name}, leadgen_id, form_id, ad_id, campaign_id, campaign_name (from imported ad insights; added 2026-12-29), status, full_name, has_phone, has_email, customer_id, opportunity_id, error_code, created_time, created_at}], count, page, page_size}`. Phone and e-mail are never returned |
+| `POST lead-ads/{id}/assign/` (ready) | **`view_marketing` and `orders.supervise_work`** | `user_id` | `{opportunity_id}` (source channel `meta_lead_ad`).<br>Errors: 409 `lead_not_waiting`, 400 `employee_not_eligible` |
+| `POST lead-ads/{id}/retry/` (ready) | `view_marketing` | — | `{id, status, error_code, opportunity_id}`. 409 `lead_not_retryable` |
+| `GET analytics/overview/` (ready) | `view_all_conversations` | `from`, `to`, `channel` | `{from, to, first_response_target_minutes, channels: [{channel, inbound, outbound, opened, closed, first_response_avg_seconds, first_response_median_seconds, within_target_pct, awaiting_reply_now, unassigned_now}], totals}`. Only this endpoint applies the `channel` filter |
+| `GET analytics/employees/` (ready) | `view_all_conversations` | `from`, `to` | `{from, to, first_response_target_minutes, employees: [the my-stats row, without from and to]}` |
+| `GET analytics/marketing/` (ready) | `view_marketing` | `from`, `to` | `{from, to, campaigns: [{campaign_id, campaign_name, spend, currency, leads, conversations, opportunities, won, quotations, orders, revenue, cost_per_lead, return_on_spend}], totals (with `currency` when every campaign shares one, else empty), revenue_basis: "native_delivered_completed"}`.<br>Money values are strings with two decimals. Revenue counts only Engagement Center orders that are delivered or completed; website sales are not attributed |
+
+`from` and `to` (analytics and `my-stats`) accept an ISO date-time or a calendar date. A bare date in `to` includes that whole day (the end becomes the next midnight, exclusive); the default range is the last 30 days up to now (corrected 2026-12-29).
+
+### 12.4 Public intake (machine-to-machine; no session; CSRF exempt; throttled)
+| Method and path | Rules | Responses |
+|---|---|---|
+| `GET webhooks/meta/` | Verification handshake: `hub.mode=subscribe`, and `hub.verify_token` equal to `FTEC_META_WEBHOOK_VERIFY_TOKEN` (constant-time comparison) | 200 `text/plain` with `hub.challenge`; 403 `verification_rejected`. **404 while disabled:** `FTEC_MESSAGING_WEBHOOKS_ENABLED` false, or the app secret missing |
+| `POST webhooks/meta/` | • Body ≤ 1 MiB.<br>• `X-Hub-Signature-256: sha256=<hex>` must equal HMAC-SHA256(`FTEC_META_APP_SECRET`, raw body), compared with `compare_digest`.<br>• The event is stored (deduplicated by body hash) and processed after commit.<br>• **Echoes of the CRM's own sends** are skipped before any processing: Messenger or Instagram `is_echo` with `app_id` equal to `FTEC_META_APP_ID`. Echoes from other apps, such as the existing bots, are recorded as automation messages | 200 `{"received": true}`, also for a repeated body.<br>Errors: 401 `webhook_rejected`; 413 `payload_too_large`; 400 `webhook_malformed`; 404 while disabled.<br>Throttle `meta_webhook` (`FTEC_META_WEBHOOK_RATE`, 600/min) |
+| `POST webhooks/meta/data-deletion/` | Meta `signed_request` (form-encoded as Meta sends it, or JSON), verified with HMAC-SHA256 and the app secret | 200 `{url, confirmation_code}`. `url` is `FTEC_APP_BASE_URL` (or, when that is unset, the request's own origin) + `/data-deletion/<code>`. The request is recorded for review (§12.5). Errors: 401 `webhook_rejected`; 404 while disabled |
+| `GET data-deletion/{code}/` (added 2026-12-29) | Public status lookup behind Meta's status URL. The 20-hex-character confirmation code is the only key. Throttle `meta_webhook` | 200 `{confirmation_code, status, received_at, completed_at}`, where `status` is `received`, `in_review` or `completed`. 404 for an unknown code or before `messaging.0001`. Nothing else is revealed |
+| `POST automation/events/` | Optional n8n boundary (B048), closed unless `FTEC_MESSAGING_AUTOMATION_SECRET` is set.<br>• Headers: `X-FTEC-Timestamp` (Unix seconds, ±300 s) and `X-FTEC-Signature: sha256=<hex>` = HMAC-SHA256(secret, `timestamp + "." + raw body`).<br>• `event_id` is idempotent.<br>• Types: `handoff_requested {platform, account_external_id, scoped_id, reason}` and `bot_message_recorded {platform, account_external_id, scoped_id, provider_message_id, text, occurred_at}` | 200 `{received: true, duplicate, status}`; 404 while closed.<br>Throttle `automation_webhook` (`FTEC_AUTOMATION_WEBHOOK_RATE`, 300/min). n8n never accesses the database |
+
+**Owner activation gate (2026-12-29).** Outside the test environment, the endpoints in this table answer 404 unless `FTEC_MESSAGING_ACTIVATION_APPROVAL` records the owner's activation approval, whatever the other switches say. This covers the Meta handshake and webhook, the data-deletion callback and the automation endpoint. The same rule applies to the Meta provider and the automation outbox.
+
+### 12.5 Privacy: data-deletion requests and erasure (added 2026-12-29; `manage_channels` **and** `view_all_conversations`; ready)
+| Method and path | Request | Response |
+|---|---|---|
+| `GET privacy/deletion-requests/` | `status` (empty or a deletion state), `page`, `page_size` | `{results: [{id, confirmation_code, status, received_at, note, completed_at, contacts_erased, handled_by: {id, name} \| null}], count, page, page_size, erasure_enabled}` |
+| `POST privacy/deletion-requests/{id}/status/` | `status` (`in_review` or `completed`), `note` (required for `completed`, ≤ 500) | Request row. Errors: 400 `invalid_value`; 409 `request_completed`; 404 |
+| `POST conversations/{id}/erase-contact/` | `reason` (required, ≤ 500), `deletion_request_id` (optional) | 200 `{erased: true, counts: {conversations, messages, notes, suggestions, webhook_payloads, automation_payloads}}`. Content is redacted in place on every conversation of the person and nothing is deleted. A linked request is completed. Audit `messaging.contact_erased` records counts only.<br>Errors: **409 `erasure_not_approved`** while `FTEC_MESSAGING_ERASURE_ENABLED` is off (default; B046/B025 open); 409 `already_erased`, `request_completed`; 404 |
+| Timeline items | — | Message items add `redacted` (bool). Note items add `redacted`; their `body` is empty when redacted |
+
+### 12.6 Changes to existing endpoints
+- **My work (§11):** `GET /api/v1/crm/my-work/` adds `conversations` `{open, awaiting_reply, over_target}`. It is null without `handle_conversations` and until `messaging.0001` is applied.
+- **Team workload (§11):**
+  - holders of `handle_conversations` are now listed;
+  - each employee row adds `conversations_open`;
+  - the response adds `conversations_unassigned` (null before the migration);
+  - `open_items` is unchanged.
+- **Work transfer (§8):**
+  - the handover kinds add `conversations`, offered on the work-transfer screen;
+  - `open_work` returns a `conversations` count (0 before the migration);
+  - transferring moves open and pending conversations through `messaging.services.transfer_open_conversations` (audited) and returns `{moved, skipped}`;
+  - the kind is skipped before the migration.
+- **Sales workspace (§10):** `POST /api/v1/crm/sales-workspace/outcomes/` accepts an optional `conversation_id`.
+  - Conversation access is checked before the transaction.
+  - After a successful outcome, the created opportunity, quotation, reservation or order is linked to the conversation in the same transaction, with idempotent link rows. This step is skipped while messaging is not available.
+  - On the `facebook` and `instagram` sales channels, the opportunity source becomes `facebook` or `instagram` only once `messaging.0001` (and therefore `leads.0005`) is applied. Before that it stays `other`. The mapping is `orders.vocabulary.SOCIAL_OPPORTUNITY_SOURCE_OF`, guarded by `orders.workspace.opportunity_source`.
+- **Customer 360:** a Conversations tab, served by `customers/{customer_id}/conversations/` above.
+
+**Real-time:** after commit, a data-free refresh hint with topic `conversations` goes to the assignee's group and the operations group on `/ws/live/`. When it is unavailable, screens poll every 30 s.
+
+**Tests (2026-12-29):**
+- **Backend offline:** 132 messaging tests in `backend/apps/messaging/tests/`, all passed:
+  - `test_pure_offline.py`: 80;
+  - `test_api_offline.py`: 46;
+  - `test_reconciliation_offline.py`: 6 (own-echo skipping, social lead-source guard).
+
+  The full offline suite ran 1,314 tests: OK (skipped=1).
+- **Frontend:** `frontend/src/pages/Messaging.test.tsx`, plus additions to `SalesWorkspace.test.tsx`. Full vitest run: 39 files, 433 tests passed.
+- **Database-backed:** `test_scenarios_db.py` (19 tests, tag `cloud`) is **BLOCKED**, because there is no isolated database. The scenarios are listed in [integration/omnichannel-test-scenarios.md](./integration/omnichannel-test-scenarios.md).
+
+## 13. Shopify commerce (🟡 implemented locally 2026-12-30, not deployed; [B049](../BRDs/B049-shopify-commerce-integration.md), [T037](../TDR/T037-shopify-commerce-integration-architecture.md))
+
+**General rules:**
+- Base path `/api/v1/shopify/`; T008 envelope; staff session authentication with CSRF on unsafe methods, except the public webhook endpoint.
+- Inbound only: no endpoint writes to Shopify.
+- Migrations `shopify.0001`, `shopify.0002`, `crm.0011` and `unified.0007` are prepared, not applied ([schema/shopify-commerce.md](./schema/shopify-commerce.md)).
+- Permissions (seeded by `shopify.0002`, Super Admin only): `shopify.manage_stores` (stores, events, runs, privacy requests, abandoned checkouts) and `shopify.view_reports` (store report, store options).
+- Audit actions (identifiers and codes only, never personal data or secrets): `shopify.store_created`, `store_updated`, `store_status_changed`, `sync_started`, `event_reprocessed`, `privacy_request_completed`, `checkout_follow_up`.
+- Everything is off by default (ENVIRONMENTS §2, [integration/shopify-setup.md](./integration/shopify-setup.md)).
+
+### 13.1 Webhook intake (public)
+| Method and path | Authentication | Response |
+|---|---|---|
+| `POST webhooks/` | `X-Shopify-Hmac-Sha256` (base64 HMAC-SHA256 of the raw body with the store's client secret; the previous secret is accepted during a rotation), `X-Shopify-Shop-Domain` binds the store; `X-Shopify-Topic` and `X-Shopify-Webhook-Id` required | 200 `{received: true}` (also for a repeated webhook ID, stored once per store). **404** while the endpoint is off (global switch or no activation approval). **401** `shopify_webhook_unauthorized` for an unknown store, a store whose webhooks are off or that is disabled or uninstalled, or a bad signature (same answer for all). **413** over 1 MiB. **400** `shopify_webhook_malformed` (missing headers, not a JSON object). Throttle `shopify_webhook`. Processing is asynchronous |
+
+### 13.2 Administration (`shopify.manage_stores`)
+| Method and path | Request | Response |
+|---|---|---|
+| `GET overview/` | — | `{stores: [StoreRow], ...counts}`. StoreRow: `id, ref, shop_domain, name_ar, name_en, currency, status, webhooks_enabled, sync_enabled, health, health_reasons, last_import_at, last_reconcile_at, last_event_at, last_error, ...` (no secret; `credential_ref` only) |
+| `POST stores/` | `ref`, `shop_domain` (`*.myshopify.com`), `name_ar`, `name_en`, `currency`, `credential_ref` | 201 StoreRow (status `disabled`, switches off). 409 `shopify_store_exists`; 400 field codes `invalid`/`required` |
+| `GET stores/{id}/` | — | StoreRow (now also `open_identity_changes`) plus `runs` (latest 20): `{id, kind, status (queued, running, completed, failed), started_at, finished_at, counts, error_code, current_resource, progressed_at, records, withheld_fields}`. The screen polls it while a run is queued or running |
+| `PATCH stores/{id}/` | `name_ar`, `name_en`, `currency`, `credential_ref` | StoreRow |
+| `POST stores/{id}/switches/` | `status` (`disabled`, `active`, `paused`), `webhooks_enabled`, `sync_enabled` | StoreRow. Turning anything on needs the activation approval: 409 `shopify_activation_not_approved`. Activating a store shows the Shopify channel. A store with status `closed` (a former store kept for its history, 2026-12-30) refuses every change: 409 `shopify_store_closed`; its StoreRow shows `status: closed` and the health reason `store_closed`. No endpoint was added for the historical import, which is a management command only |
+| `POST stores/{id}/sync/` | `kind` (`initial_import`, `reconcile`) | **202** `{id, status, error_code, counts}` with status `queued`: the run is executed by the background worker (finalisation 2026-12-30; previously 200 with the run executed within the request). 409 `shopify_sync_unavailable` (field `store`: `activation_not_approved`, `sync_switched_off`, `provider_unavailable`, `store_not_active`, `store_sync_off`) or `shopify_sync_busy` (a run is already queued or running). Run outcomes: `completed`, or `failed` with `error_code` (`worker_not_started`, `interrupted`, `queue_unavailable`, provider codes, or an unavailability reason when switched off while queued) |
+| `GET identity-changes/` | `store` (uuid), `status` (`open`, `reviewed`), `page`, `page_size` (≤ 100) | Paged `{results: [{id, store_ref, store_name_ar, store_name_en, customer_id, customer_name, record (customer, order), field (name, phone, email, *), rule, status, outcome, detected_at, reviewed_at}], count, page, page_size}`. Values are never returned (SH-9) |
+| `POST identity-changes/{id}/review/` | `outcome` (`crm_updated`, `no_change`) | `{id, status, outcome}`; audited `shopify.identity_change_reviewed`. 409 `shopify_identity_change_reviewed`; 400 for another outcome. Changes nothing in the CRM customer |
+| `GET events/` | `store` (uuid), `status` (`received`, `processed`, `ignored`, `failed`), `page`, `page_size` (≤ 100) | Paged `{results: [{id, store, topic, status, attempts, last_error, received_at, processed_at, next_attempt_at}], count, page, page_size}` (no payload) |
+| `POST events/{id}/reprocess/` | — | `{status}`. 409 `shopify_not_reprocessable` unless the event failed |
+| `GET privacy-requests/` | `status` (`open`, `completed`), paging | Paged privacy requests (kind, store, received, status, redacted records) |
+| `POST privacy-requests/{id}/complete/` | — | `{id, status}`. 409 when already completed |
+| `GET checkouts/` | `store` (ref), `state` (`abandoned`, `recovered`), `date_from`, `date_to`, paging | Paged abandoned checkouts with store, contact name, total, lines, linked customer, follow-up state |
+| `POST checkouts/{checkout_key}/follow-up/` | `owner_id` (uuid). Also needs `orders.supervise_work` | 201 `{opportunity_id, created: true}`; 200 `{created: false}` when it already exists. 409 `checkout_completed`; 400 field `owner` for an inactive or unknown employee. Never automatic |
+
+### 13.3 Reports and customer data
+| Method and path | Permission | Request | Response |
+|---|---|---|---|
+| `GET report/` | `shopify.view_reports` | `store` (ref), `date_from`, `date_to` (400 `date_to: before_start`) | `{stores: [{store_ref, name_ar, name_en, currency, orders, order_value, confirmed_sales, confirmed_sales_value, open_orders, cancelled_orders, returned_orders, collected_value, gateway_verified_value, staff_verified_value, orders_with_refunds, customers, refunds, refund_value, payments_to_verify, abandoned_checkouts, abandoned_value, recovered_checkouts, followed_up_checkouts}], campaigns: [{store_ref, utm_source, utm_medium, utm_campaign, orders, confirmed_sales, confirmed_sales_value}]}`. Figures come from the same financial facts as the dashboard |
+| `GET stores/options/` | `shopify.view_reports` | — | `{stores: [{ref, name_ar, name_en, currency}]}` |
+| `GET customers/{customer_id}/checkouts/` | `business.view_customers` | — | `{results: [...]}`, the abandoned checkouts of the customer's linked Shopify accounts. Without `business.view_sales`, `total_price` is null and lines carry title and quantity only |
+
+**Changes to existing contracts:**
+- The channel selector, sales lists, sale drawer, dashboard and exports accept source `shopify` once the channel is active (hidden until a store is activated).
+- The Customer 360 timeline gains entry type `abandoned_checkout` (status `abandoned` or `recovered`).
+- Shopify cash-on-delivery orders are eligible for the D-A collection verification.
+
+**Tests:** `apps/shopify/tests/test_offline.py` (offline), `test_shopify_db.py` and `test_shopify_finalisation_db.py` (tag `cloud`; executed on the isolated database on 2026-12-30, BLOCKED against the shared database).
+
+**Export label change (2026-12-30):** the scope `websites` is labelled "All online stores" / "كل المتاجر الإلكترونية" in exports and "All online stores" / "جميع المتاجر الإلكترونية" on screen (value unchanged).

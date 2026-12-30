@@ -1,0 +1,56 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "PAGE_1001",
+      "time": 1767000060,
+      "changes": [
+        {
+          "field": "feed",
+          "value": {
+            "from": {
+              "id": "FBUSER_4001",
+              "name": "Sample Commenter"
+            },
+            "post": {
+              "status_type": "added_photos",
+              "is_published": true,
+              "updated_time": "2026-12-29T10:00:00+0000",
+              "permalink_url": "https://www.facebook.com/PAGE_1001/posts/POST_7",
+              "promotion_status": "active",
+              "id": "PAGE_1001_POST_7"
+            },
+            "message": "Price please",
+            "post_id": "PAGE_1001_POST_7",
+            "comment_id": "POST_7_COMMENT_1",
+            "created_time": 1767000060,
+            "item": "comment",
+            "parent_id": "PAGE_1001_POST_7",
+            "verb": "add"
+          }
+        },
+        {
+          "field": "feed",
+          "value": {
+            "from": {
+              "id": "FBUSER_4001",
+              "name": "Sample Commenter"
+            },
+            "post": {
+              "permalink_url": "https://www.facebook.com/PAGE_1001/posts/POST_7",
+              "promotion_status": "active",
+              "id": "PAGE_1001_POST_7"
+            },
+            "message": "Also in white?",
+            "post_id": "PAGE_1001_POST_7",
+            "comment_id": "POST_7_COMMENT_2",
+            "created_time": 1767000070,
+            "item": "comment",
+            "parent_id": "POST_7_COMMENT_1",
+            "verb": "add"
+          }
+        }
+      ]
+    }
+  ]
+}

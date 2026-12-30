@@ -49,14 +49,21 @@ const CLASS_TONES: Record<string, "neutral" | "green" | "amber" | "red" | "sky">
 export function FinancialClassBadge({
   value,
   source,
+  recognised = false,
 }: {
   value: string | null | undefined;
   source?: string | null;
+  /** Counted on the owner-approved historical basis (former Shopify store), not a delivery. */
+  recognised?: boolean;
 }) {
   const { t } = useTranslation();
   if (!value) return null;
   const key =
-    value === "returned" && source === "historical_import" ? "historical_return_entry" : value;
+    value === "returned" && source === "historical_import"
+      ? "historical_return_entry"
+      : value === "confirmed" && recognised
+        ? "historical_recognition"
+        : value;
   return (
     <Badge tone={CLASS_TONES[value] ?? "neutral"}>
       {t(`crm.financialClass.${key}`, {

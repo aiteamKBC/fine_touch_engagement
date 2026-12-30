@@ -182,6 +182,7 @@ The second option was implemented within the approved scope. Its technical decis
 |---|---|---|
 | 2026-12-28 | Created and approved; implemented locally | Owner prompt "Next Phase — Unified Sales Workspace" |
 | 2026-12-28 | Product thumbnails (§4.2), recovery of unfinished conversations (§4.5), responsible employee (§4.7) and lifecycle compatibility (§4.8) | Owner prompt "Complete the following targeted B043 improvements before release", 2026-12-28. Previously out of scope: "saving unfinished drafts between page reloads" and "choosing the responsible employee in the workspace" (§8b, first version). Implemented locally, not committed or deployed |
+| 2026-12-29 | Cross-reference: the omnichannel inbox ([B045](./B045-omnichannel-conversations-and-unified-inbox.md)) opens the workspace with a conversation; `POST outcomes/` accepts an optional `conversation_id` and links the created records to it in the same transaction. Outcomes on the Facebook and Instagram sales channels record the opportunity source `facebook`/`instagram` only once `messaging.0001` (and `leads.0005`) is applied; before that they keep `other`. No workspace rule changed. §8b "social media integration" out of scope is lifted for local implementation only | Owner prompt "Omnichannel CRM — Documentation & Local Implementation", 2026-12-29 |
 
 ## 12. Implementation and verification status
 **Implemented locally on 2026-12-28. Not committed and not deployed.**

@@ -1,0 +1,50 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "PAGE_1001",
+      "time": 1767000020000,
+      "messaging": [
+        {
+          "sender": {
+            "id": "PSID_2002"
+          },
+          "recipient": {
+            "id": "PAGE_1001"
+          },
+          "timestamp": 1767000020000,
+          "referral": {
+            "ref": "winter_offer",
+            "ad_id": "AD_3001",
+            "source": "ADS",
+            "type": "OPEN_THREAD",
+            "ads_context_data": {
+              "ad_title": "Winter bedroom offer",
+              "photo_url": "https://example.com/ad.jpg",
+              "post_id": "PAGE_1001_POST_7"
+            }
+          }
+        },
+        {
+          "sender": {
+            "id": "PSID_2002"
+          },
+          "recipient": {
+            "id": "PAGE_1001"
+          },
+          "timestamp": 1767000021000,
+          "message": {
+            "mid": "m_ref_0004",
+            "text": "Is this still available?",
+            "referral": {
+              "ref": "winter_offer",
+              "ad_id": "AD_3001",
+              "source": "ADS",
+              "type": "OPEN_THREAD"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
