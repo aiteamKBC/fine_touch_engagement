@@ -80,15 +80,15 @@ Connectivity check for Channels. Origin must match `ALLOWED_HOSTS`, otherwise th
 | Method and path | Access | Request | Response |
 |---|---|---|---|
 | `GET auth/session/` | public | — | `{"state": "anonymous" \| "authenticated" \| "mfa_required" \| "mfa_enrollment_required", "user": CurrentUser \| null}`. Sets the CSRF cookie. |
-| `POST auth/login/` | public, CSRF, throttled | `{"email", "password"}` | `{"state", "user"}`. `user` is returned only when `authenticated`. Errors: 401 `authentication_failed` (also while locked; never revealed), 429 when throttled. Lockout (2026-12-18, SECURITY §3): 5 failures from one source → that source is locked out for 15 min; 20 failures for the account from any source → the account is locked for 15 min. Throttles: per client IP (`FTEC_AUTH_IP_RATE`, default 120/min) and per IP + email (`FTEC_AUTH_ACCOUNT_RATE`, default 10/min). |
-| `POST auth/mfa/verify/` | pending MFA step | `{"code"}` or `{"recovery_code"}` | `{"state": "authenticated", "user"}`. Errors: 401 `mfa_failed` (5 failures end the attempt and count as a failed sign-in), 401 `login_step_expired` (5 min). |
+| `POST auth/login/` | public, CSRF, throttled | `{"email", "password"}` | `{"state", "user"}`. `user` is returned only when `authenticated`. Errors: 401 `authentication_failed` (also while locked; never revealed), 409 `session_limit_reached` (correct password, but the account already has two live sessions; nothing is ended; B013 revision 2026-12-31, checked before MFA), 429 when throttled. Lockout (2026-12-18, SECURITY §3): 5 failures from one source → that source is locked out for 15 min; 20 failures for the account from any source → the account is locked for 15 min. Throttles: per client IP (`FTEC_AUTH_IP_RATE`, default 120/min) and per IP + email (`FTEC_AUTH_ACCOUNT_RATE`, default 10/min). |
+| `POST auth/mfa/verify/` | pending MFA step | `{"code"}` or `{"recovery_code"}` | `{"state": "authenticated", "user"}`. Errors: 409 `session_limit_reached` (two other devices completed sign-in meanwhile; the limit is re-checked before the code), 401 `mfa_failed` (5 failures end the attempt and count as a failed sign-in), 401 `login_step_expired` (5 min). |
 | `POST auth/mfa/enrollment/` | pending enrollment step | `{}` | `{"secret", "provisioning_uri", "qr_svg"}`. `qr_svg` (added 2026-12-12) is the provisioning URI as an SVG QR code rendered on the server. Shown once; restarting replaces the unconfirmed secret. |
-| `POST auth/mfa/enrollment/confirm/` | pending enrollment step | `{"code"}` | `{"state": "authenticated", "user", "recovery_codes": [10]}`. Codes are shown once. |
+| `POST auth/mfa/enrollment/confirm/` | pending enrollment step | `{"code"}` | `{"state": "authenticated", "user", "recovery_codes": [10]}`. Codes are shown once. 409 `session_limit_reached` as for `mfa/verify/`. |
 | `POST auth/mfa/recovery-codes/` | signed in | `{"code"}` (current TOTP) | `{"recovery_codes": [10]}`. Previous codes are revoked. |
-| `POST auth/logout/` | any | — | 204 |
+| `POST auth/logout/` | any | — | 204. Ends only this session; another device stays signed in (B013 revision 2026-12-31). |
 | `GET auth/me/` | signed in | — | `CurrentUser` |
 | `PATCH auth/me/` | signed in | `{"preferred_language": "ar" \| "en"}` | `CurrentUser` |
-| `POST auth/password/change/` | signed in | `{"current_password", "new_password"}` | 204. Other sessions are revoked; the current session continues. |
+| `POST auth/password/change/` | signed in | `{"current_password", "new_password"}` | 204. Other sessions (another device) are revoked; the current session continues. |
 | `POST auth/invitations/inspect/` | public, CSRF | `{"token"}` | `{"email", "full_name"}`, or 400 `invalid_link` |
 | `POST auth/invitations/accept/` | public, CSRF | `{"token", "password"}` | `{"email"}`. Activates the account. Does not sign the user in. |
 | `POST auth/password-reset/inspect/` | public, CSRF | `{"token"}` | `{"email", "full_name"}` |

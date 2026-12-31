@@ -66,7 +66,13 @@ def open_invitation(user) -> Invitation | None:
 
 
 def active_session(user) -> UserSession | None:
-    return UserSession.objects.filter(user=user, revoked_at__isnull=True).first()
+    """The user's most recently used active session (a user may hold up to
+    `policy.MAX_ACTIVE_SESSIONS`, e.g. web and mobile)."""
+    return (
+        UserSession.objects.filter(user=user, revoked_at__isnull=True)
+        .order_by("-last_seen_at")
+        .first()
+    )
 
 
 def has_held_role(user, role: str) -> bool:

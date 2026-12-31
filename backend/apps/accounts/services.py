@@ -68,6 +68,14 @@ class LoginStepExpired(DomainError):
     default_message = _("Your sign-in attempt expired. Please sign in again.")
 
 
+class SessionLimitReached(Conflict):
+    code = "session_limit_reached"
+    default_message = _(
+        "This account is already signed in on two devices. Sign out on one of them, or wait "
+        "until that session ends, then try again."
+    )
+
+
 class LastSuperAdmin(Conflict):
     code = "last_super_admin"
     default_message = _("The last active Super Admin cannot be suspended or demoted.")
@@ -98,10 +106,83 @@ def _password_errors(password: str, user) -> None:
 
 
 # ---------------------------------------------------------------------------------------------
-# Sessions (B013: one active session per user; idle and absolute limits)
+# Sessions (B013: up to MAX_ACTIVE_SESSIONS concurrent sessions per user, each with its own
+# idle and absolute limits; revision 2026-12-31)
 # ---------------------------------------------------------------------------------------------
+def _signal_if_no_session_left(user, reason: str) -> None:
+    """`sessions_ended` means the user has no active session left (another device may still be
+    signed in, in which case presence and agent activity continue)."""
+    if not UserSession.objects.filter(user=user, revoked_at__isnull=True).exists():
+        sessions_ended.send(sender=User, user=user, reason=reason)
+
+
+def _free_session_slot(request, user, *, now) -> int | None:
+    """Return a free session slot for a new sign-in, or None when the limit is reached.
+
+    The caller holds the user row lock (`begin_login` and `_pending_user` take it), so two
+    concurrent sign-ins of the same account are serialised; the (user, slot) unique constraint
+    is the final arbiter. Sessions that can no longer be used are ended first, without the
+    `sessions_ended` signal (the user is signing in):
+    - the session of this very browser or app (signing in again there replaces it);
+    - sessions whose Django session no longer exists or has expired;
+    - sessions past their idle or absolute limit.
+    A live session on another device is never ended here.
+    """
+    active = list(
+        UserSession.objects.select_for_update().filter(user=user, revoked_at__isnull=True)
+    )
+    if not active:
+        return 1
+    current = request.session.session_key
+    live = set(
+        Session.objects.filter(
+            session_key__in=[s.session_key for s in active], expire_date__gt=now
+        ).values_list("session_key", flat=True)
+    )
+    session_policy = policy.session_policy_for(role_of(user))
+    used: set[int] = set()
+    for session in active:
+        if current and session.session_key == current:
+            reason = RevokedReason.SUPERSEDED
+        elif session.session_key not in live or policy.session_expiry_reason(
+            session_policy,
+            last_seen_at=session.last_seen_at,
+            expires_at=session.expires_at,
+            now=now,
+        ):
+            reason = RevokedReason.EXPIRED
+        else:
+            used.add(session.slot)
+            continue
+        UserSession.objects.filter(pk=session.pk, revoked_at__isnull=True).update(
+            revoked_at=now, revoked_reason=reason
+        )
+        if reason == RevokedReason.EXPIRED:
+            Session.objects.filter(session_key=session.session_key).delete()
+            record("auth.session_expired", actor=user, target=user, system=False)
+    free = [slot for slot in range(1, policy.MAX_ACTIVE_SESSIONS + 1) if slot not in used]
+    return free[0] if free else None
+
+
+def _session_limit_reached(request, user, context: RequestContext) -> bool:
+    """True (and the refusal audited) when the account already has the maximum number of live
+    sessions. The caller commits, then raises `SessionLimitReached`."""
+    if _free_session_slot(request, user, now=timezone.now()) is not None:
+        return False
+    request.session.pop(PENDING_LOGIN_KEY, None)
+    record(
+        "auth.login_failed",
+        target=user,
+        outcome=Outcome.DENIED,
+        context=context,
+        metadata={"reason": "session_limit", "limit": policy.MAX_ACTIVE_SESSIONS},
+    )
+    return True
+
+
 def _revoke_sessions(user, reason: str, *, except_key: str | None = None) -> int:
-    """Revoke the user's active sessions and delete their Django session rows."""
+    """Revoke the user's active sessions (all of them, on every device, except `except_key`)
+    and delete their Django session rows."""
     now = timezone.now()
     active = UserSession.objects.select_for_update().filter(user=user, revoked_at__isnull=True)
     if except_key:
@@ -140,7 +221,7 @@ def validate_active_session(
             UserSession.objects.filter(pk=session.pk, revoked_at__isnull=True).update(
                 revoked_at=now, revoked_reason=RevokedReason.ROLE_CHANGED
             )
-            sessions_ended.send(sender=User, user=user, reason=RevokedReason.ROLE_CHANGED)
+            _signal_if_no_session_left(user, RevokedReason.ROLE_CHANGED)
         return None
     reason = policy.session_expiry_reason(
         policy.session_policy_for(role),
@@ -154,7 +235,7 @@ def validate_active_session(
                 revoked_at=now, revoked_reason=RevokedReason.EXPIRED
             )
             record("auth.session_expired", actor=user, target=user, system=False)
-            sessions_ended.send(sender=User, user=user, reason=RevokedReason.EXPIRED)
+            _signal_if_no_session_left(user, RevokedReason.EXPIRED)
         return None
     if requires_mfa(role) and not session.mfa_verified:
         # e.g. promoted to Super Admin while signed in without MFA: force a new sign-in.
@@ -167,12 +248,23 @@ def validate_active_session(
 
 
 def _start_session(request, user, *, mfa_verified: bool, context: RequestContext) -> None:
-    """Log the user in (rotating the session key) and register the single active session."""
+    """Log the user in (rotating the session key) and register the new session in a free slot.
+
+    Other live sessions of the user (another device) are kept. Callers hold the user row lock and
+    have checked `_session_limit_reached` first, so the limit error below is only a safeguard.
+    """
     now = timezone.now()
     role = role_of(user)
+    slot = _free_session_slot(request, user, now=now)
+    if slot is None:
+        raise SessionLimitReached()
     request.session.pop(PENDING_LOGIN_KEY, None)
-    _revoke_sessions(user, RevokedReason.SUPERSEDED)
+    previous_key = request.session.session_key
     django_login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+    if previous_key and request.session.session_key == previous_key:
+        # Django keeps the key when the same user signs in again on an already signed-in
+        # browser or app; always rotate, since the ended session's key stays on record.
+        request.session.cycle_key()
     request.session.set_expiry(
         int(policy.session_policy_for(role).absolute_timeout.total_seconds())
     )
@@ -180,6 +272,7 @@ def _start_session(request, user, *, mfa_verified: bool, context: RequestContext
     UserSession.objects.create(
         user=user,
         session_key=request.session.session_key,
+        slot=slot,
         created_at=now,
         last_seen_at=now,
         expires_at=now + policy.session_policy_for(role).absolute_timeout,
@@ -298,6 +391,7 @@ def begin_login(request, email: str, password: str) -> LoginResult:
     context = RequestContext.from_request(request)
     normalized = User.objects.normalize_email(email)
     now = timezone.now()
+    limit_reached = False
     with transaction.atomic():
         user = (
             User.objects.select_for_update(of=("self",))
@@ -338,6 +432,8 @@ def begin_login(request, email: str, password: str) -> LoginResult:
                 context=context,
                 metadata={"reason": reason},
             )
+        elif _session_limit_reached(request, user, context):
+            limit_reached = True  # checked before MFA so the employee is told at once
         elif requires_mfa(role_of(user)):
             enrolled = MfaDevice.objects.filter(
                 user=user, revoked_at__isnull=True, confirmed_at__isnull=False
@@ -354,6 +450,8 @@ def begin_login(request, email: str, password: str) -> LoginResult:
         else:
             _start_session(request, user, mfa_verified=False, context=context)
             return LoginResult("authenticated", user)
+    if limit_reached:  # the refusal is audited (committed) before the error is returned
+        raise SessionLimitReached()
     raise AuthenticationFailed()
 
 
@@ -406,6 +504,14 @@ def verify_mfa(request, *, code: str = "", recovery_code: str = "") -> User:
     """Second step for enrolled users: a TOTP code or a single-use recovery code."""
     context = RequestContext.from_request(request)
     # Failure bookkeeping must survive the error: the transaction commits, then we raise.
+    limit_reached = False
+    with transaction.atomic():
+        user, pending = _pending_user(request, stage="verify")
+        # Another device may have signed in since the password step (the limit is re-checked
+        # under the user row lock before the code is accepted).
+        limit_reached = _session_limit_reached(request, user, context)
+    if limit_reached:
+        raise SessionLimitReached()
     with transaction.atomic():
         user, pending = _pending_user(request, stage="verify")
         device = (
@@ -516,6 +622,11 @@ def start_mfa_enrollment(request) -> EnrollmentStart:
 def confirm_mfa_enrollment(request, code: str) -> tuple[User, list[str]]:
     context = RequestContext.from_request(request)
     with transaction.atomic():
+        user, _pending = _pending_user(request, stage="enroll")
+        limit_reached = _session_limit_reached(request, user, context)
+    if limit_reached:
+        raise SessionLimitReached()
+    with transaction.atomic():
         user, pending = _pending_user(request, stage="enroll")
         device = (
             MfaDevice.objects.select_for_update()
@@ -580,7 +691,8 @@ def logout(request) -> None:
                 session_key=request.session.session_key, revoked_at__isnull=True
             ).update(revoked_at=timezone.now(), revoked_reason=RevokedReason.LOGOUT)
             record("auth.logout", actor=user, target=user, context=context)
-            sessions_ended.send(sender=User, user=user, reason=RevokedReason.LOGOUT)
+            # Only this device signs out; another device stays signed in.
+            _signal_if_no_session_left(user, RevokedReason.LOGOUT)
     django_logout(request)
 
 
@@ -588,6 +700,7 @@ def change_own_password(request, current_password: str, new_password: str) -> No
     user = request.user
     context = RequestContext.from_request(request)
     wrong_current = False
+    old_key = request.session.session_key
     with transaction.atomic():
         locked = User.objects.select_for_update().get(pk=user.pk)
         if not locked.check_password(current_password):
@@ -613,8 +726,8 @@ def change_own_password(request, current_password: str, new_password: str) -> No
             message, code="invalid_current_password", fields={"current_password": [str(message)]}
         )
     update_session_auth_hash(request, locked)
-    # The session key rotates; keep the UserSession row pointing at the live session.
-    UserSession.objects.filter(user=locked, revoked_at__isnull=True).update(
+    # The session key rotates; keep this device's UserSession row pointing at its live session.
+    UserSession.objects.filter(user=locked, session_key=old_key, revoked_at__isnull=True).update(
         session_key=request.session.session_key
     )
 

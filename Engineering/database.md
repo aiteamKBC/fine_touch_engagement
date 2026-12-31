@@ -330,7 +330,7 @@ Full rationale: [T020](../TDR/T020-transactional-integrity-idempotency-and-async
 | Group | Entities | Status |
 |---|---|---|
 | Foundation | User, Django auth/contenttypes/sessions/migrations tables | 🟢 Implemented (Fine Touch Neon database, 2026-12-12) |
-| Identity and access (Phase 2) | Role (Group seeding), Invitation, PasswordReset, UserSession, MfaDevice, MfaRecoveryCode | 🟢 Implemented 2026-12-12 (`accounts.0002`, `accounts.0003`) |
+| Identity and access (Phase 2) | Role (Group seeding), Invitation, PasswordReset, UserSession, MfaDevice, MfaRecoveryCode | 🟢 Implemented 2026-12-12 (`accounts.0002`, `accounts.0003`); `accounts.0004_concurrent_sessions` (B013 revision 2026-12-31: `slot` column, two sessions per user) **applied to the central CRM database on 2026-12-31** (owner prompt approving `accounts.0004_concurrent_sessions`; guarded procedure, after a verified backup); matching code not yet deployed |
 | Audit | AuditEvent | 🟢 Implemented 2026-12-12 (`audit.0001`) |
 | Business calendar | WorkingHours, Holiday | 🟡 B033 |
 | Shared customer master (schema `crm`) | Customer, ContactPoint, Address, ExternalReference, IdempotencyRecord, CustomerEvent, LifecycleTransition | 🟢 Implemented 2026-12-13 (`crm.0001`–`crm.0004`; B035/T022, B036/T023) |

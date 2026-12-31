@@ -50,6 +50,7 @@
     "invalid_link": "This link is invalid, has expired or has already been used. Ask your Super Admin for a new one.",
     "mfa_failed": "The verification code is not valid.",
     "login_step_expired": "Your sign-in attempt expired. Please sign in again.",
+    "session_limit_reached": "This account is already signed in on two devices. Sign out on one of them, or wait until that session ends, then try again.",
     "last_super_admin": "The last active Super Admin cannot be suspended or demoted.",
     "self_action_forbidden": "You cannot perform this action on your own account.",
     "email_taken": "An account with this email address already exists.",

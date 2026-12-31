@@ -23,6 +23,11 @@ SESSION_POLICIES = {
 # Users without a recognised role get the strictest policy.
 DEFAULT_SESSION_POLICY = SESSION_POLICIES[SUPER_ADMIN]
 LAST_SEEN_UPDATE_INTERVAL = timedelta(seconds=60)
+# Concurrent sessions per account, e.g. the web application and the mobile application
+# (B013 revision, owner prompt "Allow Concurrent Web and Mobile Sessions", 2026-12-31). A further
+# sign-in is refused while this many live sessions exist; it never ends an existing one. The
+# database check constraint `accounts_usersession_slot_valid` must allow exactly 1..this value.
+MAX_ACTIVE_SESSIONS = 2
 
 LOCKOUT_THRESHOLD = 5  # consecutive failures
 LOCKOUT_DURATION = timedelta(minutes=15)

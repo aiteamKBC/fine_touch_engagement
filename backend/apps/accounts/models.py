@@ -221,13 +221,18 @@ class RevokedReason(models.TextChoices):
 
 
 class UserSession(models.Model):
-    """Links a Django session to its user: single active session and revocation (B013)."""
+    """Links a Django session to its user: concurrent-session limit and revocation (B013).
+
+    Each live session holds one numbered slot per user (1..MAX_ACTIVE_SESSIONS); the partial
+    unique constraint on (user, slot) makes the database the final arbiter of the limit, even
+    for concurrent sign-ins (B013 revision 2026-12-31)."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="sessions"
     )
     session_key = models.CharField(max_length=40, unique=True)
+    slot = models.PositiveSmallIntegerField(default=1, db_default=1)
     created_at = models.DateTimeField(default=timezone.now)
     last_seen_at = models.DateTimeField(default=timezone.now)
     expires_at = models.DateTimeField()  # absolute limit (B013)
@@ -243,9 +248,13 @@ class UserSession(models.Model):
         default_permissions = ()
         constraints = [
             models.UniqueConstraint(
-                fields=["user"],
+                fields=["user", "slot"],
                 condition=models.Q(revoked_at__isnull=True),
-                name="accounts_usersession_one_active_per_user",
+                name="accounts_usersession_one_active_per_slot",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(slot__gte=1, slot__lte=2),
+                name="accounts_usersession_slot_valid",
             ),
             models.CheckConstraint(
                 condition=models.Q(revoked_reason__in=RevokedReason.values),
