@@ -125,7 +125,9 @@ def add_note(
     if request_key is not None:
         existing = CustomerNote.objects.filter(author_id=actor.pk, request_key=request_key).first()
         if existing is not None:
-            if existing.customer_id != customer_id:
+            # The same key with another customer or another text is a different request (a note's
+            # text never changes after it is added).
+            if existing.customer_id != customer_id or existing.body != body:
                 raise Conflict(code="idempotency_conflict")
             return existing, False
     try:
@@ -150,6 +152,8 @@ def add_note(
         existing = CustomerNote.objects.filter(author_id=actor.pk, request_key=request_key).first()
         if request_key is None or existing is None:
             raise
+        if existing.customer_id != customer_id or existing.body != body:
+            raise Conflict(code="idempotency_conflict") from None
         return existing, False
     return note, True
 

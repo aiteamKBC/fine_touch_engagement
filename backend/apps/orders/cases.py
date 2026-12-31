@@ -15,6 +15,7 @@ from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
 from apps.audit import services as audit
+from apps.core import idempotency
 from apps.core.errors import DomainError, Forbidden
 from apps.crm.selectors import customer_group
 from apps.orders import common as c
@@ -38,12 +39,26 @@ def _sale_exists(sale_key: str, customer_id) -> bool:
         return cur.fetchone() is not None
 
 
+CASE_CREATED = "orders.case_created"
+
+
 def create_case(actor, data: dict, *, context=None) -> tuple[ServiceCase, bool]:
     request_key = data["request_key"]
-    existing = ServiceCase.objects.filter(created_by_id=actor.pk, request_key=request_key).first()
+    request_digest = idempotency.digest("orders.case", request_key, data)
+
+    def replay():
+        return c.replay(
+            ServiceCase,
+            actor,
+            request_key,
+            action=CASE_CREATED,
+            request_digest=request_digest,
+            parent_attr="customer_id",
+            parent_id=data.get("customer_id"),
+        )
+
+    existing = replay()
     if existing is not None:
-        if str(existing.customer_id) != str(data.get("customer_id")):
-            raise c.IdempotencyConflict()
         return existing, False
     customer = c.active_customer(data.get("customer_id"))
     order = None
@@ -87,7 +102,7 @@ def create_case(actor, data: dict, *, context=None) -> tuple[ServiceCase, bool]:
             )
             _activity(case, actor, "created", body=values["description"], to_value=case.status)
             audit.record(
-                "orders.case_created",
+                CASE_CREATED,
                 actor=actor,
                 target=case,
                 context=context,
@@ -97,12 +112,11 @@ def create_case(actor, data: dict, *, context=None) -> tuple[ServiceCase, bool]:
                     "priority": case.priority,
                     "sale_key": sale_key,
                     "owner_id": str(owner.pk),
+                    idempotency.DIGEST_KEY: request_digest,
                 },
             )
     except IntegrityError:
-        existing = ServiceCase.objects.filter(
-            created_by_id=actor.pk, request_key=request_key
-        ).first()
+        existing = replay()
         if existing is None:
             raise
         return existing, False

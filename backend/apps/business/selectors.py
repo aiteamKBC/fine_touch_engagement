@@ -1014,13 +1014,28 @@ def payments(
         page,
         page_size,
     )
-    result["list_totals"] = one(
-        f"""SELECT count(*)::int AS records,
-                   coalesce(sum(CASE WHEN p.kind = 'refund' THEN -abs({amount_expr}) ELSE {amount_expr} END), 0) AS amount,
+    # CORE-05: totals per currency; records without a currency are counted apart. `amount` is the
+    # single total only when every record has the same known currency (otherwise null).
+    signed = f"CASE WHEN p.kind = 'refund' THEN -abs({amount_expr}) ELSE {amount_expr} END"
+    by_currency = rows(
+        f"""SELECT p.currency, count(*)::int AS records,
+                   coalesce(sum({signed}), 0) AS amount,
                    (count(*) FILTER (WHERE ({amount_expr}) IS NULL))::int AS without_amount
-              FROM {facts} p WHERE {where}""",
+              FROM {facts} p WHERE {where}
+             GROUP BY p.currency ORDER BY p.currency NULLS LAST""",
         params,
     )
+    known = [row for row in by_currency if row["currency"]]
+    unknown = sum(row["records"] for row in by_currency if not row["currency"])
+    single = known[0] if len(known) == 1 and unknown == 0 else None
+    result["list_totals"] = {
+        "records": sum(row["records"] for row in by_currency),
+        "amount": single["amount"] if single else (0 if not by_currency else None),
+        "currency": single["currency"] if single else None,
+        "without_amount": sum(row["without_amount"] for row in by_currency),
+        "without_currency": unknown,
+        "by_currency": known,
+    }
     result["summary"] = finance.annotate(
         payment_figures(
             channel=channel,

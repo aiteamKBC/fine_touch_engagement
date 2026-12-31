@@ -44,9 +44,10 @@ class QuotationCreate(DocumentCreate):
 
 
 class QuotationUpdate(PricedIn):
+    """Lines are optional (CORE-06): an edit without lines keeps the saved lines and amounts."""
+
     expected_version = serializers.IntegerField(min_value=1)
     valid_until = serializers.DateField(required=False, allow_null=True)
-    lines = LineIn(many=True)
 
 
 class Transition(serializers.Serializer):

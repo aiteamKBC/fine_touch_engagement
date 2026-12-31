@@ -44,6 +44,7 @@ from apps.business.models import (
     VERIFICATION_TEXT_MAX_LENGTH,
     CollectionVerification,
 )
+from apps.core import idempotency
 from apps.core.errors import Conflict, DomainError, NotFound
 from apps.core.request_context import RequestContext
 from apps.crm import vocabulary as cv
@@ -281,6 +282,28 @@ def _audit_metadata(record: CollectionVerification) -> dict:
     }
 
 
+VERIFIED_ACTION = "business.collection_verified"
+
+
+def _replay(actor, request_key, sale_key: str, request_digest: str):
+    """The record already created for (actor, request key): same sale and content, or 409."""
+    existing = CollectionVerification.objects.filter(
+        recorded_by_id=actor.pk, request_key=request_key
+    ).first()
+    if existing is None:
+        return None
+    if existing.sale_key != sale_key:
+        raise idempotency.IdempotencyConflict()
+    idempotency.ensure_same(
+        existing,
+        action=VERIFIED_ACTION,
+        request_digest=request_digest,
+        target=("business.sale", sale_key),
+        metadata_filter={"verification_id": str(existing.pk)},
+    )
+    return existing
+
+
 def verify(
     sale_key: str,
     data: dict,
@@ -292,17 +315,21 @@ def verify(
     if not available():
         raise VerificationUnavailable()
     request_key: UUID = data["request_key"]
-    existing = CollectionVerification.objects.filter(
-        recorded_by_id=actor.pk, request_key=request_key
-    ).first()
+    request_digest = idempotency.digest(
+        "business.collection_verification", request_key, {**data, "sale": sale_key}
+    )
+    existing = _replay(actor, request_key, sale_key, request_digest)
     if existing is not None:
-        if existing.sale_key != sale_key:
-            raise Conflict(code="idempotency_conflict")
         return existing, False
     now = timezone.now()
     try:
         with transaction.atomic():
             _lock(sale_key)
+            # A concurrent submission with the same key may have committed while this one waited
+            # for the lock: return its record instead of a misleading amount error (CORE-08).
+            existing = _replay(actor, request_key, sale_key, request_digest)
+            if existing is not None:
+                return existing, False
             sale = _sale_facts(sale_key)
             values = _validated(data, sale, now=now)
             remaining = _check_state(sale, data.get("expected_verified_amount"))
@@ -313,18 +340,16 @@ def verify(
                 )
             record = _create(sale_key, sale, values, actor=actor, request_key=request_key)
             audit.record(
-                "business.collection_verified",
+                VERIFIED_ACTION,
                 actor=actor,
                 target_type="business.sale",
                 target_id=sale_key,
                 context=context,
-                metadata=_audit_metadata(record),
+                metadata={**_audit_metadata(record), idempotency.DIGEST_KEY: request_digest},
             )
     except IntegrityError:
         # A concurrent submission with the same key won: return its record.
-        existing = CollectionVerification.objects.filter(
-            recorded_by_id=actor.pk, request_key=request_key
-        ).first()
+        existing = _replay(actor, request_key, sale_key, request_digest)
         if existing is None:
             raise
         return existing, False
@@ -380,6 +405,12 @@ def correct(
                 raise DomainError(
                     code="invalid_collection_verification",
                     fields={"replacement.amount": ["exceeds_unverified_amount"]},
+                )
+            if CollectionVerification.objects.filter(
+                recorded_by_id=actor.pk, request_key=replacement_data["request_key"]
+            ).exists():
+                raise idempotency.IdempotencyConflict(
+                    fields={"replacement.request_key": ["already_used"]}
                 )
             replacement = _create(
                 sale_key,

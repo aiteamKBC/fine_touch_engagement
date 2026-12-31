@@ -281,14 +281,15 @@ class DrillDownFilterTests(SimpleTestCase):
             with (
                 self.subTest(basis=basis),
                 mock.patch.object(selectors, "paged", return_value=page([])) as paged,
-                mock.patch.object(selectors, "one", return_value={}) as one,
+                mock.patch.object(selectors, "rows", return_value=[]) as rows,
                 mock.patch.object(selectors, "payment_figures", return_value={}),
             ):
                 selectors.payments(
                     channel=None, source="all", date_from=None, date_to=None, basis=basis
                 )
                 self.assertIn(clause, squash(paged.call_args.args[0]))
-                totals = squash(one.call_args.args[0])
+                totals = squash(rows.call_args.args[0])
+                self.assertIn("GROUP BY p.currency", totals)
                 self.assertIn(clause, totals)
                 self.assertIn(
                     "CASE WHEN p.kind = 'refund' THEN -abs(p.amount) ELSE p.amount END", totals

@@ -185,12 +185,16 @@ class NotesServiceTests(SimpleTestCase):
 
     def test_a_repeated_request_returns_the_first_note(self):
         key = uuid.uuid4()
-        first = SimpleNamespace(pk=NOTE_ID, customer_id=CUSTOMER_ID)
+        first = SimpleNamespace(pk=NOTE_ID, customer_id=CUSTOMER_ID, body="x")
         self.m.model.objects.filter.return_value.first.return_value = first
         note, created = notes.add_note(CUSTOMER_ID, body="x", request_key=key, actor=ACTOR)
         self.assertIs(note, first)
         self.assertFalse(created)
         self.m.model.objects.create.assert_not_called()
+        # The same key with another text is a different request (CORE-09).
+        with self.assertRaises(Conflict) as ctx:
+            notes.add_note(CUSTOMER_ID, body="y", request_key=key, actor=ACTOR)
+        self.assertEqual(ctx.exception.code, "idempotency_conflict")
         # The same key for another customer is a client error, not a silent reuse.
         first.customer_id = uuid.uuid4()
         with self.assertRaises(Conflict):
