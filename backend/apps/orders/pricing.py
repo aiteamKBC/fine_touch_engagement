@@ -162,8 +162,15 @@ def price_lines(
     document_discount=None,
     delivery_charge=None,
     snapshot=catalogue_snapshot,
+    saved: list[dict | None] | None = None,
 ) -> PricedLines:
-    """Validate the submitted lines, take the catalogue snapshots and compute the totals."""
+    """Validate the submitted lines, take the catalogue snapshots and compute the totals.
+
+    `saved` (editing only, never from the request body) is aligned with `raw_lines`: for a line
+    that is an existing line of the document with its agreed price kept, the snapshot stored when
+    it was added (title, SKU, master product, catalogue price). That line keeps its saved snapshot
+    instead of today's catalogue values, even if the product was later removed at its source
+    (CORE-06: an edit never changes the price of an unchanged item)."""
     errors: dict[str, list[str]] = {}
     if not raw_lines:
         raise DomainError(code="invalid_lines", fields={"lines": ["required"]})
@@ -186,7 +193,8 @@ def price_lines(
         variant_key = (raw.get("variant_key") or "").strip()
         description = (raw.get("description") or "").strip()[: v.SHORT_TEXT_MAX]
         if product_key:
-            snap = snapshot(product_key, variant_key)
+            kept = saved[index - 1] if saved and index - 1 < len(saved) else None
+            snap = kept or snapshot(product_key, variant_key)
             if snap is None:
                 errors[f"{prefix}.product_key"] = ["product_not_available"]
                 continue

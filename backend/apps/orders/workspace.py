@@ -35,6 +35,7 @@ from apps.business import interactions
 from apps.business import permissions as bp
 from apps.business import selectors as business_selectors
 from apps.business.models import CustomerProfile
+from apps.core import idempotency
 from apps.core.errors import Conflict, DomainError, Forbidden, NotFound
 from apps.core.request_context import RequestContext
 from apps.crm import selectors as crm_selectors
@@ -359,11 +360,25 @@ def save_outcome(actor, data: dict, *, context: RequestContext | None = None):
     return row, True
 
 
+INTERACTION_RECORDED = "orders.sales_interaction_recorded"
+
+
+def _request_digest(data: dict) -> str:
+    return idempotency.digest("orders.sales_interaction", data["request_key"], data)
+
+
 def _same_request(existing: SalesInteraction, data: dict) -> SalesInteraction:
     if str(existing.customer_id) != str(data.get("customer_id")) or existing.outcome != data.get(
         "outcome"
     ):
         raise c.IdempotencyConflict()
+    idempotency.ensure_same(
+        existing,
+        action=INTERACTION_RECORDED,
+        request_digest=_request_digest(data),
+        target=("crm.customer", str(existing.customer_id)),
+        metadata_filter={"sales_interaction_id": str(existing.pk)},
+    )
     return existing
 
 
@@ -435,7 +450,7 @@ def _save(actor, data, *, outcome, sales_channel, direction, notes, lost_reason,
         [SalesInteractionLine(interaction_id=row.pk, **line) for line in lines]
     )
     audit.record(
-        "orders.sales_interaction_recorded",
+        INTERACTION_RECORDED,
         actor=actor,
         target_type="crm.customer",
         target_id=str(customer.pk),
@@ -451,6 +466,7 @@ def _save(actor, data, *, outcome, sales_channel, direction, notes, lost_reason,
             "order": order.number if order else None,
             "converted": converted,
             "products": len(lines),
+            idempotency.DIGEST_KEY: _request_digest(data),
         },
     )
     return row

@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.db import connection
 from django.utils import timezone
 
+from apps.core import idempotency
 from apps.core.errors import Conflict, DomainError, Forbidden, NotFound
 from apps.crm import vocabulary as cv
 from apps.crm.models import Customer
@@ -32,9 +33,7 @@ class CustomerNotActive(Conflict):
     default_message = "The customer is archived or merged."
 
 
-class IdempotencyConflict(Conflict):
-    code = "idempotency_conflict"
-    default_message = "This request key was already used for a different record."
+IdempotencyConflict = idempotency.IdempotencyConflict  # one definition (apps.core)
 
 
 def next_number(sequence: str, prefix: str) -> str:
@@ -86,6 +85,32 @@ def require_readable(obj, user, *, owner_field: str = "responsible_id"):
     if obj is None or not readable(obj, user, owner_field=owner_field):
         raise NotFound()
     return obj
+
+
+def replay(
+    model,
+    actor,
+    request_key,
+    *,
+    action: str,
+    request_digest: str | None,
+    parent_attr: str | None = None,
+    parent_id=None,
+    actor_field: str = "created_by_id",
+):
+    """The record already created for (actor, request key), or None.
+
+    A repeated key is accepted only for the same parent record (`parent_attr` = `parent_id`) and,
+    when the first request was fingerprinted, the same content; otherwise 409
+    `idempotency_conflict`. Call it before the work and again after taking the row lock, so a
+    concurrent duplicate returns the first record instead of a misleading error (CORE-08)."""
+    existing = model.objects.filter(**{actor_field: actor.pk, "request_key": request_key}).first()
+    if existing is None:
+        return None
+    if parent_attr is not None and str(getattr(existing, parent_attr)) != str(parent_id):
+        raise IdempotencyConflict()
+    idempotency.ensure_same(existing, action=action, request_digest=request_digest)
+    return existing
 
 
 def check_version(obj, expected_version) -> None:

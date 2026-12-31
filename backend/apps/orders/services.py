@@ -17,11 +17,13 @@ Common rules:
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.audit import services as audit
+from apps.core import idempotency
 from apps.core.errors import Conflict, DomainError, Forbidden, NotFound
 from apps.core.request_context import RequestContext
 from apps.leads import services as leads
@@ -62,6 +64,13 @@ def _existing(model, actor, request_key, *, field: str = "created_by_id"):
     return model.objects.filter(**{field: actor.pk, "request_key": request_key}).first()
 
 
+CREATED_ACTION = {
+    "quotation": "orders.quotation_created",
+    "reservation": "orders.reservation_created",
+    "order": "orders.order_created",
+}
+
+
 def _opportunity(opportunity_id, customer) -> Opportunity | None:
     if opportunity_id in (None, ""):
         return None
@@ -95,6 +104,128 @@ def _money_meta(document) -> dict:
     }
 
 
+# --- editing prices (CORE-06) ---------------------------------------------------------------------
+_MONEY_KEYS = ("lines", "discount_amount", "delivery_charge")
+
+
+def _amount(value) -> Decimal:
+    return Decimal(0) if value in (None, "") else Decimal(str(value))
+
+
+def _raw_line(line) -> dict:
+    """A saved line as a submitted line (used when only the document discount or delivery
+    charge changes)."""
+    raw = {
+        "quantity": line.quantity,
+        "unit_price": line.unit_price,
+        "discount_amount": line.discount_amount,
+        "description": line.description,
+    }
+    if line.is_custom:
+        raw["title"] = line.title
+    else:
+        raw.update({"product_key": line.product_key, "variant_key": line.variant_key})
+    return raw
+
+
+def _same_item(raw: dict, line) -> bool:
+    """The submitted line is this saved line with its agreed price kept (omitted or equal)."""
+    product_key = (raw.get("product_key") or "").strip()
+    if line.is_custom:
+        if product_key or (raw.get("title") or "").strip() != line.title:
+            return False
+    elif product_key != line.product_key or (raw.get("variant_key") or "").strip() != (
+        line.variant_key or ""
+    ):
+        return False
+    price = raw.get("unit_price")
+    if price in (None, ""):
+        return not line.is_custom
+    return _amount(price) == line.unit_price
+
+
+def _edit_pricing(document, data: dict, *, actor) -> pricing.PricedLines | None:
+    """Prices of an edited document, or None when no money field was sent.
+
+    Saved prices are authoritative (B041 §6, CORE-06): an existing line sent back with its agreed
+    price omitted or unchanged keeps that price and the catalogue snapshot taken when it was
+    added; only new lines and changed prices read today's catalogue. A document discount or
+    delivery charge left out keeps its saved value. When nothing about money changed (same items,
+    quantities, prices and discounts), the saved amounts are kept as they are and no price or
+    discount authority is re-checked, so editing another field never changes or blocks the
+    saved amounts."""
+    if not any(key in data for key in _MONEY_KEYS):
+        return None
+    saved_lines = list(document.lines.order_by("position"))
+    line_discounts = sum((line.discount_amount for line in saved_lines), Decimal(0))
+    saved_document_discount = document.discount_total - line_discounts
+    raw_lines = (
+        list(data.get("lines") or [])
+        if "lines" in data
+        else [_raw_line(line) for line in saved_lines]
+    )
+    document_discount = (
+        data.get("discount_amount") if "discount_amount" in data else saved_document_discount
+    )
+    delivery = (
+        data.get("delivery_charge") if "delivery_charge" in data else document.delivery_charge
+    )
+    unused = list(saved_lines)
+    prepared: list[dict] = []
+    kept: list = []
+    for raw in raw_lines:
+        match = next((line for line in unused if _same_item(raw, line)), None)
+        if match is not None:
+            unused.remove(match)
+            raw = {**raw, "unit_price": match.unit_price}
+        prepared.append(raw)
+        kept.append(match)
+    unchanged = (
+        not unused
+        and all(line is not None for line in kept)
+        and all(
+            raw.get("quantity") == line.quantity
+            and _amount(raw.get("discount_amount")) == line.discount_amount
+            for raw, line in zip(prepared, kept, strict=True)
+        )
+        and _amount(document_discount) == saved_document_discount
+        and _amount(delivery) == document.delivery_charge
+    )
+    if unchanged:
+        lines = pricing.copy_lines(kept)
+        for position, (raw, line) in enumerate(zip(prepared, lines, strict=True), start=1):
+            line["position"] = position
+            line["description"] = (raw.get("description") or "").strip()[: v.SHORT_TEXT_MAX]
+        return pricing.PricedLines(
+            lines=lines,
+            subtotal=document.subtotal,
+            discount_total=document.discount_total,
+            delivery_charge=document.delivery_charge,
+            total=document.total,
+            price_overridden=False,
+            discounted=False,
+        )
+    saved_snapshots = [
+        None
+        if line is None or line.is_custom
+        else {
+            "title": line.title,
+            "title_en": line.title_en,
+            "sku": line.sku,
+            "master_product_id": line.master_product_id,
+            "catalogue_unit_price": line.catalogue_unit_price,
+        }
+        for line in kept
+    ]
+    return pricing.price_lines(
+        prepared,
+        user=actor,
+        document_discount=document_discount,
+        delivery_charge=delivery,
+        saved=saved_snapshots,
+    )
+
+
 def _locked(model, pk, actor):
     obj = model.objects.select_for_update().filter(pk=pk).first()
     return c.require_readable(obj, actor)
@@ -114,18 +245,31 @@ def _common_fields(actor, data: dict) -> dict:
 
 
 def _created(model, actor, data, build):
-    """Idempotent create: the first record for (actor, request key) wins."""
+    """Idempotent create: the first record for (actor, request key) wins; the same key with
+    another customer or other content is refused (409 `idempotency_conflict`)."""
     request_key = data["request_key"]
-    existing = _existing(model, actor, request_key)
+    name = model._meta.model_name
+    request_digest = idempotency.digest(f"orders.{name}", request_key, data)
+
+    def replay():
+        return c.replay(
+            model,
+            actor,
+            request_key,
+            action=CREATED_ACTION[name],
+            request_digest=request_digest,
+            parent_attr="customer_id",
+            parent_id=data.get("customer_id"),
+        )
+
+    existing = replay()
     if existing is not None:
-        if str(existing.customer_id) != str(data.get("customer_id")):
-            raise c.IdempotencyConflict()
         return existing, False
     try:
         with transaction.atomic():
-            return build(), True
+            return build(request_digest), True
     except IntegrityError:
-        existing = _existing(model, actor, request_key)
+        existing = replay()
         if existing is None:
             raise
         return existing, False
@@ -133,7 +277,7 @@ def _created(model, actor, data, build):
 
 # --- quotations -----------------------------------------------------------------------------------
 def create_quotation(actor, data: dict, *, context: RequestContext | None = None):
-    def build():
+    def build(request_digest):
         fields = _common_fields(actor, data)
         priced = pricing.price_lines(
             data.get("lines") or [],
@@ -165,6 +309,7 @@ def create_quotation(actor, data: dict, *, context: RequestContext | None = None
                 **_money_meta(quotation),
                 "price_overridden": priced.price_overridden,
                 "discounted": priced.discounted,
+                idempotency.DIGEST_KEY: request_digest,
             },
         )
         return quotation
@@ -179,14 +324,10 @@ def update_quotation(actor, quotation_id, data: dict, *, context=None) -> Quotat
         c.check_version(quotation, data.get("expected_version"))
         if quotation.status not in v.QUOTATION_EDITABLE:
             raise c.InvalidTransition(fields={"status": [quotation.status]})
-        priced = pricing.price_lines(
-            data.get("lines") or [],
-            user=actor,
-            document_discount=data.get("discount_amount"),
-            delivery_charge=data.get("delivery_charge"),
-        )
+        priced = _edit_pricing(quotation, data, actor=actor)
         before = _money_meta(quotation)
-        _apply_totals(quotation, priced)
+        if priced is not None:
+            _apply_totals(quotation, priced)
         if "valid_until" in data:
             quotation.valid_until = c.future_date(
                 data.get("valid_until"), field="valid_until", maximum=v.QUOTATION_MAX_VALIDITY
@@ -199,7 +340,8 @@ def update_quotation(actor, quotation_id, data: dict, *, context=None) -> Quotat
             )
         c.bump(quotation)
         quotation.save()
-        _write_lines(QuotationLine, "quotation", quotation, priced.lines)
+        if priced is not None:
+            _write_lines(QuotationLine, "quotation", quotation, priced.lines)
         audit.record(
             "orders.quotation_updated",
             actor=actor,
@@ -279,13 +421,29 @@ def revise_quotation(actor, quotation_id, data: dict, *, context=None):
     """Create the next revision (a draft copying the lines unless new lines are given); the
     previous revision becomes `superseded`. Idempotent on the request key."""
     request_key = data["request_key"]
-    existing = _existing(Quotation, actor, request_key)
+    request_digest = idempotency.digest(
+        "orders.quotation_revision", request_key, {**data, "quotation": quotation_id}
+    )
+
+    def replay():
+        return c.replay(
+            Quotation,
+            actor,
+            request_key,
+            action="orders.quotation_revised",
+            request_digest=request_digest,
+            parent_attr="revises_id",
+            parent_id=quotation_id,
+        )
+
+    existing = replay()
     if existing is not None:
-        if str(existing.revises_id) != str(quotation_id):
-            raise c.IdempotencyConflict()
         return existing, False
     with transaction.atomic():
         source = _locked(Quotation, quotation_id, actor)
+        existing = replay()  # a concurrent duplicate committed while waiting (CORE-08)
+        if existing is not None:
+            return existing, False
         c.check_version(source, data.get("expected_version"))
         if Quotation.objects.filter(revises=source).exists():
             raise c.InvalidTransition(fields={"status": ["already_revised"]})
@@ -338,6 +496,7 @@ def revise_quotation(actor, quotation_id, data: dict, *, context=None):
                 "number": revision.number,
                 "revises": source.number,
                 "previous_status": previous,
+                idempotency.DIGEST_KEY: request_digest,
             },
         )
     return revision, True
@@ -376,6 +535,7 @@ def _order_from(
     quotation=None,
     reservation=None,
     context=None,
+    request_digest=None,
 ) -> Order:
     order = Order(
         number=c.next_number("orders_order_number", "SO"),
@@ -431,13 +591,14 @@ def _order_from(
             "responsible_id": str(order.responsible_id),
             "quotation": quotation.number if quotation else None,
             "reservation": reservation.number if reservation else None,
+            idempotency.DIGEST_KEY: request_digest,
         },
     )
     return order
 
 
 def create_order(actor, data: dict, *, context: RequestContext | None = None):
-    def build():
+    def build(request_digest):
         fields = _common_fields(actor, data)
         priced = pricing.price_lines(
             data.get("lines") or [],
@@ -446,7 +607,13 @@ def create_order(actor, data: dict, *, context: RequestContext | None = None):
             delivery_charge=data.get("delivery_charge"),
         )
         return _order_from(
-            actor, data=data, lines=priced.lines, totals=priced, context=context, **fields
+            actor,
+            data=data,
+            lines=priced.lines,
+            totals=priced,
+            context=context,
+            request_digest=request_digest,
+            **fields,
         )
 
     return _created(Order, actor, data, build)
@@ -479,13 +646,8 @@ def update_order(actor, order_id, data: dict, *, context=None) -> Order:
                 for line in order.lines.all()
             ],
         }
-        if "lines" in data:
-            priced = pricing.price_lines(
-                data.get("lines") or [],
-                user=actor,
-                document_discount=data.get("discount_amount"),
-                delivery_charge=data.get("delivery_charge"),
-            )
+        priced = _edit_pricing(order, data, actor=actor)
+        if priced is not None:
             paid, refunded = _active_collected(order)
             if priced.total < paid - refunded:
                 raise TotalBelowCollected()
@@ -608,13 +770,29 @@ def reassign(actor, model, pk, *, responsible_id, expected_version, reason: str 
 def convert_quotation(actor, quotation_id, data: dict, *, context=None):
     """Accepted quotation → one order (snapshots copied; quotation becomes `converted`)."""
     request_key = data["request_key"]
-    existing = _existing(Order, actor, request_key)
+    request_digest = idempotency.digest(
+        "orders.quotation_conversion", request_key, {**data, "quotation": quotation_id}
+    )
+
+    def replay():
+        return c.replay(
+            Order,
+            actor,
+            request_key,
+            action="orders.order_created",
+            request_digest=request_digest,
+            parent_attr="quotation_id",
+            parent_id=quotation_id,
+        )
+
+    existing = replay()
     if existing is not None:
-        if str(existing.quotation_id) != str(quotation_id):
-            raise c.IdempotencyConflict()
         return existing, False
     with transaction.atomic():
         quotation = _locked(Quotation, quotation_id, actor)
+        existing = replay()  # a concurrent duplicate committed while waiting (CORE-08)
+        if existing is not None:
+            return existing, False
         if Order.objects.filter(quotation=quotation).exists():
             raise DocumentConverted()
         c.check_version(quotation, data.get("expected_version"))
@@ -632,6 +810,7 @@ def convert_quotation(actor, quotation_id, data: dict, *, context=None):
             totals=quotation,
             quotation=quotation,
             context=context,
+            request_digest=request_digest,
         )
         quotation.status = v.Q_CONVERTED
         c.bump(quotation)
@@ -661,7 +840,7 @@ def _reserved_until(value: datetime | None, *, required: bool):
 
 
 def create_reservation(actor, data: dict, *, context=None):
-    def build():
+    def build(request_digest):
         fields = _common_fields(actor, data)
         status = c.choice(
             data.get("status") or v.R_REQUESTED,
@@ -696,7 +875,11 @@ def create_reservation(actor, data: dict, *, context=None):
             actor=actor,
             target=reservation,
             context=context,
-            metadata={"number": reservation.number, "status": status},
+            metadata={
+                "number": reservation.number,
+                "status": status,
+                idempotency.DIGEST_KEY: request_digest,
+            },
         )
         return reservation
 
@@ -746,13 +929,29 @@ def transition_reservation(
 
 def convert_reservation(actor, reservation_id, data: dict, *, context=None):
     request_key = data["request_key"]
-    existing = _existing(Order, actor, request_key)
+    request_digest = idempotency.digest(
+        "orders.reservation_conversion", request_key, {**data, "reservation": reservation_id}
+    )
+
+    def replay():
+        return c.replay(
+            Order,
+            actor,
+            request_key,
+            action="orders.order_created",
+            request_digest=request_digest,
+            parent_attr="reservation_id",
+            parent_id=reservation_id,
+        )
+
+    existing = replay()
     if existing is not None:
-        if str(existing.reservation_id) != str(reservation_id):
-            raise c.IdempotencyConflict()
         return existing, False
     with transaction.atomic():
         reservation = _locked(Reservation, reservation_id, actor)
+        existing = replay()  # a concurrent duplicate committed while waiting (CORE-08)
+        if existing is not None:
+            return existing, False
         if Order.objects.filter(reservation=reservation).exists():
             raise DocumentConverted()
         c.check_version(reservation, data.get("expected_version"))
@@ -779,6 +978,7 @@ def convert_reservation(actor, reservation_id, data: dict, *, context=None):
             totals=totals,
             reservation=reservation,
             context=context,
+            request_digest=request_digest,
         )
         reservation.status = v.R_CONVERTED
         reservation.closed_at = timezone.now()

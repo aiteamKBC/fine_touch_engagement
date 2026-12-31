@@ -32,6 +32,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from apps.audit import services as audit
+from apps.core import idempotency
 from apps.core.errors import Conflict, DomainError, Forbidden, NotFound
 from apps.orders import common as c
 from apps.orders import permissions as p
@@ -111,16 +112,50 @@ def _payment_meta(payment: Payment) -> dict:
     }
 
 
+PAYMENT_RECORDED = "orders.payment_recorded"
+REFUND_REQUESTED = "orders.refund_requested"
+
+
+def _payment_replay(actor, request_key, order_id, request_digest):
+    return c.replay(
+        Payment,
+        actor,
+        request_key,
+        action=PAYMENT_RECORDED,
+        request_digest=request_digest,
+        parent_attr="order_id",
+        parent_id=order_id,
+        actor_field="recorded_by_id",
+    )
+
+
+def _refund_replay(actor, request_key, order_id, request_digest):
+    return c.replay(
+        Refund,
+        actor,
+        request_key,
+        action=REFUND_REQUESTED,
+        request_digest=request_digest,
+        parent_attr="order_id",
+        parent_id=order_id,
+        actor_field="requested_by_id",
+    )
+
+
 def record_payment(actor, order_id, data: dict, *, context=None) -> tuple[Payment, bool]:
     request_key = data["request_key"]
-    existing = Payment.objects.filter(recorded_by_id=actor.pk, request_key=request_key).first()
+    request_digest = idempotency.digest("orders.payment", request_key, {**data, "order": order_id})
+    existing = _payment_replay(actor, request_key, order_id, request_digest)
     if existing is not None:
-        if str(existing.order_id) != str(order_id):
-            raise c.IdempotencyConflict()
         return existing, False
     try:
         with transaction.atomic():
             order = _locked_order(actor, order_id)
+            # A concurrent request with the same key may have committed while this one waited
+            # for the order lock: return its record instead of a misleading balance error.
+            existing = _payment_replay(actor, request_key, order_id, request_digest)
+            if existing is not None:
+                return existing, False
             if order.status == v.O_CANCELLED:
                 raise PaymentNotAllowed(fields={"order": ["order_cancelled"]})
             values = _payment_values(order, data)
@@ -135,14 +170,14 @@ def record_payment(actor, order_id, data: dict, *, context=None) -> tuple[Paymen
                 **values,
             )
             audit.record(
-                "orders.payment_recorded",
+                PAYMENT_RECORDED,
                 actor=actor,
                 target=payment,
                 context=context,
-                metadata=_payment_meta(payment),
+                metadata={**_payment_meta(payment), idempotency.DIGEST_KEY: request_digest},
             )
     except IntegrityError:
-        existing = Payment.objects.filter(recorded_by_id=actor.pk, request_key=request_key).first()
+        existing = _payment_replay(actor, request_key, order_id, request_digest)
         if existing is None:
             raise
         return existing, False
@@ -197,6 +232,25 @@ def void_payment(
             raise Conflict(
                 code="payment_refunded", fields={"payment": ["completed_refunds_exceed_verified"]}
             )
+        values = None
+        if replacement:
+            values = _payment_values(order, replacement)
+            if values["amount"] > order.total - (facts["paid"] - payment.amount):
+                raise DomainError(
+                    code="invalid_payment", fields={"replacement.amount": ["exceeds_balance"]}
+                )
+            if Payment.objects.filter(
+                recorded_by_id=actor.pk, request_key=replacement["request_key"]
+            ).exists():
+                raise c.IdempotencyConflict(fields={"replacement.request_key": ["already_used"]})
+        # CORE-07: refunds requested or initiated against this order must stay covered by the
+        # remaining active payments (the same cap as a refund request); otherwise cancel or
+        # complete those refunds first.
+        paid_after = facts["paid"] - payment.amount + (values["amount"] if values else 0)
+        if facts["refunds_completed"] + facts["refunds_pending"] > paid_after:
+            raise Conflict(
+                code="payment_refunded", fields={"payment": ["open_refunds_exceed_payments"]}
+            )
         payment.voided_at = timezone.now()
         payment.voided_by = actor
         payment.void_reason = reason
@@ -209,12 +263,7 @@ def void_payment(
             metadata={**_payment_meta(payment), "reason": reason},
         )
         corrected = None
-        if replacement:
-            values = _payment_values(order, replacement)
-            if values["amount"] > order.total - (facts["paid"] - payment.amount):
-                raise DomainError(
-                    code="invalid_payment", fields={"replacement.amount": ["exceeds_balance"]}
-                )
+        if values is not None:
             corrected = Payment.objects.create(
                 order=order,
                 currency=order.currency,
@@ -224,7 +273,7 @@ def void_payment(
                 **values,
             )
             audit.record(
-                "orders.payment_recorded",
+                PAYMENT_RECORDED,
                 actor=actor,
                 target=corrected,
                 context=context,
@@ -247,10 +296,9 @@ def _refund_meta(refund: Refund) -> dict:
 
 def request_refund(actor, order_id, data: dict, *, context=None) -> tuple[Refund, bool]:
     request_key = data["request_key"]
-    existing = Refund.objects.filter(requested_by_id=actor.pk, request_key=request_key).first()
+    request_digest = idempotency.digest("orders.refund", request_key, {**data, "order": order_id})
+    existing = _refund_replay(actor, request_key, order_id, request_digest)
     if existing is not None:
-        if str(existing.order_id) != str(order_id):
-            raise c.IdempotencyConflict()
         return existing, False
     errors: dict = {}
     amount = pricing.money(data.get("amount"), field="amount", errors=errors, allow_zero=False)
@@ -262,6 +310,9 @@ def request_refund(actor, order_id, data: dict, *, context=None) -> tuple[Refund
     try:
         with transaction.atomic():
             order = _locked_order(actor, order_id)
+            existing = _refund_replay(actor, request_key, order_id, request_digest)
+            if existing is not None:  # concurrent duplicate committed while waiting (CORE-08)
+                return existing, False
             if amount > balances(order)["refundable"]:
                 raise DomainError(code="invalid_refund", fields={"amount": ["exceeds_refundable"]})
             refund = Refund.objects.create(
@@ -274,14 +325,18 @@ def request_refund(actor, order_id, data: dict, *, context=None) -> tuple[Refund
                 request_key=request_key,
             )
             audit.record(
-                "orders.refund_requested",
+                REFUND_REQUESTED,
                 actor=actor,
                 target=refund,
                 context=context,
-                metadata={**_refund_meta(refund), "reason": reason},
+                metadata={
+                    **_refund_meta(refund),
+                    "reason": reason,
+                    idempotency.DIGEST_KEY: request_digest,
+                },
             )
     except IntegrityError:
-        existing = Refund.objects.filter(requested_by_id=actor.pk, request_key=request_key).first()
+        existing = _refund_replay(actor, request_key, order_id, request_digest)
         if existing is None:
             raise
         return existing, False

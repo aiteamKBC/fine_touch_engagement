@@ -232,6 +232,7 @@ class SaveOutcomeTests(SimpleTestCase):
             "convert_r": mock.patch.object(workspace.services, "convert_reservation"),
             "transition": mock.patch.object(workspace.services, "transition_quotation"),
             "snapshot": mock.patch.object(workspace.pricing, "catalogue_snapshot", snapshot),
+            "digest": mock.patch.object(workspace.idempotency, "stored_digest", return_value=None),
         }
         self.m = {}
         for name, patcher in patches.items():
@@ -397,7 +398,7 @@ class SaveOutcomeTests(SimpleTestCase):
 
     def test_repeated_request_returns_the_first_outcome(self):
         data = base("lead")
-        first = SimpleNamespace(customer_id=data["customer_id"], outcome="lead")
+        first = SimpleNamespace(pk="r1", customer_id=data["customer_id"], outcome="lead")
         self.m["existing"].return_value.first.return_value = first
         row, created = workspace.save_outcome(self.user, data)
         self.assertIs(row, first)
@@ -405,6 +406,11 @@ class SaveOutcomeTests(SimpleTestCase):
         self.m["opportunity"].assert_not_called()
         with self.assertRaises(common.IdempotencyConflict):
             workspace.save_outcome(self.user, {**data, "outcome": "no_sale"})
+        # CORE-09: same outcome and customer, other content (the stored fingerprint differs).
+        self.m["digest"].return_value = workspace._request_digest(data)
+        workspace.save_outcome(self.user, data)
+        with self.assertRaises(common.IdempotencyConflict):
+            workspace.save_outcome(self.user, {**data, "notes": "changed"})
 
     def test_refused_until_the_interaction_history_exists(self):
         self.m["available"].return_value = False

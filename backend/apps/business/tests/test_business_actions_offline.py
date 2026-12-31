@@ -256,11 +256,14 @@ class VerificationServiceTests(SimpleTestCase):
             "facts": mock.patch.object(cvs, "_sale_facts", return_value=cod_sale()),
             "audit": mock.patch.object(cvs, "audit"),
             "atomic": mock.patch.object(cvs.transaction, "atomic"),
+            # The request fingerprint of the first record (audit metadata); none by default.
+            "digest": mock.patch.object(cvs.idempotency, "stored_digest", return_value=None),
         }
         self.m = SimpleNamespace(**{name: patch.start() for name, patch in patches.items()})
         for patch in patches.values():
             self.addCleanup(patch.stop)
         self.m.model.objects.filter.return_value.first.return_value = None
+        self.m.model.objects.filter.return_value.exists.return_value = False
         self.record = SimpleNamespace(
             pk=VERIFICATION_ID,
             amount=Decimal("16500.00"),
@@ -336,9 +339,29 @@ class VerificationServiceTests(SimpleTestCase):
 
     def test_a_race_on_the_same_request_returns_the_winner(self):
         self.m.model.objects.create.side_effect = IntegrityError
+        self.m.model.objects.filter.return_value.first.side_effect = [None, None, self.record]
+        record, created = cvs.verify(SALE_KEY, self.data(), actor=ACTOR)
+        self.assertEqual((record, created), (self.record, False))
+
+    def test_a_duplicate_that_committed_while_waiting_for_the_lock_is_returned(self):
+        # CORE-08: the key is checked again after the sale lock; the winner's record is returned
+        # instead of an amount error computed from figures that already include it.
         self.m.model.objects.filter.return_value.first.side_effect = [None, self.record]
         record, created = cvs.verify(SALE_KEY, self.data(), actor=ACTOR)
         self.assertEqual((record, created), (self.record, False))
+        self.m.model.objects.create.assert_not_called()
+        self.m.facts.assert_not_called()
+
+    def test_the_same_key_with_other_content_is_refused(self):
+        # CORE-09: the first request's fingerprint differs from this one.
+        self.m.model.objects.filter.return_value.first.return_value = self.record
+        self.m.digest.return_value = "another request"
+        with self.assertRaises(Conflict) as ctx:
+            cvs.verify(SALE_KEY, self.data(), actor=ACTOR)
+        self.assertEqual(ctx.exception.code, "idempotency_conflict")
+        args, kwargs = self.m.digest.call_args
+        self.assertEqual(kwargs["target"], ("business.sale", SALE_KEY))
+        self.assertEqual(kwargs["metadata_filter"], {"verification_id": str(VERIFICATION_ID)})
 
     def test_nothing_is_recorded_before_the_migration(self):
         self.m.available.return_value = False

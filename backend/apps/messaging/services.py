@@ -15,6 +15,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.audit import services as audit
+from apps.core import idempotency
 from apps.core.errors import Conflict, DomainError, Forbidden, NotFound
 from apps.messaging import identity, outbound, selectors
 from apps.messaging import permissions as p
@@ -27,9 +28,7 @@ class ConversationChanged(Conflict):
     default_message = "This conversation was changed by someone else. Refresh and try again."
 
 
-class IdempotencyConflict(Conflict):
-    code = "idempotency_conflict"
-    default_message = "This request key was already used for a different record."
+IdempotencyConflict = idempotency.IdempotencyConflict  # one definition (apps.core)
 
 
 class PhoneHasOwner(Conflict):
@@ -356,6 +355,23 @@ def _message_in(conversation, message_id):
     return message
 
 
+MESSAGE_SENT = "messaging.message_sent"
+
+
+def _same_message(existing, conversation_id, request_digest: str) -> None:
+    """A repeated request key is the same request only for the same conversation and content
+    (5B-B04); otherwise 409 `idempotency_conflict`."""
+    if str(existing.conversation_id) != str(conversation_id):
+        raise IdempotencyConflict()
+    idempotency.ensure_same(
+        existing,
+        action=MESSAGE_SENT,
+        request_digest=request_digest,
+        target=("messaging.conversation", str(existing.conversation_id)),
+        metadata_filter={"message_id": str(existing.pk)},
+    )
+
+
 def send_message(actor, conversation_id, data: dict, *, context=None):
     """Queue a staff message. Returns (message, created); a repeated request key returns the
     first message."""
@@ -365,10 +381,12 @@ def send_message(actor, conversation_id, data: dict, *, context=None):
     request_key = str(data.get("request_key") or "").strip()[:64]
     if not request_key:
         raise DomainError(code="invalid_value", fields={"request_key": ["required"]})
+    request_digest = idempotency.digest(
+        "messaging.message", request_key, {**data, "conversation": conversation_id}
+    )
     existing = Message.objects.filter(sender_user_id=actor.pk, request_key=request_key).first()
     if existing is not None:
-        if str(existing.conversation_id) != str(conversation_id):
-            raise IdempotencyConflict()
+        _same_message(existing, conversation_id, request_digest)
         selectors.visible(actor, conversation_id)
         return existing, False
     mode = data.get("mode") or ""
@@ -447,6 +465,7 @@ def send_message(actor, conversation_id, data: dict, *, context=None):
                 sender_user_id=actor.pk, request_key=request_key
             ).first()
             if existing is not None:
+                _same_message(existing, conversation_id, request_digest)
                 return existing, False
             raise Conflict(code=v.R_PRIVATE_REPLY_USED) from None
         fields = ["last_outbound_at", "last_message_at", "last_message_preview", "awaiting_reply"]
@@ -461,7 +480,7 @@ def send_message(actor, conversation_id, data: dict, *, context=None):
         conversation.awaiting_reply = False
         _save(conversation, fields)
         audit.record(
-            "messaging.message_sent",
+            MESSAGE_SENT,
             actor=actor,
             target=conversation,
             context=context,
@@ -469,6 +488,7 @@ def send_message(actor, conversation_id, data: dict, *, context=None):
                 "message_id": str(message.pk),
                 "mode": mode,
                 "template_id": str(template.pk) if template else None,
+                idempotency.DIGEST_KEY: request_digest,
             },
         )
         outbound.schedule(message.pk)
@@ -687,6 +707,15 @@ def open_lead(actor, conversation_id, data: dict, *, context=None):
     due = data.get("follow_up_due_at")
     with transaction.atomic():
         conversation = _locked(actor, conversation_id)
+        # A concurrent request with the same key may have committed while this one waited for
+        # the conversation lock: return its opportunity instead of failing (5B-B06).
+        existing = ConversationLink.objects.filter(
+            created_by_id=actor.pk, request_key=request_key, kind=v.LINK_OPPORTUNITY
+        ).first()
+        if existing is not None:
+            if str(existing.conversation_id) != str(conversation_id):
+                raise IdempotencyConflict()
+            return Opportunity.objects.get(pk=existing.object_id), False
         contact = conversation.contact
         if due is not None:
             due = leads.validate_follow_up_due(due, now=timezone.now())

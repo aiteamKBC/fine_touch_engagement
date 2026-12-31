@@ -549,6 +549,9 @@ class DrillFilterTests(SimpleTestCase):
             mock.patch.object(
                 selectors, "one", side_effect=lambda sql, *a, **k: seen.append(sql) or {}
             ),
+            mock.patch.object(
+                selectors, "rows", side_effect=lambda sql, *a, **k: seen.append(sql) or []
+            ),
         ):
             fn(**kwargs)
         return squash(seen[0])

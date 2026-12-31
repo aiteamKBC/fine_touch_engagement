@@ -616,6 +616,9 @@ _FIGURES = """
   (count(*) FILTER (WHERE {a}.is_order AND {a}.currency IS NULL))::int AS without_currency,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.currency IS NULL))::int AS confirmed_without_currency,
   (count(*) FILTER (WHERE {a}.receivable_amount > 0 AND {a}.currency IS NULL))::int AS receivables_without_currency,
+  (count(DISTINCT {a}.currency) FILTER (WHERE {a}.is_order))::int AS order_currencies,
+  (count(DISTINCT {a}.currency) FILTER (WHERE {a}.financial_class = 'confirmed'))::int AS confirmed_currencies,
+  (count(DISTINCT {a}.currency) FILTER (WHERE {a}.receivable_amount > 0))::int AS receivables_currencies,
   CASE WHEN count(*) FILTER (WHERE {a}.is_order AND {a}.currency IS NULL) = 0
             AND count(DISTINCT {a}.currency) FILTER (WHERE {a}.is_order) = 1
        THEN min({a}.currency) FILTER (WHERE {a}.is_order) END AS currency,
@@ -781,6 +784,9 @@ SELECT coalesce(sum(p.amount) FILTER (WHERE p.collected), 0) AS gross_collection
        coalesce(sum(p.amount) FILTER (WHERE p.needs_verification AND NOT ({DERIVED_PAYMENT})), 0) AS payments_to_verify_value,
        (count(*) FILTER (WHERE p.needs_verification AND ({DERIVED_PAYMENT})))::int AS payments_to_verify_without_amount,
        (count(*) FILTER (WHERE p.collected AND p.currency IS NULL))::int AS collections_without_currency,
+       (count(DISTINCT p.currency) FILTER (WHERE p.collected))::int AS collections_currencies,
+       (count(*) FILTER (WHERE p.refund_confirmed AND p.currency IS NULL))::int AS refunds_without_currency,
+       (count(DISTINCT p.currency) FILTER (WHERE p.collected OR p.refund_confirmed))::int AS net_currencies,
        CASE WHEN count(*) FILTER (WHERE p.collected AND p.currency IS NULL) = 0
                  AND count(DISTINCT p.currency) FILTER (WHERE p.collected) = 1
             THEN min(p.currency) FILTER (WHERE p.collected) END AS collections_currency
@@ -886,6 +892,18 @@ def annotate(figures: dict) -> dict:
     flag("order_value", "currency_missing", _n(figures.get("without_currency")))
     flag("confirmed_sales_value", "currency_missing", _n(figures.get("confirmed_without_currency")))
     flag("receivables_value", "currency_missing", _n(figures.get("receivables_without_currency")))
+    # CORE-05: amounts in different currencies are never one valid figure. The total stays (for
+    # comparison with earlier reports) but is marked incomplete; `currency` is then null.
+    flag("order_value", "currency_mixed", _n(figures.get("order_currencies")) > 1)
+    flag("confirmed_sales_value", "currency_mixed", _n(figures.get("confirmed_currencies")) > 1)
+    flag("receivables_value", "currency_mixed", _n(figures.get("receivables_currencies")) > 1)
+    flag("gross_collections_value", "currency_mixed", _n(figures.get("collections_currencies")) > 1)
+    flag("net_collections_value", "currency_mixed", _n(figures.get("net_currencies")) > 1)
+    flag(
+        "net_collections_value",
+        "refund_currency_missing",
+        _n(figures.get("refunds_without_currency")),
+    )
     figures["incomplete"] = incomplete
     return figures
 
