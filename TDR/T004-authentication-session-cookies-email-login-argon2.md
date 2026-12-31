@@ -60,7 +60,7 @@ If the user model is created after migrations, migration surgery is painful. Mit
 ## 15. Implementation and verification considerations
 **Stage B (2026-12-12):** Accepted scope implemented: custom user model before auth migrations (`accounts.0001_initial`), email login (case-insensitive), UUIDv7, `preferred_language`, Argon2id, DB sessions, HttpOnly/SameSite cookies with project-prefixed names, CSRF. Auth flows remain Phase 2.
 
-**Implemented 2026-12-12 (Phase 2).** Sign-in, sign-out, session state, MFA step, invitation activation, password recovery and change, single-session enforcement, lockout and throttling. Lockout is a small custom implementation (no `django-axes`).
+**Implemented 2026-12-12 (Phase 2).** Sign-in, sign-out, session state, MFA step, invitation activation, password recovery and change, single-session enforcement (revised 2026-12-31 by B013 to up to two concurrent sessions per user, same mechanism: database sessions and `accounts_usersession`, no tokens), lockout and throttling. Lockout is a small custom implementation (no `django-axes`).
 
 ## 16. Decision and revision history
 | Date | Change | Status |
@@ -69,4 +69,5 @@ If the user model is created after migrations, migration surgery is painful. Mit
 | 2026-12-12 | Owner approval (Batch 1). User-model, hashing and session-storage scope approved. Auth flows remain proposed. | Accepted |
 | 2026-12-12 | Foundation implementation recorded | Accepted |
 | 2026-12-12 | Phase 2 authentication implemented (Final Owner Authorization: Execute Phase 2) | Implemented |
+| 2026-12-31 | B013 revised: up to two concurrent sessions per user (web and mobile) on the same session mechanism; no token authentication. Owner prompt “Allow Concurrent Web and Mobile Sessions”. Previous: single-session enforcement. | Accepted (unchanged) |
 

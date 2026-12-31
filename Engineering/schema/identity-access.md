@@ -155,17 +155,18 @@ The same shape as the invitation table, with `used_at` instead of `accepted_at` 
 - **Constraints:** expiry after creation, a single terminal state, a valid delivery channel, and at most one open link per user (partial UNIQUE).
 - **Effect of using it:** the user's password is set, the lockout is cleared and every session is revoked.
 
-### 3.4 `accounts_usersession`: one active session per user (B013 option A)
-**Columns:** id, user_id (FK PROTECT), session_key (varchar 40, UNIQUE; matches `django_session`, no FK), created_at, last_seen_at, expires_at (absolute limit), mfa_verified, revoked_at, revoked_reason, ip_address (inet), user_agent.
+### 3.4 `accounts_usersession`: up to two active sessions per user (B013, revised 2026-12-31)
+**Columns:** id, user_id (FK PROTECT), session_key (varchar 40, UNIQUE; matches `django_session`, no FK), slot (smallint, default 1; added by `accounts.0004_concurrent_sessions`, applied 2026-12-31), created_at, last_seen_at, expires_at (absolute limit), mfa_verified, revoked_at, revoked_reason, ip_address (inet), user_agent.
 
 **Constraints:**
-- `accounts_usersession_one_active_per_user`: partial UNIQUE (`user_id`) WHERE `revoked_at IS NULL`.
+- `accounts_usersession_one_active_per_slot`: partial UNIQUE (`user_id`, `slot`) WHERE `revoked_at IS NULL` (replaces `accounts_usersession_one_active_per_user`, partial UNIQUE (`user_id`), in `accounts.0004`).
+- `accounts_usersession_slot_valid`: CHECK `slot` BETWEEN 1 AND 2 (`policy.MAX_ACTIVE_SESSIONS`).
 - `accounts_usersession_reason_valid`: CHECK the reason is one of `logout`, `superseded`, `admin`, `deactivated`, `expired`, `password_changed`, `role_changed` or `mfa_reset`.
 - `accounts_usersession_revocation_consistent`: CHECK the reason is set exactly when `revoked_at` is set.
 - `accounts_usersession_expiry_after_creation`: CHECK.
 
 **Enforcement:** `SessionEnforcementMiddleware` checks every authenticated request:
-- the session must be the registered active session;
+- the session must be one of the user's registered active sessions;
 - the idle limit must not have passed (Super Admin 30 min, Agent 8 h);
 - the absolute limit (12 h) must not have passed;
 - `mfa_verified` must be set when the role requires MFA.

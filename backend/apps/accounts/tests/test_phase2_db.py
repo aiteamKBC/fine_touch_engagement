@@ -6,16 +6,27 @@ database exists, so these tests are reported as BLOCKED and never run against th
 database (the test runner refuses).
 """
 
+import threading
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth.models import Group
-from django.test import TestCase, tag
+from django.core.cache import cache
+from django.db import connection
+from django.test import TestCase, TransactionTestCase, tag
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts import crypto, services, totp
-from apps.accounts.models import Invitation, MfaDevice, PasswordReset, User, UserSession
+from apps.accounts.models import (
+    Invitation,
+    MfaDevice,
+    PasswordReset,
+    RevokedReason,
+    User,
+    UserSession,
+)
 from apps.accounts.roles import AGENT, SUPER_ADMIN
 from apps.audit.models import AuditEvent
 from apps.core.request_context import RequestContext
@@ -103,6 +114,8 @@ class InvitationLifecycleTests(TestCase):
 @tag("cloud")
 class AuthenticationFlowTests(TestCase):
     def setUp(self):
+        # The sign-in throttle counts in the process-wide cache; start every test from zero.
+        cache.clear()
         self.client = APIClient()
         self.agent = make_user("agent@example.com", AGENT)
         self.admin = make_user("admin@example.com", SUPER_ADMIN)
@@ -127,13 +140,163 @@ class AuthenticationFlowTests(TestCase):
         self.assertIsNotNone(self.agent.locked_until)
         self.assertEqual(self.login("agent@example.com").status_code, 401, "locked even if correct")
 
-    def test_single_session_last_login_wins(self):
-        first = APIClient()
-        first.get(reverse("accounts:session"))
-        self.login("agent@example.com", client=first)
-        self.login("agent@example.com")
-        self.assertEqual(UserSession.objects.filter(user=self.agent, revoked_at=None).count(), 1)
-        self.assertEqual(first.get(reverse("accounts:me")).status_code, 403)
+    def _device(self):
+        client = APIClient()
+        client.get(reverse("accounts:session"))
+        return client
+
+    def _active(self, user):
+        return UserSession.objects.filter(user=user, revoked_at=None)
+
+    def test_web_and_mobile_sessions_coexist(self):
+        # B013 revision 2026-12-31: a second device no longer signs the first one out.
+        web, mobile = self._device(), self._device()
+        self.assertEqual(self.login("agent@example.com", client=web).status_code, 200)
+        self.assertEqual(self.login("agent@example.com", client=mobile).status_code, 200)
+        self.assertEqual(self._active(self.agent).count(), 2)
+        self.assertEqual(sorted(self._active(self.agent).values_list("slot", flat=True)), [1, 2])
+        self.assertEqual(web.get(reverse("accounts:me")).status_code, 200)
+        self.assertEqual(mobile.get(reverse("accounts:me")).status_code, 200)
+
+    def test_third_sign_in_is_refused_and_keeps_both_sessions(self):
+        web, mobile, third = self._device(), self._device(), self._device()
+        self.login("agent@example.com", client=web)
+        self.login("agent@example.com", client=mobile)
+        refused = self.login("agent@example.com", client=third)
+        self.assertEqual(refused.status_code, 409)
+        self.assertEqual(refused.json()["error"]["code"], "session_limit_reached")
+        self.assertEqual(third.get(reverse("accounts:me")).status_code, 403)
+        self.assertEqual(web.get(reverse("accounts:me")).status_code, 200)
+        self.assertEqual(mobile.get(reverse("accounts:me")).status_code, 200)
+        self.agent.refresh_from_db()
+        self.assertEqual(self.agent.failed_login_count, 0, "not a failed password")
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                action="auth.login_failed", metadata__reason="session_limit"
+            ).exists()
+        )
+
+    def test_signing_in_again_on_the_same_device_replaces_its_own_session(self):
+        web, mobile = self._device(), self._device()
+        self.login("agent@example.com", client=web)
+        self.login("agent@example.com", client=mobile)
+        self.assertEqual(self.login("agent@example.com", client=web).status_code, 200)
+        self.assertEqual(self._active(self.agent).count(), 2)
+        self.assertEqual(mobile.get(reverse("accounts:me")).status_code, 200)
+
+    def test_logout_and_expiry_are_per_session(self):
+        web, mobile = self._device(), self._device()
+        self.login("agent@example.com", client=web)
+        self.login("agent@example.com", client=mobile)
+        mobile.post(reverse("accounts:logout"))
+        self.assertEqual(mobile.get(reverse("accounts:me")).status_code, 403)
+        self.assertEqual(web.get(reverse("accounts:me")).status_code, 200)
+        self.login("agent@example.com", client=mobile)
+        web_key = web.cookies[settings.SESSION_COOKIE_NAME].value
+        self._active(self.agent).filter(session_key=web_key).update(
+            last_seen_at=timezone.now() - timedelta(hours=9)
+        )
+        self.assertEqual(web.get(reverse("accounts:me")).status_code, 403)
+        self.assertEqual(mobile.get(reverse("accounts:me")).status_code, 200)
+
+    def test_an_expired_session_frees_its_slot_for_a_new_sign_in(self):
+        web, mobile, tablet = self._device(), self._device(), self._device()
+        self.login("agent@example.com", client=web)
+        self.login("agent@example.com", client=mobile)
+        web_key = web.cookies[settings.SESSION_COOKIE_NAME].value
+        self._active(self.agent).filter(session_key=web_key).update(
+            last_seen_at=timezone.now() - timedelta(hours=9)
+        )
+        self.assertEqual(self.login("agent@example.com", client=tablet).status_code, 200)
+        self.assertEqual(self._active(self.agent).count(), 2)
+        self.assertEqual(mobile.get(reverse("accounts:me")).status_code, 200)
+
+    def test_account_wide_revocation_ends_every_session(self):
+        web, mobile = self._device(), self._device()
+        self.login("agent@example.com", client=web)
+        self.login("agent@example.com", client=mobile)
+        services.revoke_user_sessions(self.admin, self.agent.pk, context=CTX)
+        self.assertEqual(self._active(self.agent).count(), 0)
+        self.assertEqual(web.get(reverse("accounts:me")).status_code, 403)
+        self.assertEqual(mobile.get(reverse("accounts:me")).status_code, 403)
+
+    def test_suspension_ends_every_session(self):
+        web, mobile = self._device(), self._device()
+        self.login("agent@example.com", client=web)
+        self.login("agent@example.com", client=mobile)
+        services.suspend_user(self.admin, self.agent.pk, context=CTX)
+        self.assertEqual(web.get(reverse("accounts:me")).status_code, 403)
+        self.assertEqual(mobile.get(reverse("accounts:me")).status_code, 403)
+
+    def test_two_super_admin_sessions_with_mfa_and_a_third_refused_before_mfa(self):
+        secret = totp.generate_secret()
+        device = MfaDevice.objects.create(
+            user=self.admin, secret_encrypted=crypto.encrypt(secret), confirmed_at=timezone.now()
+        )
+        clients = [self._device(), self._device()]
+        for client in clients:
+            self.assertEqual(
+                self.login("admin@example.com", client=client).json()["state"], "mfa_required"
+            )
+            MfaDevice.objects.filter(pk=device.pk).update(last_used_counter=None)
+            code = totp.hotp(secret, totp.counter_at(timezone.now().timestamp()))
+            verified = client.post(reverse("accounts:mfa-verify"), {"code": code}, format="json")
+            self.assertEqual(verified.status_code, 200)
+        for client in clients:
+            self.assertEqual(client.get(reverse("accounts:me")).status_code, 200)
+        self.assertTrue(all(s.mfa_verified for s in self._active(self.admin)))
+        refused = self.login("admin@example.com", client=self._device())
+        self.assertEqual(refused.status_code, 409, "refused at the password step, before MFA")
+
+    def test_mfa_step_rechecks_the_limit(self):
+        secret = totp.generate_secret()
+        MfaDevice.objects.create(
+            user=self.admin, secret_encrypted=crypto.encrypt(secret), confirmed_at=timezone.now()
+        )
+        pending = self._device()
+        self.assertEqual(self.login("admin@example.com", client=pending).status_code, 200)
+        for index in range(2):  # two other devices complete sign-in meanwhile (recovery codes)
+            client = self._device()
+            self.login("admin@example.com", client=client)
+            raw = f"ABCD-EFGH-JK{index:02d}"
+            services.MfaRecoveryCode.objects.create(
+                user=self.admin, code_hash=services._hash_recovery_code(raw)
+            )
+            client.post(reverse("accounts:mfa-verify"), {"recovery_code": raw}, format="json")
+        code = totp.hotp(secret, totp.counter_at(timezone.now().timestamp()))
+        late = pending.post(reverse("accounts:mfa-verify"), {"code": code}, format="json")
+        self.assertEqual(late.status_code, 409)
+        self.assertEqual(self._active(self.admin).count(), 2)
+
+    def test_password_change_keeps_this_device_and_ends_the_other(self):
+        web, mobile = self._device(), self._device()
+        self.login("agent@example.com", client=web)
+        self.login("agent@example.com", client=mobile)
+        changed = web.post(
+            reverse("accounts:password-change"),
+            {"current_password": STRONG, "new_password": "Another-Strong-Pass-42"},
+            format="json",
+        )
+        self.assertEqual(changed.status_code, 204)
+        self.assertEqual(web.get(reverse("accounts:me")).status_code, 200)
+        self.assertEqual(mobile.get(reverse("accounts:me")).status_code, 403)
+        self.assertEqual(self._active(self.agent).count(), 1)
+
+    def test_database_refuses_a_third_live_session(self):
+        from django.db import IntegrityError
+
+        now = timezone.now()
+        for slot in (1, 2):
+            UserSession.objects.create(
+                user=self.agent,
+                session_key=f"k{slot}",
+                slot=slot,
+                expires_at=now + timedelta(hours=1),
+            )
+        with self.assertRaises(IntegrityError):
+            UserSession.objects.create(
+                user=self.agent, session_key="k3", slot=3, expires_at=now + timedelta(hours=1)
+            )
 
     def test_super_admin_must_enroll_then_verify_mfa(self):
         self.assertEqual(self.login("admin@example.com").json()["state"], "mfa_enrollment_required")
@@ -320,3 +483,78 @@ class SystemStatusAccessDbTests(TestCase):
         response = self.status()
         self.assertIn(response.status_code, (200, 503))
         self.assertEqual(set(response.json()), {"status", "checks", "version", "time"})
+
+
+@tag("cloud")
+class ConcurrentSignInRaceTests(TransactionTestCase):
+    """Real race: simultaneous sign-ins of one account from several devices, each thread on its
+    own database connection and committing, so only the user-row lock and the partial unique
+    constraint keep the limit (B013 revision 2026-12-31)."""
+
+    DEVICES = 6
+    EMAIL = "race@example.com"
+
+    def setUp(self):
+        cache.clear()
+        self.user = make_user(self.EMAIL, AGENT)
+
+    def _fixture_teardown(self):
+        # A full flush of the disposable test database fails on cross-app foreign keys (known
+        # harness limitation); end what this test created instead. The test database itself is
+        # destroyed at the end of the run.
+        from django.contrib.sessions.models import Session
+
+        keys = UserSession.objects.filter(user=self.user).values_list("session_key", flat=True)
+        Session.objects.filter(session_key__in=list(keys)).delete()
+        UserSession.objects.filter(user=self.user, revoked_at=None).update(
+            revoked_at=timezone.now(), revoked_reason=RevokedReason.LOGOUT
+        )
+
+    def _race(self):
+        clients = []
+        for _ in range(self.DEVICES):
+            client = APIClient()
+            client.get(reverse("accounts:session"))
+            clients.append(client)
+        barrier = threading.Barrier(self.DEVICES)
+        results = [None] * self.DEVICES
+
+        def sign_in(index):
+            try:
+                barrier.wait()
+                results[index] = clients[index].post(
+                    reverse("accounts:login"),
+                    {"email": self.EMAIL, "password": STRONG},
+                    format="json",
+                )
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=sign_in, args=(i,)) for i in range(self.DEVICES)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+        return clients, results
+
+    def test_simultaneous_sign_ins_never_exceed_two_sessions(self):
+        for _round in range(3):
+            UserSession.objects.filter(user=self.user, revoked_at=None).update(
+                revoked_at=timezone.now(), revoked_reason=RevokedReason.LOGOUT
+            )
+            cache.clear()
+            clients, results = self._race()
+            codes = sorted(r.status_code for r in results)
+            self.assertEqual(codes, [200, 200] + [409] * (self.DEVICES - 2), codes)
+            for response in results:
+                if response.status_code == 409:
+                    self.assertEqual(response.json()["error"]["code"], "session_limit_reached")
+            active = UserSession.objects.filter(user=self.user, revoked_at=None)
+            self.assertEqual(sorted(active.values_list("slot", flat=True)), [1, 2])
+            winners = [c for c, r in zip(clients, results, strict=True) if r.status_code == 200]
+            for client in winners:
+                self.assertEqual(client.get(reverse("accounts:me")).status_code, 200)
+        refused = AuditEvent.objects.filter(
+            action="auth.login_failed", metadata__reason="session_limit"
+        )
+        self.assertEqual(refused.count(), 3 * (self.DEVICES - 2))

@@ -98,7 +98,7 @@ flowchart TB
 | Module | Responsibility | State |
 |---|---|---|
 | core | Shared kernel: health, environment checks, Neon target verification, (future) business calendar | 🟢 health + guards · 🟡 calendar |
-| accounts | Identity and access: users, roles (Groups), invitations, password recovery, single active session, lockout, TOTP MFA, user management API, break-glass commands | 🟢 Implemented (Phase 2) |
+| accounts | Identity and access: users, roles (Groups), invitations, password recovery, up to two concurrent sessions per user (B013 revision 2026-12-31), lockout, TOTP MFA, user management API, break-glass commands | 🟢 Implemented (Phase 2) |
 | audit | Append-only audit events, audit log API | 🟢 Implemented (Phase 2) |
 | crm | Shared customer master in PostgreSQL schema `crm` (B035/T022, B036/T023): customers (one per phone number), phones and e-mail, addresses, external identity links, commercial lifecycle and conversion history, idempotency, audit; SQL operations shared with the e-commerce backend (guest checkout: `resolve_customer_by_phone`) | 🟢 database foundation (2026-12-13) · e-commerce role 🟡 Proposed · CRM UI not started |
 | sales_history | Historical customers and sales from the owner's Excel workbooks (B039/T027; design from B037/T024), including the customer register: schema `sales_history` (import batches, source files, every source row with provenance, historical sales, reconciliation), stdlib .xlsx reader, dry-run/digest-bound import command. Not an order system; no live side effects | 🟢 implemented 2026-12-15 (B039/T027); migrations applied, import executed (555 sales, 524 customers) |
@@ -193,7 +193,7 @@ sequenceDiagram
 - 🟢 Implemented: custom User (UUIDv7, email login, inactive by default), Argon2, DB sessions, `ftec_session` / `ftec_csrftoken` cookies, CSRF, deny-by-default DRF permissions, WebSocket session auth and origin check. Workflow details: [schema/transactional-workflows.md](./schema/transactional-workflows.md).
 - 🟢 Implemented 2026-12-12 (Phase 2):
   - invitation (manual single-use link), activation, sign-in, sign-out, Super Admin TOTP MFA with recovery codes;
-  - roles as Groups and permissions; DB-backed lockout; one active session per user with idle and absolute limits;
+  - roles as Groups and permissions; DB-backed lockout; up to two concurrent sessions per user (web and mobile; B013 revision 2026-12-31), each with idle and absolute limits;
   - suspension and reactivation; password change and Super Admin-issued recovery links;
   - audited bootstrap and recovery commands.
 

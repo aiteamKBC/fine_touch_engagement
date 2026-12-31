@@ -21,7 +21,7 @@ Last index update: 2026-12-29 (omnichannel CRM validated on an isolated database
 | B010 | Business time zone, working hours and holiday calendar | Implemented | P1 | — | B020, B023 | T006 | 2026-12-12 | [B010](./B010-business-time-zone-working-hours-and-holiday-calendar.md) |
 | B011 | User account provisioning and onboarding | Implemented | P1 | B002 | B012, B013 | T004, T005 | 2026-12-12 | [B011](./B011-user-account-provisioning-and-onboarding.md) |
 | B012 | Password reset and outbound email channel | Implemented | P2 | B011 | B032 | T004 | 2026-12-12 | [B012](./B012-password-reset-and-outbound-email-channel.md) |
-| B013 | Session and login policy | Implemented | P2 | B011 | B014 | T004, T014 | 2026-12-12 | [B013](./B013-session-and-login-policy.md) |
+| B013 | Session and login policy | Implemented (revision 2026-12-31: migration `accounts.0004` applied 2026-12-31, code not yet deployed) | P2 | B011 | B014 | T004, T014 | 2026-12-31 | [B013](./B013-session-and-login-policy.md) |
 | B014 | Remote access restrictions | Approved | P2 | B004, B016 | B013 | T014, T016 | 2026-12-12 | [B014](./B014-remote-access-restrictions.md) |
 | B015 | Audit log scope, retention and access | Implemented | P2 | B002 | B025 | T006, T014 | 2026-12-12 | [B015](./B015-audit-log-scope-retention-and-access.md) |
 | B016 | Hosting location, data residency and regulatory compliance | Open (blocks recording storage location and AI processing, T026; since 2026-12-29 also real social personal data, OC-3; governance-drift note OC-14) | P2 | — | B017, B024, B025, B026, B046 | T012, T013, T016, T026 | 2026-12-29 | [B016](./B016-hosting-location-data-residency-and-regulatory-compliance.md) |
