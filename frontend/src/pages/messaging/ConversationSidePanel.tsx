@@ -16,7 +16,7 @@ import { Alert, Badge, Button, ErrorAlert, fieldErrors } from "../../components/
 import { useSession } from "../../features/auth/api";
 import { useLang } from "../../features/calls/components";
 import { useCan } from "../../features/crm/components";
-import { RecordLink } from "../../features/crm/drill";
+import { RecordLink, type RecordTarget } from "../../features/crm/drill";
 import {
   addNote,
   assignConversation,
@@ -142,13 +142,13 @@ function CustomerTab({ conversation }: { conversation: ConversationDetail }) {
             </PanelFact>
           </dl>
           {can("business.view_customers") && (
-            <Link
-              to={`/crm/customers/${customer.id}`}
+            <RecordLink
+              to={{ kind: "customer", id: customer.id }}
               className="ui-link text-sm"
-              data-testid="open-customer-360"
+              testId="open-customer-360"
             >
               {t("messaging.panel.openCustomer")}
-            </Link>
+            </RecordLink>
           )}
           {access.viewAll && !relinking && (
             <div>
@@ -389,12 +389,12 @@ function CreateCustomer({ conversation }: { conversation: ConversationDetail }) 
                   <Link2 aria-hidden className="size-4" />
                   {t("messaging.panel.linkOwner")}
                 </Button>
-                <Link
-                  to={`/crm/customers/${conflict.existing_customer_id}`}
+                <RecordLink
+                  to={{ kind: "customer", id: conflict.existing_customer_id }}
                   className="ui-link self-center text-sm"
                 >
                   {t("messaging.panel.viewOwner")}
-                </Link>
+                </RecordLink>
               </div>
             )}
           </div>
@@ -791,9 +791,9 @@ function CaseForm({
       {save.isSuccess && (
         <Alert tone="success">
           {t("messaging.actions.caseSaved")}{" "}
-          <Link to={`/crm/cases/${save.data.case_id}`} className="ui-link">
+          <RecordLink to={{ kind: "case", id: save.data.case_id }}>
             {t("messaging.actions.openCase")}
-          </Link>
+          </RecordLink>
         </Alert>
       )}
       {save.isError && <ErrorAlert error={save.error} />}
@@ -991,30 +991,22 @@ function LinksTab({ conversation }: { conversation: ConversationDetail }) {
   const canOpenEnquiry = useCan()("business.view_quotes");
   if (conversation.links.length === 0)
     return <p className="ui-hint">{t("messaging.panel.noLinks")}</p>;
-  const path = (kind: string, id: string) =>
-    kind === "quotation"
-      ? `/crm/quotations/${id}`
-      : kind === "reservation"
-        ? `/crm/reservations/${id}`
-        : kind === "order"
-          ? `/crm/orders/${id}`
-          : kind === "case"
-            ? `/crm/cases/${id}`
-            : null;
+  const target = (kind: string, id: string): RecordTarget | null =>
+    kind === "quotation" || kind === "reservation" || kind === "order" || kind === "case"
+      ? { kind, id }
+      : null;
   return (
     <ul className="divide-y divide-line" data-testid="panel-links">
       {conversation.links.map((link) => {
         const text = link.label || label("linkKind", link.kind);
-        const to = path(link.kind, link.object_id);
+        const to = target(link.kind, link.object_id);
         return (
           <li key={`${link.kind}:${link.object_id}`} className="py-1.5 text-sm">
             <span className="block text-xs text-fg-muted">{label("linkKind", link.kind)}</span>
             {link.kind === "opportunity" && canOpenEnquiry ? (
               <RecordLink to={{ kind: "opportunity", id: link.object_id }}>{text}</RecordLink>
             ) : to ? (
-              <Link to={to} className="ui-link">
-                {text}
-              </Link>
+              <RecordLink to={to}>{text}</RecordLink>
             ) : (
               text
             )}

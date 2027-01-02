@@ -42,6 +42,11 @@ urlpatterns = [
     ),
     path("shopify/checkouts/", views.CheckoutsView.as_view(), name="shopify-checkouts"),
     path(
+        "shopify/checkouts/<str:checkout_key>/",
+        views.CheckoutDetailView.as_view(),
+        name="shopify-checkout-detail",
+    ),
+    path(
         "shopify/checkouts/<str:checkout_key>/follow-up/",
         views.CheckoutFollowUpView.as_view(),
         name="shopify-checkout-follow-up",
@@ -51,5 +56,47 @@ urlpatterns = [
         "shopify/customers/<uuid:customer_id>/checkouts/",
         views.CustomerCheckoutsView.as_view(),
         name="shopify-customer-checkouts",
+    ),
+    # Historical data of closed stores (read-only business dashboard; shopify.view_reports).
+    path(
+        "shopify/history/stores/", views.HistoryStoresView.as_view(), name="shopify-history-stores"
+    ),
+    path(
+        "shopify/history/overview/",
+        views.HistoryOverviewView.as_view(),
+        name="shopify-history-overview",
+    ),
+    path(
+        "shopify/history/orders/", views.HistoryOrdersView.as_view(), name="shopify-history-orders"
+    ),
+    path(
+        "shopify/history/orders/<str:order_key>/",
+        views.HistoryOrderDetailView.as_view(),
+        name="shopify-history-order",
+    ),
+    path(
+        "shopify/history/customers/",
+        views.HistoryCustomersView.as_view(),
+        name="shopify-history-customers",
+    ),
+    path(
+        "shopify/history/products/",
+        views.HistoryProductsView.as_view(),
+        name="shopify-history-products",
+    ),
+    path(
+        "shopify/history/transactions/",
+        views.HistoryTransactionsView.as_view(),
+        name="shopify-history-transactions",
+    ),
+    path(
+        "shopify/history/checkouts/",
+        views.HistoryCheckoutsView.as_view(),
+        name="shopify-history-checkouts",
+    ),
+    path(
+        "shopify/history/discounts/",
+        views.HistoryDiscountsView.as_view(),
+        name="shopify-history-discounts",
     ),
 ]

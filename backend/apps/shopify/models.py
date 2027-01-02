@@ -447,6 +447,63 @@ class HistoryRecognition(models.Model):
         return f"recognition {self.order_key}"
 
 
+class HistoryPaymentAcceptance(models.Model):
+    """Owner-approved acceptance of one successful payment recorded in a closed (former) Shopify
+    store's own historical exports (SH-17, owner decision 2027-01-01). The recorded money keeps
+    its amount and is already counted as collected; acceptance only gives it a separate, audited
+    evidence basis (`historical_acceptance`), so it leaves the verification queue. It is never
+    gateway- or staff-verified, changes no imported record, and applies only to closed stores.
+    Voiding (with a reason) withdraws it; rows are never deleted."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid7, editable=False)
+    store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="payment_acceptances")
+    transaction_key = models.CharField(max_length=60)
+    order_key = models.CharField(max_length=60)
+    sale_key = models.CharField(max_length=80)
+    payment_key = models.CharField(max_length=90)
+    basis = models.CharField(max_length=40, default=v.PAYMENT_ACCEPTANCE_BASIS)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=3, blank=True, default="")
+    approval_reference = models.CharField(max_length=200)
+    accepted_by_reference = models.CharField(max_length=200)
+    accepted_at = models.DateTimeField(default=timezone.now)
+    voided_at = models.DateTimeField(null=True, blank=True)
+    void_reason = models.CharField(max_length=300, blank=True, default="")
+    voided_by_reference = models.CharField(max_length=200, blank=True, default="")
+
+    class Meta:
+        db_table = "shopify_history_payment_acceptance"
+        default_permissions = ()
+        ordering = ("accepted_at", "transaction_key")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["transaction_key"],
+                condition=Q(voided_at__isnull=True),
+                name="shopify_acceptance_once",
+            ),
+            models.CheckConstraint(
+                condition=Q(basis=v.PAYMENT_ACCEPTANCE_BASIS),
+                name="shopify_acceptance_basis_valid",
+            ),
+            models.CheckConstraint(condition=Q(amount__gt=0), name="shopify_acceptance_positive"),
+            models.CheckConstraint(
+                condition=~Q(approval_reference=""), name="shopify_acceptance_approved"
+            ),
+            models.CheckConstraint(
+                condition=Q(voided_at__isnull=True, void_reason="")
+                | (Q(voided_at__isnull=False) & ~Q(void_reason="")),
+                name="shopify_acceptance_void_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["sale_key"], name="shopify_acceptance_sale_idx"),
+            models.Index(fields=["payment_key"], name="shopify_acceptance_payment_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"payment acceptance {self.transaction_key}"
+
+
 # --- local copy (schema src_shopify) ------------------------------------------------------------
 class MirrorRow(models.Model):
     key = models.CharField(max_length=60, primary_key=True)  # "<store_ref>:<shopify id>"

@@ -20,7 +20,6 @@ import {
   PageHeader,
   Spinner,
 } from "../../components/ui";
-import { AccessError } from "../../features/crm/access";
 import {
   DateText,
   Filters,
@@ -73,6 +72,8 @@ import {
 import { businessNowInput, fromBusinessInput, toBusinessInput } from "../../lib/format";
 import { pageFrom, useUrlState } from "../../lib/urlState";
 import { BackLink } from "./CustomersPages";
+import { RecordLink, useInDrawer } from "../../features/crm/drill";
+import { RecordFrame } from "./SalesDeskShared";
 
 const PAGE_SIZE = 25;
 const UNRESOLVED = "open,in_progress,waiting_customer";
@@ -100,9 +101,9 @@ function OrderNumberLink({ orderId, number }: { orderId: string; number?: string
     : t("orders.cases.viewOrder");
   if (!readable) return <span>{t("orders.cases.order")}</span>;
   return (
-    <Link to={`/crm/orders/${orderId}`} className="ui-link" data-testid="case-order-link">
+    <RecordLink to={{ kind: "order", id: orderId }} testId="case-order-link">
       <bdi>{text}</bdi>
-    </Link>
+    </RecordLink>
   );
 }
 
@@ -193,22 +194,13 @@ export function CasesPage() {
               ["1", t("orders.cases.overdueOnly")],
             ]}
           />
-          {perms.view_all && (
-            <SelectFilter
-              label={t("orders.cases.owner")}
-              value={values.mine}
-              onChange={(mine) => update({ mine, page: "1" })}
-              options={[
-                ["", t("orders.list.everyone")],
-                ["1", t("orders.list.mine")],
-              ]}
-            />
-          )}
           <ResponsibleFilter
             people="cases"
             label={t("orders.cases.owner")}
             value={values.responsible_id}
             onChange={(responsible_id) => update({ responsible_id, page: "1" })}
+            mine={perms.view_all ? values.mine : undefined}
+            onMineChange={(mine, responsible_id) => update({ mine, responsible_id, page: "1" })}
           />
         </Filters>
         <ErrorAlert error={query.error} />
@@ -241,13 +233,9 @@ export function CasesPage() {
                     return (
                       <tr key={row.id}>
                         <td>
-                          <Link
-                            to={`/crm/cases/${row.id}`}
-                            className="ui-link"
-                            data-testid="case-open"
-                          >
+                          <RecordLink to={{ kind: "case", id: row.id }} testId="case-open">
                             <bdi dir="ltr">{row.number}</bdi>
-                          </Link>
+                          </RecordLink>
                         </td>
                         <td className="max-w-72 truncate">{row.subject}</td>
                         <td>
@@ -468,30 +456,41 @@ export function CaseCreatePage() {
 
 export function CaseDetailPage() {
   const { caseId = "" } = useParams();
+  return <CaseDetailView caseId={caseId} />;
+}
+
+/** A service case with its allowed actions: its own page, or the record drawer. */
+export function CaseDetailView({
+  caseId,
+  layout = "page",
+}: {
+  caseId: string;
+  layout?: "page" | "drawer";
+}) {
   const { t } = useTranslation();
   const query = useQuery({
     queryKey: ["orders", "case", caseId],
     queryFn: () => fetchCase(caseId),
   });
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={
-          query.data
-            ? t("orders.cases.title", { number: query.data.number })
-            : t("orders.cases.details")
-        }
-        actions={<BackLink to="/crm/cases" label={t("orders.nav.cases")} />}
-      />
-      <AccessError error={query.error} />
-      {query.isPending && <Spinner />}
+    <RecordFrame
+      layout={layout}
+      title={
+        query.data
+          ? t("orders.cases.title", { number: query.data.number })
+          : t("orders.cases.details")
+      }
+      back={{ to: "/crm/cases", label: t("orders.nav.cases") }}
+      query={query}
+    >
       {query.data && <CaseView key={`${query.data.id}-${query.data.version}`} item={query.data} />}
-    </div>
+    </RecordFrame>
   );
 }
 
 function CaseView({ item }: { item: CaseDetail }) {
   const { t } = useTranslation();
+  const inDrawer = useInDrawer();
   const label = useLabel();
   const perms = useDeskPermissions();
   const options = useOptions();
@@ -501,6 +500,7 @@ function CaseView({ item }: { item: CaseDetail }) {
   const apply = async (detail: CaseDetail) => {
     queryClient.setQueryData(["orders", "case", detail.id], detail);
     await queryClient.invalidateQueries({ queryKey: ["orders", "cases"] });
+    await queryClient.invalidateQueries({ queryKey: ["work"] });
   };
   const [nextStatus, setNextStatus] = useState<string | null>(null);
   const [statusText, setStatusText] = useState("");
@@ -552,8 +552,11 @@ function CaseView({ item }: { item: CaseDetail }) {
     owner !== (item.owner?.id ?? "") ||
     due !== (item.due_at ? toBusinessInput(item.due_at) : "");
   return (
-    <div className="grid items-start gap-5 xl:grid-cols-3" data-testid="case-detail">
-      <div className="min-w-0 space-y-5 xl:col-span-2">
+    <div
+      className={inDrawer ? "space-y-5" : "grid items-start gap-5 xl:grid-cols-3"}
+      data-testid="case-detail"
+    >
+      <div className={inDrawer ? "space-y-5" : "min-w-0 space-y-5 xl:col-span-2"}>
         <Card
           title={
             <span className="flex flex-wrap items-center gap-2">
@@ -587,9 +590,9 @@ function CaseView({ item }: { item: CaseDetail }) {
             )}
             {item.sale_key && !item.order_id && (
               <Fact label={t("orders.cases.sale")}>
-                <Link to={`/crm/sales/${encodeURIComponent(item.sale_key)}`} className="ui-link">
+                <RecordLink to={{ kind: "sale", key: item.sale_key }}>
                   {t("orders.cases.openSale")}
-                </Link>
+                </RecordLink>
               </Fact>
             )}
             {item.resolved_at && (

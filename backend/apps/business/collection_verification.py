@@ -10,6 +10,10 @@ CRM figures (apps.business.finance).
 Rules (the backend is authoritative):
 - Super Admins only (`business.confirm_payments`). Website orders paid cash on delivery only:
   online payments are verified automatically by gateway evidence (P2), never by staff.
+- SH-16 (owner decision 2027-01-01, B049 §4.9): manual payments of a permanently closed Shopify
+  store (status `closed`, history only) can be verified the same way, as their own basis
+  (`closed_store_manual_payment`, never classed as cash on delivery). Manual payments of any other
+  store stay recorded, not verified (`manual_payment_not_verifiable`).
 - Orders in progress, completed or returned (cash may have been collected before a return);
   cancelled or unclassified orders are refused. The order amount must be known.
 - Full or partial: the active verifications of an order never exceed its amount less any
@@ -52,6 +56,7 @@ from apps.crm import vocabulary as cv
 # Shopify cash-on-delivery orders are eligible too (owner decision 2026-12-30, B049 4.5).
 WEBSITE_CHANNELS = (cv.SOURCE_KENT_WNL, cv.SOURCE_KENT_FINE_TOUCH, cv.SOURCE_SHOPIFY)
 CASH_ON_DELIVERY = ("cod",)  # source payment-method values, compared lower-case
+MANUAL_PAYMENT = ("manual",)  # SH-16: closed Shopify stores only
 ELIGIBLE_CLASSES = (finance.OPEN, finance.CONFIRMED, finance.RETURNED)
 CLOCK_SKEW = timedelta(minutes=5)
 
@@ -62,6 +67,11 @@ ONLINE_PAYMENT = "online_payment_verified_automatically"
 ORDER_NOT_ELIGIBLE = "order_not_eligible"
 AMOUNT_MISSING = "order_amount_missing"
 FULLY_VERIFIED = "fully_verified"
+MANUAL_NOT_VERIFIABLE = "manual_payment_not_verifiable"
+
+# Verification basis (stable codes): why staff may verify this order's recorded money.
+BASIS_CASH_ON_DELIVERY = "cash_on_delivery"
+BASIS_CLOSED_STORE_MANUAL = "closed_store_manual_payment"
 
 
 class VerificationUnavailable(Conflict):
@@ -85,6 +95,36 @@ def is_cash_on_delivery(sale: dict) -> bool:
     return (sale.get("payment_method") or "").strip().lower() in CASH_ON_DELIVERY
 
 
+def is_manual_payment(sale: dict) -> bool:
+    return (sale.get("payment_method") or "").strip().lower() in MANUAL_PAYMENT
+
+
+def _closed_shopify_store(sale: dict) -> bool:
+    """The sale belongs to a Shopify store with status `closed` (a former store, history only)."""
+    key = sale.get("sale_key") or ""
+    if sale.get("source_system") != cv.SOURCE_SHOPIFY or not key.startswith(
+        f"{cv.SOURCE_SHOPIFY}:"
+    ):
+        return False
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT 1 FROM public.shopify_store WHERE ref = %s AND status = 'closed'",
+            [key.split(":")[1]],
+        )
+        return cursor.fetchone() is not None
+
+
+def verification_basis(sale: dict) -> str | None:
+    """How staff may verify this order's recorded money, or None when they may not."""
+    if sale.get("source_system") not in WEBSITE_CHANNELS:
+        return None
+    if is_cash_on_delivery(sale):
+        return BASIS_CASH_ON_DELIVERY
+    if is_manual_payment(sale) and _closed_shopify_store(sale):
+        return BASIS_CLOSED_STORE_MANUAL
+    return None
+
+
 def eligibility(
     sale: dict, *, ready: bool | None = None
 ) -> tuple[bool, str | None, Decimal | None]:
@@ -93,8 +133,8 @@ def eligibility(
         ready = available()
     if sale.get("source_system") not in WEBSITE_CHANNELS:
         return False, NOT_WEBSITE_ORDER, None
-    if not is_cash_on_delivery(sale):
-        return False, ONLINE_PAYMENT, None
+    if verification_basis(sale) is None:
+        return False, (MANUAL_NOT_VERIFIABLE if is_manual_payment(sale) else ONLINE_PAYMENT), None
     if sale.get("financial_class") not in ELIGIBLE_CLASSES:
         return False, ORDER_NOT_ELIGIBLE, None
     if sale.get("net_amount") is None:
@@ -282,6 +322,14 @@ def _audit_metadata(record: CollectionVerification) -> dict:
     }
 
 
+def _basis_metadata(sale: dict) -> dict:
+    """The verification basis and the order's original payment method, kept unchanged (SH-16)."""
+    return {
+        "verification_basis": verification_basis(sale),
+        "payment_method": sale.get("payment_method"),
+    }
+
+
 VERIFIED_ACTION = "business.collection_verified"
 
 
@@ -345,7 +393,11 @@ def verify(
                 target_type="business.sale",
                 target_id=sale_key,
                 context=context,
-                metadata={**_audit_metadata(record), idempotency.DIGEST_KEY: request_digest},
+                metadata={
+                    **_audit_metadata(record),
+                    **_basis_metadata(sale),
+                    idempotency.DIGEST_KEY: request_digest,
+                },
             )
     except IntegrityError:
         # A concurrent submission with the same key won: return its record.
@@ -391,8 +443,8 @@ def correct(
         record.void_reason = reason
         record.save(update_fields=["voided_at", "voided_by", "void_reason"])
         replacement = None
+        sale = _sale_facts(sale_key)  # sees the void above (same transaction)
         if replacement_data:
-            sale = _sale_facts(sale_key)  # sees the void above (same transaction)
             try:
                 values = _validated(replacement_data, sale, now=now)
             except DomainError as error:
@@ -430,6 +482,7 @@ def correct(
                 "voided": _audit_metadata(record),
                 "reason": reason,
                 "replacement": None if replacement is None else _audit_metadata(replacement),
+                **_basis_metadata(sale),
             },
         )
     return record, replacement

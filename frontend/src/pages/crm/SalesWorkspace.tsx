@@ -75,6 +75,7 @@ import {
 } from "../../features/orders/workspaceDraft";
 import { businessNowInput, fromBusinessInput } from "../../lib/format";
 import { usePhoneOwnerCheck, validateNewCustomer } from "./CustomersPages";
+import { RecordLink } from "../../features/crm/drill";
 
 const HANDLE_CALLS = "calls.handle_calls";
 const CHANNEL_FALLBACK = [
@@ -639,14 +640,9 @@ function HistoryPanel({
               <ul className="space-y-1.5 text-sm" data-testid="ws-orders">
                 {orders.map((row) => (
                   <li key={row.id} className="flex flex-wrap items-center gap-3">
-                    <Link
-                      to={`/crm/orders/${row.id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="ui-link"
-                    >
+                    <RecordLink to={{ kind: "order", id: row.id }}>
                       <bdi dir="ltr">{row.number}</bdi>
-                    </Link>
+                    </RecordLink>
                     <DateText value={row.created_at} />
                     <CodeBadge group="orderStatus" code={row.status} />
                     <Money value={row.total} currency={row.currency} />
@@ -1566,9 +1562,9 @@ function ResultView({
                 {t("salesWorkspace.result.open", { number: document.number })}
               </Link>
             )}
-            <Link to={`/crm/customers/${row.customer_id}`} className="ui-btn-secondary">
+            <RecordLink to={{ kind: "customer", id: row.customer_id }} className="ui-btn-secondary">
               {t("salesWorkspace.customer.openProfile")}
-            </Link>
+            </RecordLink>
             <Button variant="secondary" onClick={onSameCustomer} data-testid="ws-result-same">
               {t("salesWorkspace.result.sameCustomer")}
             </Button>

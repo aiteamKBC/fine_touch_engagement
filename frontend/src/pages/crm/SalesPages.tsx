@@ -1,7 +1,7 @@
 /** Unified sales history (channels and historical records), sale details, payments and reports. */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Receipt, Wallet } from "lucide-react";
-import { type ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { dateOrEmpty, useUrlState } from "../../lib/urlState";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
@@ -40,7 +40,9 @@ import {
 } from "../../features/crm/OrderFinancial";
 import { RecordLink, type SalesDrillAmount, useDrill } from "../../features/crm/drill";
 import { useLang } from "../../features/calls/components";
-import { useChannel } from "../../features/crm/channel";
+import { ALL_WEBSITES, HISTORICAL_ONLY, useChannel } from "../../features/crm/channel";
+import { SHOPIFY_PERM } from "../../features/shopify/api";
+import { SHOPIFY_CHANNEL, ShopifyReportSection } from "../shopify/ShopifyReportPage";
 import {
   ChannelBadge,
   ColumnChart,
@@ -1085,15 +1087,22 @@ function ReportFigure({
 
 const REPORT_GROUPS = ["day", "week", "month", "year"];
 
+/** The global selector's value for an old report link's `source` (the same filter dimension). */
+const LEGACY_REPORT_SOURCE: Record<string, string> = {
+  channels: ALL_WEBSITES,
+  historical: HISTORICAL_ONLY,
+};
+
 export function ReportsPage() {
   const { t } = useTranslation();
   const lang = useLang();
-  const sources = useSourceOptions();
   const method = useMethodLabel();
-  const { channel, channelName } = useChannel();
-  // Kept in the address: a reload, a shared link or "back" shows the same report.
-  const { values: filters, update } = useUrlState(
-    { source: "all", group: "month", date_from: "", date_to: "" },
+  const { channel, channelName, setChannel } = useChannel();
+  // Kept in the address: a reload, a shared link or "back" shows the same report. The data source
+  // is the global selector; `channel` and the former `source` filter in the address (old links,
+  // the former Shopify report) are applied to it once and then removed.
+  const { values: url, update } = useUrlState(
+    { group: "month", date_from: "", date_to: "", channel: "", source: "" },
     (v) => ({
       ...v,
       group: REPORT_GROUPS.includes(v.group) ? v.group : "month",
@@ -1101,17 +1110,28 @@ export function ReportsPage() {
       date_to: dateOrEmpty(v.date_to),
     }),
   );
+  const addressScope = url.channel || LEGACY_REPORT_SOURCE[url.source] || "";
+  const pendingScope = Boolean(url.channel || url.source);
+  useEffect(() => {
+    if (!pendingScope) return;
+    if (addressScope) setChannel(addressScope);
+    update({ channel: "", source: "" });
+    // `update` changes on every render; the address values are the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingScope, addressScope, setChannel]);
+  const filters = { group: url.group, date_from: url.date_from, date_to: url.date_to };
   const query = useQuery({
     queryKey: ["crm", "report", channel, filters],
     queryFn: () => fetchSalesReport({ channel, ...filters }),
     placeholderData: keepPreviousData,
+    enabled: !pendingScope,
   });
   const data = query.data;
   const drill = useDrill();
   const can = useCan();
+  const shopify = channel === SHOPIFY_CHANNEL && can(SHOPIFY_PERM.viewReports);
   const base: Query = {
     channel,
-    source: filters.source,
     date_from: filters.date_from,
     date_to: filters.date_to,
   };
@@ -1151,12 +1171,6 @@ export function ReportsPage() {
       <Card>
         <Filters>
           <SelectFilter
-            label={t("crm.columns.source")}
-            value={filters.source}
-            onChange={(source) => update({ source })}
-            options={sources}
-          />
-          <SelectFilter
             label={t("crm.reports.group")}
             value={filters.group}
             onChange={(group) => update({ group })}
@@ -1182,6 +1196,27 @@ export function ReportsPage() {
             <FinancialFigures figures={data.totals} />
             <ClassFigures figures={data.totals} />
             <FinancialNotes figures={data.totals} />
+            {channel === SHOPIFY_CHANNEL && (
+              <div
+                className="rounded-card border border-line bg-surface p-4 text-sm text-fg-muted"
+                data-testid="shopify-scope-notes"
+              >
+                <p className="mb-2 font-medium text-fg">{t("crm.reports.shopifyScope.title")}</p>
+                <ul className="list-disc space-y-1 ps-5">
+                  <li>{t("crm.reports.shopifyScope.confirmed")}</li>
+                  <li>
+                    {t("crm.reports.shopifyScope.collectedOnSales")}{" "}
+                    <Money
+                      value={data.totals.completed_collected_value}
+                      currency={data.totals.collections_currency}
+                    />
+                  </li>
+                  <li>{t("crm.reports.shopifyScope.grossCollections")}</li>
+                  <li>{t("crm.reports.shopifyScope.receivables")}</li>
+                  <li>{t("crm.reports.shopifyScope.verification")}</li>
+                </ul>
+              </div>
+            )}
             {data.excluded_test_records > 0 && (
               <p className="ui-hint">
                 {t("crm.reports.excludedTests", { count: data.excluded_test_records })}
@@ -1387,6 +1422,17 @@ export function ReportsPage() {
             </Card>
           </div>
         </>
+      )}
+      {shopify && (
+        <section className="space-y-4" aria-labelledby="report-shopify-title">
+          <div>
+            <h2 id="report-shopify-title" className="ui-section-title">
+              {t("crm.reports.shopifyTitle")}
+            </h2>
+            <p className="ui-hint">{t("shopify.report.hint")}</p>
+          </div>
+          <ShopifyReportSection dateFrom={filters.date_from} dateTo={filters.date_to} compact />
+        </section>
       )}
     </div>
   );

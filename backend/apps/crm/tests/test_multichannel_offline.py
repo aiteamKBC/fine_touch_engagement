@@ -134,3 +134,34 @@ class MigrationSafetyTests(SimpleTestCase):
             self.assertTrue(
                 any(re.search(r"_reference$", f.name) for f in model._meta.concrete_fields)
             )
+
+
+M10 = importlib.import_module("apps.crm.migrations.0010_customer_merge_and_purchase_evidence")
+M12 = importlib.import_module("apps.crm.migrations.0012_platform_display_names")
+
+
+class PlatformDisplayNameMigrationTests(SimpleTestCase):
+    """crm.0012 (owner decision 2027-01-01): Arabic labels of three platforms become English."""
+
+    def test_renames_only_the_three_platform_labels_from_their_seeded_values(self):
+        seeded = {code: name_ar for code, _kind, name_ar, _en, _sort in M10.PLATFORMS}
+        self.assertEqual([code for code, *_ in M12.RENAMES], ["whatsapp", "facebook", "instagram"])
+        for code, old, _new in M12.RENAMES:
+            self.assertEqual(seeded[code], old)
+        current = {
+            code: (name_ar, name_en) for code, _k, name_ar, name_en, _s in v.COMMUNICATION_PLATFORMS
+        }
+        for code, _old, new in M12.RENAMES:
+            self.assertEqual(current[code], (new, new))
+
+    def test_update_touches_only_the_arabic_label_of_an_unchanged_row(self):
+        sql = M12.UPDATE
+        self.assertTrue(sql.startswith("UPDATE crm.source_system SET name_ar = %s WHERE"))
+        self.assertIn("code = %s AND kind = 'communication' AND name_ar = %s", sql)
+        for token in ("DELETE", "DROP", "INSERT", "name_en", "is_active", "sort_order"):
+            self.assertNotIn(token, sql)
+
+    def test_migration_is_reversible(self):
+        (operation,) = M12.Migration.operations
+        self.assertTrue(operation.reversible)
+        self.assertEqual(M12.Migration.dependencies, [("crm", "0011_shopify_channel")])

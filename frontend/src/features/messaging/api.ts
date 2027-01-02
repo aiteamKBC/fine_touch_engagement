@@ -1196,3 +1196,39 @@ export function fetchPublicDeletionStatus(code: string) {
     publicDeletionStatusSchema,
   );
 }
+
+// --- business status of each platform (Digital Channels) ---------------------------------------
+export const PLATFORMS = ["whatsapp", "facebook", "instagram"] as const;
+export type Platform = (typeof PLATFORMS)[number];
+
+const channelStatusSchema = z.object({
+  platforms: z.array(
+    z.object({
+      platform: z.string(),
+      channels: z.array(z.string()),
+      state: z.string(),
+      accounts: z.number().int().optional().default(0),
+      sending_available: z.boolean().optional().default(false),
+      conversations: z
+        .object({
+          total: z.number().int().optional().default(0),
+          open: z.number().int().optional().default(0),
+          awaiting_reply: z.number().int().optional().default(0),
+          last_message_at: z.string().nullable().optional().default(null),
+        })
+        .nullable()
+        .optional()
+        .default(null),
+    }),
+  ),
+  provider_connected: z.boolean().optional().default(false),
+});
+export type ChannelStatus = z.infer<typeof channelStatusSchema>["platforms"][number];
+
+export function useChannelStatus(enabled = true) {
+  return useQuery({
+    queryKey: [...MESSAGING_KEY, "channel-status"],
+    queryFn: () => requestJson(`${API}/channels/status/`, channelStatusSchema),
+    enabled,
+  });
+}

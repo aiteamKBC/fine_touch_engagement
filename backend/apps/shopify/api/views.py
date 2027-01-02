@@ -8,6 +8,9 @@ Permissions (codenames, shopify.0002; Super Admin only by default):
 - follow-up from an abandoned checkout: shopify.manage_stores and orders.supervise_work (it
   assigns work to an employee);
 - store report and store options: shopify.view_reports;
+- historical data of closed stores (history/: stores, overview, orders and order detail,
+  customers, products, transactions, abandoned checkouts, discounts; read-only, independent
+  of the live switches): shopify.view_reports;
 - abandoned checkouts on a customer profile: business.view_customers.
 Public machine endpoint (no session, CSRF exempt, throttled): Shopify webhooks.
 """
@@ -22,7 +25,7 @@ from rest_framework.views import APIView
 from apps.accounts.permissions import require
 from apps.core.errors import NotFound
 from apps.core.request_context import RequestContext
-from apps.shopify import checkouts, intake, privacy, selectors, services, sync
+from apps.shopify import checkouts, history, intake, privacy, selectors, services, sync
 from apps.shopify import vocabulary as v
 from apps.shopify.api import serializers as s
 
@@ -36,17 +39,20 @@ CanViewReports = require(REPORTS)
 CanViewCustomers = require(VIEW_CUSTOMERS)
 
 
+def may_assign_follow_up(user) -> bool:
+    return bool(
+        user
+        and user.is_authenticated
+        and not user.is_superuser
+        and not user.is_staff
+        and user.has_perm(MANAGE)
+        and user.has_perm(SUPERVISE_WORK)
+    )
+
+
 class CanAssignFollowUp(BasePermission):
     def has_permission(self, request, view):
-        user = request.user
-        return bool(
-            user
-            and user.is_authenticated
-            and not user.is_superuser
-            and not user.is_staff
-            and user.has_perm(MANAGE)
-            and user.has_perm(SUPERVISE_WORK)
-        )
+        return may_assign_follow_up(request.user)
 
 
 def _data(serializer_class, source) -> dict:
@@ -215,20 +221,41 @@ class PrivacyCompleteView(APIView):
 
 
 class CheckoutsView(APIView):
+    """The unified abandoned-checkout workspace (every source that provides them; today Shopify
+    only). `sources`: the sources that hold abandoned checkouts, for the source selector."""
+
     permission_classes = [CanManage]
 
     def get(self, request):
+        from apps.business.selectors import validate_channel
+
         q = _data(s.CheckoutQuery, request.query_params)
-        return _ok(
-            selectors.checkouts(
-                store_ref=q.get("store"),
-                state=q.get("state"),
-                date_from=q.get("date_from"),
-                date_to=q.get("date_to"),
-                page=q["page"],
-                page_size=q["page_size"],
-            )
+        source = validate_channel(q.get("source"))
+        result = selectors.checkouts(
+            source=source,
+            store_ref=q.get("store"),
+            state=q.get("state"),
+            date_from=q.get("date_from"),
+            date_to=q.get("date_to"),
+            page=q["page"],
+            page_size=q["page_size"],
         )
+        result["sources"] = selectors.checkout_sources()
+        return _ok(result)
+
+
+class CheckoutDetailView(APIView):
+    """One abandoned checkout (read only: opening it changes nothing), with its follow-up."""
+
+    permission_classes = [CanManage]
+
+    def get(self, request, checkout_key):
+        detail = selectors.checkout_detail(checkout_key)
+        if detail is None:
+            raise NotFound()
+        detail["follow_up"] = checkouts.follow_up_state(detail.get("opportunity_id"))
+        detail["can_follow_up"] = may_assign_follow_up(request.user)
+        return _ok(detail)
 
 
 class CheckoutFollowUpView(APIView):
@@ -237,10 +264,20 @@ class CheckoutFollowUpView(APIView):
     def post(self, request, checkout_key):
         data = _data(s.FollowUp, request.data)
         opportunity, created = checkouts.follow_up(
-            checkout_key, owner_id=data["owner_id"], actor=request.user, context=_ctx(request)
+            checkout_key,
+            owner_id=data["owner_id"],
+            due_at=data.get("due_at"),
+            expected_owner_id=data.get("expected_owner_id"),
+            reason=data.get("reason", ""),
+            actor=request.user,
+            context=_ctx(request),
         )
         return _ok(
-            {"opportunity_id": str(opportunity.pk), "created": created},
+            {
+                "opportunity_id": str(opportunity.pk),
+                "created": created,
+                "follow_up": checkouts.follow_up_state(opportunity.pk),
+            },
             status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
 
@@ -277,3 +314,132 @@ class CustomerCheckoutsView(APIView):
                     {k: x.get(k) for k in ("title", "quantity")} for x in row.get("lines") or []
                 ]
         return _ok({"results": results})
+
+
+# --- historical data of closed stores (read-only business dashboard) --------------------------
+class HistoryStoresView(APIView):
+    permission_classes = [CanViewReports]
+
+    def get(self, request):
+        return _ok({"stores": history.stores()})
+
+
+class HistoryOverviewView(APIView):
+    permission_classes = [CanViewReports]
+
+    def get(self, request):
+        q = _data(s.ReportQuery, request.query_params)
+        return _ok(
+            history.overview(
+                store_ref=q.get("store"), date_from=q.get("date_from"), date_to=q.get("date_to")
+            )
+        )
+
+
+class HistoryOrdersView(APIView):
+    permission_classes = [CanViewReports]
+
+    def get(self, request):
+        q = _data(s.HistoryOrderQuery, request.query_params)
+        return _ok(
+            history.orders(
+                store_ref=q.get("store"),
+                q=q.get("q"),
+                financial_class=q.get("financial_class"),
+                payment_status=q.get("payment_status"),
+                fulfilment_status=q.get("fulfilment_status"),
+                recognised=q.get("recognised"),
+                date_from=q.get("date_from"),
+                date_to=q.get("date_to"),
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
+
+
+class HistoryOrderDetailView(APIView):
+    permission_classes = [CanViewReports]
+
+    def get(self, request, order_key):
+        row = history.order_detail(order_key)
+        if row is None:
+            raise NotFound()
+        return _ok(row)
+
+
+class HistoryCustomersView(APIView):
+    permission_classes = [CanViewReports]
+
+    def get(self, request):
+        q = _data(s.HistoryCustomerQuery, request.query_params)
+        return _ok(
+            history.customers(
+                store_ref=q.get("store"),
+                q=q.get("q"),
+                linked=q.get("linked"),
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
+
+
+class HistoryProductsView(APIView):
+    permission_classes = [CanViewReports]
+
+    def get(self, request):
+        q = _data(s.HistoryProductQuery, request.query_params)
+        return _ok(
+            history.products(
+                store_ref=q.get("store"),
+                q=q.get("q"),
+                status=q.get("status"),
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
+
+
+class HistoryTransactionsView(APIView):
+    permission_classes = [CanViewReports]
+
+    def get(self, request):
+        q = _data(s.HistoryTransactionQuery, request.query_params)
+        return _ok(
+            history.transactions(
+                store_ref=q.get("store"),
+                q=q.get("q"),
+                kind=q.get("kind"),
+                status=q.get("status"),
+                date_from=q.get("date_from"),
+                date_to=q.get("date_to"),
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
+
+
+class HistoryCheckoutsView(APIView):
+    permission_classes = [CanViewReports]
+
+    def get(self, request):
+        q = _data(s.HistoryQuery, request.query_params)
+        return _ok(
+            history.checkouts(
+                store_ref=q.get("store"),
+                q=q.get("q"),
+                date_from=q.get("date_from"),
+                date_to=q.get("date_to"),
+                page=q["page"],
+                page_size=q["page_size"],
+            )
+        )
+
+
+class HistoryDiscountsView(APIView):
+    permission_classes = [CanViewReports]
+
+    def get(self, request):
+        q = _data(s.HistoryQuery, request.query_params)
+        return _ok(
+            history.discounts(store_ref=q.get("store"), page=q["page"], page_size=q["page_size"])
+        )

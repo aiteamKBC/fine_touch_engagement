@@ -25,25 +25,40 @@ export function withCurrentStatus(
   return [...options, [current, fallbackLabel]];
 }
 
-/** Responsible employee (or case owner) filter: visible and removable for supervisors. */
+/** Value of the "Mine" choice in the combined filter (never an employee id). */
+const MINE = "mine";
+
+/**
+ * Responsible employee (or case owner) filter: visible and removable for supervisors. One select
+ * (2027-01-01 cleanup) offers "Everyone", "Mine" (when `mine` is given) and each employee; the
+ * `mine=1` and `responsible_id` address parameters are unchanged, so existing links still work.
+ */
 export function ResponsibleFilter({
   value,
   onChange,
   people = "sales",
   label,
+  mine,
+  onMineChange,
 }: {
   value: string;
   onChange: (value: string) => void;
   people?: "sales" | "cases";
   label?: string;
+  /** Current `mine` parameter ("1" or ""); omit to offer no "Mine" choice. */
+  mine?: string;
+  /** Receives the new `mine` and responsible values together (one address update). */
+  onMineChange?: (mine: string, responsible: string) => void;
 }) {
   const { t } = useTranslation();
   const canFilter = useCanFilterPeople();
   const staff = useStaff(canFilter);
   if (!canFilter) return null;
   const list = staff.data?.[people] ?? [];
+  const withMine = mine !== undefined && onMineChange !== undefined;
   const options: [string, string][] = [
     ["", t("orders.list.everyone")],
+    ...(withMine ? [[MINE, t("orders.list.mine")] as [string, string]] : []),
     ...list.map((person): [string, string] => [person.id, person.full_name]),
   ];
   if (value && !list.some((person) => person.id === value)) {
@@ -51,9 +66,13 @@ export function ResponsibleFilter({
   }
   return (
     <SelectFilter
-      label={label ?? t("orders.list.responsibleEmployee")}
-      value={value}
-      onChange={onChange}
+      label={label ?? t("orders.list.responsible")}
+      value={withMine && mine === "1" && !value ? MINE : value}
+      onChange={(next) => {
+        if (!withMine) onChange(next);
+        else if (next === MINE) onMineChange("1", "");
+        else onMineChange("", next);
+      }}
       options={options}
     />
   );

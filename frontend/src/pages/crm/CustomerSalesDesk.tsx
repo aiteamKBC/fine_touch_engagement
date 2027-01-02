@@ -31,6 +31,7 @@ import {
   useLabel,
   useOptions,
 } from "../../features/orders/components";
+import { RecordLink } from "../../features/crm/drill";
 
 /** Captures leads and follow-ups (the sales workspace is offered with it). */
 const HANDLE_CALLS = "calls.handle_calls";
@@ -116,9 +117,9 @@ export function CustomerSalesDesk({ customerId, active }: { customerId: string; 
                     <ul className="space-y-1.5 text-sm" data-testid="customer-orders-native">
                       {data.orders.map((row) => (
                         <li key={row.id} className="flex flex-wrap items-center gap-3">
-                          <Link to={`/crm/orders/${row.id}`} className="ui-link">
+                          <RecordLink to={{ kind: "order", id: row.id }}>
                             <bdi dir="ltr">{row.number}</bdi>
-                          </Link>
+                          </RecordLink>
                           <DateText value={row.created_at} />
                           <CodeBadge group="orderStatus" code={row.status} />
                           <Money value={row.total} currency={row.currency} />
@@ -140,9 +141,9 @@ export function CustomerSalesDesk({ customerId, active }: { customerId: string; 
                     <ul className="space-y-1.5 text-sm">
                       {data.quotations.map((row) => (
                         <li key={row.id} className="flex flex-wrap items-center gap-3">
-                          <Link to={`/crm/quotations/${row.id}`} className="ui-link">
+                          <RecordLink to={{ kind: "quotation", id: row.id }}>
                             <bdi dir="ltr">{row.number}</bdi>
-                          </Link>
+                          </RecordLink>
                           <DateText value={row.created_at} />
                           <CodeBadge group="quotationStatus" code={row.status} />
                           <Money value={row.total} currency={row.currency} />
@@ -158,9 +159,9 @@ export function CustomerSalesDesk({ customerId, active }: { customerId: string; 
                     <ul className="space-y-1.5 text-sm">
                       {data.reservations.map((row) => (
                         <li key={row.id} className="flex flex-wrap items-center gap-3">
-                          <Link to={`/crm/reservations/${row.id}`} className="ui-link">
+                          <RecordLink to={{ kind: "reservation", id: row.id }}>
                             <bdi dir="ltr">{row.number}</bdi>
-                          </Link>
+                          </RecordLink>
                           <DateText value={row.created_at} />
                           <CodeBadge group="reservationStatus" code={row.status} />
                         </li>
@@ -178,9 +179,9 @@ export function CustomerSalesDesk({ customerId, active }: { customerId: string; 
                   <ul className="space-y-1.5 text-sm">
                     {data.cases.map((row) => (
                       <li key={row.id} className="flex flex-wrap items-center gap-3">
-                        <Link to={`/crm/cases/${row.id}`} className="ui-link">
+                        <RecordLink to={{ kind: "case", id: row.id }}>
                           <bdi dir="ltr">{row.number}</bdi>
-                        </Link>
+                        </RecordLink>
                         <span>{row.subject}</span>
                         <CodeBadge group="caseStatus" code={row.status} />
                         <span className="text-fg-muted">

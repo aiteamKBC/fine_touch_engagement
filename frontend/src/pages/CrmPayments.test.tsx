@@ -222,7 +222,7 @@ describe("dashboard sales and collections", () => {
     // The 2,500 is recorded by the website, never presented as verified.
     expect(within(collected).getByTestId("basis-unverified")).toHaveTextContent("Not verified");
     expect(within(collected).queryByTestId("basis-verified")).toBeNull();
-    expect(collected).toHaveTextContent("includes payments recorded by the website");
+    expect(collected).toHaveTextContent("includes payments recorded without verification");
     expect(within(section).getByTestId("figure-receivables")).toHaveTextContent("16,000");
     expect(within(section).getByTestId("figure-collection-rate")).toHaveTextContent("13.5%");
     expect(within(section).getByTestId("figure-average-order")).toHaveTextContent("9,250");
@@ -394,9 +394,7 @@ describe("dashboard sales and collections", () => {
     renderApp("/crm");
     expect(await screen.findByTestId("section-sales")).toHaveTextContent("المبيعات والتحصيل");
     expect(screen.getByTestId("section-actions")).toHaveTextContent("يحتاج إلى متابعة");
-    expect(screen.getByTestId("figure-completed-collected")).toHaveTextContent(
-      "غير مُتحقَّق منه (مسجَّل فقط)",
-    );
+    expect(screen.getByTestId("figure-completed-collected")).toHaveTextContent("غير مُتحقَّق منه");
   });
 });
 
@@ -501,7 +499,8 @@ describe("order payment and collection section", () => {
     renderApp("/crm/sales/kent_fine_touch:1007");
     const section = await screen.findByTestId("order-financial");
     expect(within(section).getByTestId("outstanding")).toHaveTextContent("16,000");
-    expect(within(section).getByTestId("refund-status")).toHaveTextContent("No refund");
+    // Nothing refunded: no refund row.
+    expect(within(section).queryByTestId("refund-status")).not.toBeInTheDocument();
     const collect = within(section).getByTestId("action-confirm_collection");
     expect(collect).toHaveTextContent("Confirm collection");
     expect(within(collect).getByTestId("action-unavailable")).toHaveTextContent(

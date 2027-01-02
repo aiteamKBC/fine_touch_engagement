@@ -286,9 +286,18 @@ describe("Navigation", () => {
     renderApp("/account");
     expect(await screen.findByTestId("nav-inbox")).toBeInTheDocument();
     expect(screen.getByTestId("nav-marketing")).toHaveAttribute("href", "/crm/marketing");
-    expect(screen.getByTestId("nav-social-dashboard")).toHaveAttribute(
+    // Digital Channels: the overview (which opens the response performance dashboard) and one
+    // page per platform; channel administration stays in Administration.
+    expect(screen.getByTestId("nav-channel-overview")).toHaveAttribute("href", "/channels");
+    expect(screen.getByTestId("nav-channel-whatsapp")).toHaveAttribute(
       "href",
-      "/crm/social-dashboard",
+      "/channels/whatsapp",
+    );
+    expect(screen.getByTestId("nav-group-digital")).toContainElement(
+      screen.getByTestId("nav-inbox"),
+    );
+    expect(screen.getByTestId("nav-group-administration")).toContainElement(
+      screen.getByTestId("nav-messaging-admin"),
     );
     expect(screen.getByTestId("nav-messaging-admin")).toHaveAttribute(
       "href",

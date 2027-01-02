@@ -201,6 +201,8 @@ def financial_summary(
         "verified_collected_amount": _money(verified) if website else None,
         "gateway_verified_amount": _money(_dec(sale.get("gateway_verified_amount"))),
         "staff_verified_amount": _money(_dec(sale.get("staff_verified_amount"))),
+        # SH-17: recorded money accepted from a closed Shopify store's records (never verified).
+        "accepted_amount": _money(_dec(sale.get("accepted_amount"))),
         "verification_status": sale.get("verification_status"),
         "unverified_amount": _money(_dec(sale.get("unverified_amount"))),
         "verified_not_recorded_amount": _money(_dec(sale.get("verified_not_recorded_amount"))),
@@ -220,14 +222,18 @@ def financial_summary(
 
 
 def _verification_block(sale: dict, records: list[dict] | None) -> dict:
-    """Staff cash verification (D-A): eligibility and the permanent history of the order."""
+    """Staff verification (D-A; SH-16 for closed-store manual payments): eligibility and the
+    permanent history of the order."""
     from apps.business import collection_verification as cvs
 
     ready = cvs.available()
     eligible, reason, remaining = cvs.eligibility(sale, ready=ready)
+    basis = cvs.verification_basis(sale)
     return {
         "available": ready,
-        "applies": sale.get("source_system") in WEBSITE_CHANNELS and cvs.is_cash_on_delivery(sale),
+        # Cash on delivery, or a manual payment of a closed Shopify store (SH-16, 2027-01-01).
+        "applies": basis is not None,
+        "basis": basis,
         "eligible": eligible,
         "reason": reason,
         "max_amount": _money(remaining) if eligible else None,

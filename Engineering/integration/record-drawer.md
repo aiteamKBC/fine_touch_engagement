@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | 🟢 Implemented 2026-12-17 (owner prompt "Unified Engagement Center — Complete Application Experience & Business Integration"), local acceptance only. **Deployed** with production commit `3d50801` (owner confirmation 2026-12-18; previously documented as not deployed) |
+| **Status** | 🟢 Implemented 2026-12-17 (owner prompt "Unified Engagement Center — Complete Application Experience & Business Integration"), local acceptance only. **Deployed** with production commit `3d50801` (owner confirmation 2026-12-18; previously documented as not deployed). **Extended 2027-01-01** to the whole CRM (§1b), implemented locally, not committed or deployed |
 | **Governing documents** | [B040](../../BRDs/B040-unified-central-crm-customers-sales-and-product-catalogue.md) (§15 Option A, §15b dashboard rules, §15c payment workflow), [T028](../../TDR/T028-central-crm-unified-data-model-and-selective-two-way-synchronisation.md), [B039](../../BRDs/B039-central-crm-database-and-historical-customer-and-sales-import.md); calls: [T021](../../TDR/T021-simulated-telephony-presence-and-call-operations.md), [T025](../../TDR/T025-pre-telecom-operations-provider-boundary-and-customer-directory.md), [T026](../../TDR/T026-recording-processing-and-quality-evaluation-foundation.md) (all unchanged) |
 | **API** | [API_CONTRACTS.md §6.5](../API_CONTRACTS.md) |
 | **Migrations** | None. No model, view, permission or database change. |
@@ -20,8 +20,8 @@ Every business record that the application lists opens in **one shared side draw
 | Close | Escape, a click outside, or the close button. Leaving the page closes the drawer; it does not reopen on Back. |
 | Unsaved changes | A form with unsaved input (call evaluation, employee role choice, customer edit) asks before the drawer closes or goes back. |
 | States | Each record shows its own loading, empty, error, "not found" and "not permitted" state. |
-| Direct URLs | Records that have a page keep it (customer, product, order, quotation request, call, employee); the drawer and the page show the same view. Payments, opportunities and audit events have no page: they open in the drawer only. |
-| Full-page workflows | Creating a customer or an employee, account settings, sign-in, MFA, live call handling and the review queues stay full pages. |
+| Direct URLs | Records that have a page keep it (customer, product, order, quotation request, call, employee; since 2027-01-01 also direct orders, quotations, reservations, service cases and Shopify historical orders); the drawer and the page show the same view. Payments, opportunities, abandoned checkouts and audit events have no page: they open in the drawer only. |
+| Full-page workflows | Creating a customer, an employee or a sales document (order, quotation, reservation, case), account settings, sign-in, MFA, live call handling, the sales workspace, the inbox and the review queues stay full pages. |
 | Language and size | The drawer opens on the reading side (right in English, left in Arabic) and takes the full width on phones. |
 | Permissions | Every record is read through its own endpoint with its own permission. A link is only shown when the user may open the target; a nested drawer never shows more than the user's pages. |
 
@@ -32,6 +32,35 @@ Every business record that the application lists opens in **one shared side draw
 - Unsaved changes: when Back would leave a layer with unsaved input, the history position is restored and the drawer asks first (keep editing / discard).
 - Record links inside the drawer are real links to the record's page (a plain click stacks it in the drawer; Ctrl/⌘, Shift or middle click opens a new tab or window). The drawer header has **Open in a new tab** for the current record when it has a page.
 - Source: owner prompt "Proceed with the following explicitly approved remaining improvements" (2026-12-18). No backend change.
+
+### 1b. CRM-wide side panel and in-context actions (2027-01-01)
+
+Source: owner prompt "Fine Touch CRM — Global Side Panel and In-Context Actions Standard" (2027-01-01). Frontend only: no endpoint, permission, business rule or migration changed; the full pages and deep links stay.
+
+- New record kinds in the same drawer: `order`, `quotation`, `reservation`, `case` (sales desk documents) and `shopifyOrder` (an imported order of a closed Shopify store). Each page's content is one view (`OrderDetailView`, `QuotationDetailView`, `ReservationDetailView`, `CaseDetailView`, `ShopifyHistoryOrderView`) rendered by both the page and the drawer (`layout="drawer"`: one column, the record number heads the content; `RecordFrame` in `pages/crm/SalesDeskShared.tsx`). `useInDrawer()` selects the single-column layout.
+- Every action of those pages works in the drawer with the same server rules, confirmations and audit: status changes, editing, reassignment, payments (record, verify, void), refunds, quotation revision and conversion, reservation confirmation and conversion, case updates. A record produced by an action (a revision, the order created from a quotation or reservation) opens on top of the current one (`useOpenRecord()`; Back returns); on the full page it still goes to the new record's page.
+- After an action the drawer's record, the lists behind it and the work counters are refreshed (`orders`, `work`, `crm sales/payments/dashboard/drill`, `shopify`) without reloading the page; the list keeps its address (filters, search, sorting, page), scroll position and tab.
+- Links to customers, orders, quotations, reservations, cases and sales throughout the application are `RecordLink`s (finance queue, follow-up supervision, agent follow-ups and outcome, sales workspace, conversation side panel, Customer 360 sales desk, opportunity documents, Shopify store identity changes, the new-customer phone-owner check).
+- Shopify historical orders: Historical dashboard → filtered orders list → order in the drawer → confirm collection. The drawer shows the order **as recorded by the store** (imported payment and fulfilment statuses, products, store payment records; never changed) and, separately, the sale's **payment and collection** section (`OrderFinancial` with the existing staff verification, SH-16 and D-A, its records, corrections and outstanding amount) for users with `business.view_sales`. No new verification logic.
+
+| Module | Before | Now (side panel) | Actions in the panel | Full-page exception |
+|---|---|---|---|---|
+| Dashboard, Reports | figures open record lists in the drawer | unchanged | as the record | — |
+| Customers, Customer 360 | drawer | unchanged; sales desk documents on the profile now open on top | profile edit, notes, follow-ups, archive (existing) | new customer form; merge review |
+| Direct orders | list → order page | order in the drawer | status, edit, reassign, payments (record, verify, void), refunds, linked cases | new order form (`/crm/orders/new`) and "new case" from an order |
+| Sales records, Payments | drawer | unchanged; a native sale opens its order in the drawer | collection verification, website hand-offs (existing rules) | — |
+| Quotations | list → quotation page | drawer | accept, send, reject, cancel, revise, convert to order, reassign, edit | new quotation form; "create reservation" form |
+| Reservations | list → reservation page | drawer | confirm, cancel, convert to order, reassign | new reservation form |
+| Opportunities, website quote requests | drawer | unchanged; their documents now open in the drawer | pipeline, assignment (existing) | "create quotation/order" forms |
+| Abandoned checkouts | drawer | unchanged | follow-up and reassignment, customer notes | — |
+| Follow-ups and team supervision | customer link → customer page | customer in the drawer | supervision actions stay on the list (existing) | — |
+| Service cases | list → case page | drawer | status, priority, owner, due date, activities | new case form |
+| Payments to verify, refunds | order link → order page | order or sale in the drawer | verification and refunds on the order | — |
+| Products and catalogue | drawer | unchanged | — (read-only) | a master product opens its listings list |
+| Shopify historical data | order page; "open the sale" → sale page | order in the drawer with the collection section | collection confirmation (existing rules) | — |
+| Digital channels, inbox | inbox workspace | customer, documents and cases from the conversation panel open in the drawer | — | the inbox and channel administration are workspaces |
+| Administration, data review | drawer (employees, audit, review items) | unchanged; Shopify identity changes open the customer in the drawer | existing | review queues and cleanup screens |
+| Sales workspace, agent workspace | — | customer and order links open in the drawer over the unsaved workspace | — | the workspaces themselves |
 
 ## 2. Pages and the records they open
 

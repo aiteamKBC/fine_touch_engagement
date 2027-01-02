@@ -150,7 +150,13 @@ class StaffVerificationSqlTests(SimpleTestCase):
             sql,
         )
         self.assertIn(
-            f"AND (({native} OR o.collection_basis = 'staff_verified')) IS NOT TRUE)", sql
+            f"AND (({native} OR o.collection_basis = 'staff_verified')) IS NOT TRUE"
+            " AND NOT x.accepted)",
+            sql,
+        )
+        # SH-17: an accepted payment has its own basis, after staff verification.
+        self.assertIn(
+            "IS TRUE THEN 'staff_verified' WHEN x.accepted THEN 'historical_acceptance'", sql
         )
         self.assertIn("AND (o.verification_status = 'verified') IS NOT TRUE AND NOT EXISTS", sql)
         # a staff verification never adds a payment row

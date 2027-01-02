@@ -80,6 +80,8 @@ export const figuresSchema = z.looseObject({
   completed_collected_ledger_value: amount,
   completed_collected_settlement: count,
   completed_collected_settlement_value: amount,
+  completed_collected_acceptance: count.optional().default(0),
+  completed_collected_acceptance_value: amount.optional().default(null),
   completed_collected_unverified: count,
   completed_collected_unverified_value: amount,
   completed_collected_unknown: count,
@@ -151,6 +153,8 @@ export const paymentFiguresSchema = z.looseObject({
   gross_ledger_value: amount,
   gross_settlement: count,
   gross_settlement_value: amount,
+  gross_acceptance: count.optional().default(0),
+  gross_acceptance_value: amount.optional().default(null),
   gross_unverified: count,
   gross_unverified_value: amount,
   /** Website money recorded as received without verification evidence. */
@@ -475,7 +479,8 @@ const paymentRowSchema = z.object({
   collected: z.boolean().nullable().optional(),
   refund_confirmed: z.boolean().nullable().optional(),
   /** Evidence basis of a collection: gateway_verified, staff_verified, historical_ledger,
-   * historical_settlement (owner-approved historical baseline), recorded_unverified. */
+   * historical_settlement (owner-approved historical baseline), historical_acceptance
+   * (accepted from a closed store's own records, owner-approved), recorded_unverified. */
   verification: text.default(null),
   needs_verification: z.boolean().nullable().optional().default(false),
 });
@@ -648,8 +653,10 @@ export type CollectionVerification = z.infer<typeof collectionVerificationSchema
 
 const collectionVerificationStateSchema = z.object({
   available: z.boolean(),
-  /** A cash-on-delivery website order: staff verification applies. */
+  /** Staff verification applies: cash on delivery, or a manual payment of a closed store. */
   applies: z.boolean(),
+  /** `cash_on_delivery` or `closed_store_manual_payment` (SH-16); null when it does not apply. */
+  basis: text.optional().default(null),
   eligible: z.boolean(),
   reason: text,
   max_amount: amount,
@@ -674,6 +681,8 @@ const financialSummarySchema = z.object({
   verified_collected_amount: amount,
   gateway_verified_amount: amount.optional().default(null),
   staff_verified_amount: amount.optional().default(null),
+  /** Recorded money accepted from a closed store's own records (never verified). */
+  accepted_amount: amount.optional().default(null),
   verification_status: text.default(null),
   unverified_amount: amount.optional().default(null),
   verified_not_recorded_amount: amount.optional().default(null),
@@ -922,6 +931,7 @@ export const customerProfileSchema = z.object({
     completed_collected_verified_value: amount,
     completed_collected_ledger_value: amount,
     completed_collected_settlement_value: amount,
+    completed_collected_acceptance_value: amount.optional().default(null),
     completed_collected_unverified_value: amount,
     returns_value: amount,
     cancelled_value: amount,

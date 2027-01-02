@@ -527,3 +527,272 @@ describe("quotation request assignment", () => {
     expect(within(list).queryByTestId("assigned-quote")).toBeNull();
   });
 });
+
+// --- Shopify orders (closed store history): inbound only, verified by staff in the CRM ---------
+describe("Shopify order payments", () => {
+  const SHOPIFY_KEY = "shopify:kent_legacy:7877152506172";
+  const shopifySale = {
+    sale_key: SHOPIFY_KEY,
+    channel_code: "shopify",
+    source_system: "shopify",
+    source_reference: "#1158",
+    financial_class: "confirmed",
+    order_status: "in_progress",
+  };
+  const mockSale = (fin: Record<string, unknown>) =>
+    mockApi(userWith(SUPER_ADMIN), ({ url }) =>
+      url.pathname === `/api/v1/crm/sales/${SHOPIFY_KEY}/`
+        ? { status: 200, body: detail(fin, shopifySale) }
+        : undefined,
+    );
+  const website = refundAction(null);
+
+  it("offers staff cash verification and never the website hand-off actions", async () => {
+    mockSale(
+      financial({
+        financial_class: "confirmed",
+        actions: {
+          confirm_delivery_and_collection: website,
+          confirm_collection: website,
+          confirm_manual_refund: refundAction("collection_not_verified"),
+        },
+      }),
+    );
+    renderApp(`/crm/sales/${encodeURIComponent(SHOPIFY_KEY)}`);
+    const section = await screen.findByTestId("collection-verification");
+    expect(
+      within(section).getByRole("button", { name: "Confirm cash collection" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("financial-actions")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("action-unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByText(/the website records this confirmation/)).not.toBeInTheDocument();
+  });
+
+  it("verifies a closed store's manual payment with evidence, never as cash on delivery", async () => {
+    const user = userEvent.setup();
+    const verifyPath = `/api/v1/crm/sales/${SHOPIFY_KEY}/collection-verifications/`;
+    const calls = mockApi(userWith(SUPER_ADMIN), ({ url, method }) => {
+      if (url.pathname === "/api/v1/crm/collection-staff/")
+        return { status: 200, body: { employees: [person("u-7", "Mona Collector")] } };
+      if (decodeURIComponent(url.pathname) === verifyPath && method === "POST")
+        return { status: 201, body: { verification: record(), created: true } };
+      if (decodeURIComponent(url.pathname) === `/api/v1/crm/sales/${SHOPIFY_KEY}/`)
+        return {
+          status: 200,
+          body: detail(
+            financial({
+              financial_class: "confirmed",
+              payment_method: "manual",
+              collection_verification: verificationState({
+                basis: "closed_store_manual_payment",
+                max_amount: 3200,
+              }),
+            }),
+            shopifySale,
+          ),
+        };
+      return undefined;
+    });
+    renderApp(`/crm/sales/${encodeURIComponent(SHOPIFY_KEY)}`);
+    const section = await screen.findByTestId("collection-verification");
+    expect(section).toHaveAttribute("data-basis", "closed_store_manual_payment");
+    expect(section).toHaveTextContent("Payment verification");
+    expect(section).not.toHaveTextContent(/cash/i);
+    expect(screen.queryByTestId("manual-not-verifiable")).not.toBeInTheDocument();
+    expect(screen.getByTestId("order-financial")).toHaveTextContent("Manual payment");
+
+    await user.click(within(section).getByRole("button", { name: "Confirm payment received" }));
+    const form = within(section).getByTestId("verification-form");
+    // What a confirmation records is explained with the form, not repeated under the status.
+    expect(within(form).getByTestId("verification-explain")).toHaveTextContent("bank transfer");
+    expect(within(form).getByLabelText("Amount received")).toHaveValue("3200.00");
+    await user.selectOptions(within(form).getByLabelText("Received by"), "u-7");
+    await user.type(within(form).getByLabelText("Payment evidence reference"), "Transfer T-88");
+    await user.click(within(form).getByRole("button", { name: "Review" }));
+    expect(within(form).getByTestId("verification-confirmation")).toHaveTextContent(
+      "the payment was received",
+    );
+    expect(form).toHaveTextContent("original payment method");
+    expect(form).not.toHaveTextContent(/cash/i);
+    await user.click(within(form).getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByTestId("verification-saved")).toHaveTextContent(
+      "The payment was verified",
+    );
+    const sent = posts(calls)[0]!;
+    expect(decodeURIComponent(sent.url.pathname)).toBe(verifyPath);
+    expect(sent.body).toMatchObject({
+      amount: "3200.00",
+      collected_by_id: "u-7",
+      reference: "Transfer T-88",
+    });
+  });
+
+  it("confirms a historical order's collection from the orders list without leaving it", async () => {
+    const user = userEvent.setup();
+    const HISTORY = "/api/v1/shopify/history";
+    const ORDER_KEY = "kent_legacy:7877152506172";
+    const verifyPath = `/api/v1/crm/sales/${SHOPIFY_KEY}/collection-verifications/`;
+    const row = {
+      key: ORDER_KEY,
+      name: "#1158",
+      contact_name: "Sample Buyer",
+      currency: "EGP",
+      total: "3200.00",
+      total_discounts: "0.00",
+      financial_status: "pending",
+      fulfilment_status: "fulfilled",
+      cancelled_at: null,
+      placed_at: "2024-03-05T10:00:00Z",
+      sale_key: SHOPIFY_KEY,
+      customer_id: null,
+      customer_name: null,
+      financial_class: "confirmed",
+      is_historical_recognition: true,
+      receivable_amount: "3200.00",
+      collected_amount: null,
+      lines: 1,
+    };
+    const base = Object.fromEntries(
+      Object.entries(row).filter(([key]) => !["total", "fulfilment_status", "lines"].includes(key)),
+    );
+    const calls = mockApi(userWith([...SUPER_ADMIN, "shopify.view_reports"]), ({ url, method }) => {
+      const path = decodeURIComponent(url.pathname);
+      if (path === "/api/v1/crm/collection-staff/")
+        return { status: 200, body: { employees: [person("u-7", "Mona Collector")] } };
+      if (path === `${HISTORY}/stores/`)
+        return {
+          status: 200,
+          body: {
+            stores: [
+              {
+                ref: "kent_legacy",
+                name_ar: "Shopify – السجل التاريخي",
+                name_en: "Shopify – Historical",
+                currency: "EGP",
+                status: "closed",
+                batches: 1,
+                imported_at: "2027-01-01T09:00:00Z",
+                held_orders: 0,
+                linked_orders: 0,
+              },
+            ],
+          },
+        };
+      if (path === `${HISTORY}/orders/`)
+        return { status: 200, body: { results: [row], count: 1, page: 1, page_size: 25 } };
+      if (path === `${HISTORY}/orders/${ORDER_KEY}/`)
+        return {
+          status: 200,
+          body: {
+            ...base,
+            current_total: "3200.00",
+            total_price: "3200.00",
+            subtotal_price: "3200.00",
+            total_shipping: "0.00",
+            total_tax: "0.00",
+            fulfillment_status: "fulfilled",
+            payment_method: "manual",
+            net_amount: "3200.00",
+            store_ref: "kent_legacy",
+            store_name_ar: "Shopify – السجل التاريخي",
+            store_name_en: "Shopify – Historical",
+            shipping_city: "Cairo",
+            shipping_province: "",
+            shipping_method: "",
+            cancel_reason: "",
+            discount_codes: [],
+            utm_source: "",
+            utm_medium: "",
+            utm_campaign: "",
+            lines: [
+              {
+                key: "l1",
+                title: "Desk set",
+                variant_title: "",
+                sku: "",
+                quantity: 1,
+                price: "3200.00",
+                total_discount: "0.00",
+                value: "3200.00",
+              },
+            ],
+            transactions: [],
+            recognition: null,
+          },
+        };
+      if (path === verifyPath && method === "POST")
+        return { status: 201, body: { verification: record(), created: true } };
+      if (path === `/api/v1/crm/sales/${SHOPIFY_KEY}/`)
+        return {
+          status: 200,
+          body: detail(
+            financial({
+              financial_class: "confirmed",
+              payment_method: "manual",
+              payment_status: "pending",
+              collection_verification: verificationState({
+                basis: "closed_store_manual_payment",
+                max_amount: 3200,
+              }),
+            }),
+            shopifySale,
+          ),
+        };
+      return undefined;
+    });
+    renderApp("/channels/shopify-history?tab=orders&payment_status=pending");
+    const table = await screen.findByTestId("history-orders-table");
+    await user.click(within(table).getByRole("link", { name: "#1158" }));
+    const drawer = await screen.findByTestId("drill-drawer");
+    // The store's own record and the CRM verification are shown apart, in the same panel.
+    expect(await within(drawer).findByTestId("history-order-store-record")).toHaveTextContent(
+      "Payment pending",
+    );
+    const section = await within(drawer).findByTestId("collection-verification");
+    // The payment method is read on the store record; the CRM section does not repeat it.
+    expect(within(drawer).getByTestId("history-order-store-record")).toHaveTextContent(
+      "Manual payment",
+    );
+    expect(within(drawer).getByTestId("order-financial")).not.toHaveTextContent("Manual payment");
+    expect(posts(calls)).toEqual([]);
+    await user.click(within(section).getByRole("button", { name: "Confirm payment received" }));
+    const form = within(section).getByTestId("verification-form");
+    await user.selectOptions(within(form).getByLabelText("Received by"), "u-7");
+    await user.type(within(form).getByLabelText("Payment evidence reference"), "Transfer T-88");
+    await user.click(within(form).getByRole("button", { name: "Review" }));
+    await user.click(within(form).getByRole("button", { name: "Confirm" }));
+    expect(await within(drawer).findByTestId("verification-saved")).toBeInTheDocument();
+    expect(decodeURIComponent(posts(calls)[0]!.url.pathname)).toBe(verifyPath);
+    // The filtered list is still there behind the panel and is refreshed.
+    expect(screen.getByTestId("history-orders-table")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => decodeURIComponent(c.url.pathname) === `${HISTORY}/orders/`).length,
+      ).toBeGreaterThan(1),
+    );
+  });
+
+  it("explains that a trading store's manual payment has no approved verification", async () => {
+    mockSale(
+      financial({
+        financial_class: "confirmed",
+        payment_method: "manual",
+        collection_verification: verificationState({
+          applies: false,
+          eligible: false,
+          reason: "manual_payment_not_verifiable",
+          max_amount: null,
+        }),
+      }),
+    );
+    renderApp(`/crm/sales/${encodeURIComponent(SHOPIFY_KEY)}`);
+    expect(await screen.findByTestId("manual-not-verifiable")).toHaveTextContent(
+      "no approved way to verify it",
+    );
+    expect(screen.getByTestId("order-financial")).toHaveTextContent("Manual payment");
+    expect(screen.queryByTestId("collection-verification")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Confirm cash collection/ }),
+    ).not.toBeInTheDocument();
+  });
+});

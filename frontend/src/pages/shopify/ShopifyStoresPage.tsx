@@ -77,6 +77,7 @@ import {
   useShopifyLabel,
   useStoreName,
 } from "../../features/shopify/components";
+import { RecordLink } from "../../features/crm/drill";
 
 const TABS = ["stores", "events", "privacy", "identity"] as const;
 type Tab = (typeof TABS)[number];
@@ -1177,13 +1178,13 @@ function IdentityChanges() {
                     </td>
                     <td>
                       {change.customer_id ? (
-                        <Link
-                          to={`/crm/customers/${change.customer_id}`}
+                        <RecordLink
+                          to={{ kind: "customer", id: change.customer_id }}
                           className="font-medium text-walnut underline"
-                          data-testid={`identity-customer-${change.id}`}
+                          testId={`identity-customer-${change.id}`}
                         >
                           {change.customer_name || t("shopify.identity.customer")}
-                        </Link>
+                        </RecordLink>
                       ) : (
                         change.customer_name || "—"
                       )}

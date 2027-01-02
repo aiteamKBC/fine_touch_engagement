@@ -13,7 +13,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { CalendarClock, PhoneMissed } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 
 import {
   Badge,
@@ -49,6 +49,7 @@ import {
   toBusinessInput,
 } from "../../lib/format";
 import { WorkHandoverSupervision } from "../crm/WorkHandover";
+import { RecordLink } from "../../features/crm/drill";
 
 const PAGE_SIZE = 25;
 const CALLBACK_STATES = ["active", "open", "reserved"] as const;
@@ -237,9 +238,7 @@ function FollowUpRow({
         <td>
           <div className="flex flex-wrap items-center gap-2">
             {row.customer_id ? (
-              <Link className="ui-link" to={`/crm/customers/${row.customer_id}`}>
-                {name}
-              </Link>
+              <RecordLink to={{ kind: "customer", id: row.customer_id }}>{name}</RecordLink>
             ) : (
               <span>{name}</span>
             )}

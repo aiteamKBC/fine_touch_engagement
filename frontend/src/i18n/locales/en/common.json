@@ -327,7 +327,7 @@
     "label": "Main navigation",
     "users": "Employees",
     "audit": "Audit log",
-    "agent": "Agent workspace",
+    "agent": "Call workspace",
     "account": "My account",
     "skipToContent": "Skip to main content",
     "section": "Workspace",
@@ -348,13 +348,12 @@
     "groups": {
       "work": "My work",
       "customers": "Customers",
-      "sales": "Sales",
-      "social": "Conversations and social media",
-      "commerce": "Online stores",
+      "sales": "Sales operations",
       "finance": "Finance",
       "products": "Products",
       "management": "Management and reports",
-      "administration": "Administration"
+      "administration": "System administration",
+      "digital": "Digital channels"
     }
   },
   "account": {
@@ -607,7 +606,9 @@
         "event_reprocessed": "Shopify update processed again",
         "sync_started": "Shopify synchronisation started",
         "privacy_request_completed": "Shopify privacy request completed",
-        "checkout_follow_up": "Follow-up created from an abandoned checkout"
+        "checkout_follow_up": "Follow-up created from an abandoned checkout",
+        "checkout_follow_up_assigned": "Follow-up of an abandoned checkout scheduled",
+        "checkout_follow_up_reassigned": "Follow-up of an abandoned checkout reassigned"
       }
     },
     "subtitle": "A read-only record of sign-in and account events.",
@@ -1358,7 +1359,7 @@
       "customers": "Customers",
       "products": "Products",
       "catalogue": "Master catalogue",
-      "sales": "Sales",
+      "sales": "Sales records",
       "payments": "Payments",
       "reports": "Reports",
       "quotes": "Website quote requests",
@@ -1369,7 +1370,9 @@
       "label": "Data source",
       "all": "All sources",
       "websites": "All online stores",
-      "direct": "Direct sales"
+      "direct": "Direct sales",
+      "search": "Search sources",
+      "noResults": "No matching source"
     },
     "source": {
       "all": "All sales",
@@ -1458,7 +1461,7 @@
       "awaitingCollection": "Completed orders awaiting collection",
       "awaitingCollectionDetail": "Delivered or completed orders with an amount still due",
       "toVerify": "Recorded payments to verify",
-      "toVerifyDetail": "Payments the website recorded as received without gateway confirmation",
+      "toVerifyDetail": "Payments recorded as received without gateway or staff confirmation",
       "refundReview": "Returned orders for refund review",
       "refundReviewDetail": "Returned orders with money recorded as received and no refund recorded",
       "openQuotes": "Open website quote requests",
@@ -1685,7 +1688,8 @@
       "wallet_orange": "Orange Cash wallet",
       "card": "Card",
       "instapay": "InstaPay",
-      "unknown": "Not recorded"
+      "unknown": "Not recorded",
+      "manual": "Manual payment"
     },
     "saleEvent": {
       "placed": "Order placed",
@@ -1703,7 +1707,7 @@
       "refunded": "Refunded"
     },
     "sales": {
-      "subtitle": "Orders from both sales channels together with the historical sales records.",
+      "subtitle": "Every sale in one financial record: Kent WNL, Kent Fine Touch, Shopify stores (including the former store's history), direct sales and the historical sales register.",
       "search": "Search by reference or customer",
       "noCustomer": "Not linked to a customer",
       "order": "Order {{reference}}",
@@ -1745,14 +1749,15 @@
       "orderTotalDue": "Order total due (no payment record)",
       "details": "Payment details",
       "open": "Open payment details",
-      "needsVerification": "Recorded as received on the website without verification evidence. Verify it before relying on it.",
+      "needsVerification": "Check that this money was received before relying on it.",
       "removedAtSource": "This payment record was removed from the website. It is kept here with its last recorded details. Removal does not reverse the payment.",
       "evidence": "Evidence",
       "evidenceText": {
         "gateway_verified": "Confirmed by the payment gateway.",
         "historical_ledger": "Recorded in the historical sales records.",
-        "recorded_unverified": "Recorded on the website; not verified.",
-        "historical_settlement": "Treated as paid for the historical baseline by owner approval. The original payment status is kept; no payment transaction or receipt was recorded."
+        "recorded_unverified": "Recorded as paid; not verified.",
+        "historical_settlement": "Treated as paid for the historical baseline by owner approval. The original payment status is kept; no payment transaction or receipt was recorded.",
+        "historical_acceptance": "A successful payment recorded in the closed Shopify store's own records, accepted by owner approval. Not verified by a payment gateway or by staff."
       },
       "noEvidence": "No collection evidence for this record.",
       "refundConfirmed": "Confirmed refund",
@@ -1781,7 +1786,16 @@
       "excludedTests": "{{count}} acceptance-test records are removed from the figures.",
       "drillHint": "Select a figure to see the orders behind it.",
       "undated": "Records without a sale date: {{count}}.",
-      "undatedExcluded": "Records without a sale date, not included in the selected period: {{count}}."
+      "undatedExcluded": "Records without a sale date, not included in the selected period: {{count}}.",
+      "shopifyTitle": "Shopify store details",
+      "shopifyScope": {
+        "title": "How to read the Shopify figures",
+        "confirmed": "Confirmed sales are orders whose delivery the carrier confirmed. For a former store they are its owner-approved historical sales: no delivery confirmation or payment verification was added.",
+        "collectedOnSales": "Recorded collections from confirmed sales:",
+        "grossCollections": "Gross recorded collections cover every payment the store recorded in the period, including payments on orders that are not counted as sales, so they can be higher than the collections from confirmed sales.",
+        "receivables": "Outstanding receivables are the amounts still due on confirmed sales only.",
+        "verification": "Recorded payments are not verified collections: only amounts confirmed by the payment provider or verified by staff are verified."
+      }
     },
     "products": {
       "subtitle": "Products of both sales channels with prices, availability and images.",
@@ -2081,7 +2095,7 @@
       "refund_amount_missing": "some refund amounts are not recorded",
       "returned_without_refund_record": "returned orders without a refund record",
       "historical_returns_unverified": "historical returns without refund evidence",
-      "includes_unverified_records": "includes payments recorded by the website without verification"
+      "includes_unverified_records": "includes payments recorded without verification"
     },
     "financeNotes": {
       "title": "Not included or not verifiable",
@@ -2142,9 +2156,10 @@
     "collectionBasis": {
       "gateway_verified": "Verified by the payment gateway",
       "historical_ledger": "Historical sales record",
-      "recorded_unverified": "Not verified (recorded only)",
+      "recorded_unverified": "Not verified",
       "staff_verified": "Cash collection verified by staff",
-      "historical_settlement": "Historical balance settled (owner-approved)"
+      "historical_settlement": "Historical balance settled (owner-approved)",
+      "historical_acceptance": "Accepted from the closed store's records (owner-approved)"
     },
     "refundStatus": {
       "none": "No refund",
@@ -2170,10 +2185,11 @@
       "verifiedCollected": "Verified collection",
       "outstanding": "Outstanding",
       "refunded": "Refunded",
-      "needsVerification": "The website recorded a payment for this order without verification. Check it before relying on it.",
+      "needsVerification": "Recorded as paid; the collection has not been confirmed in the CRM yet.",
       "suspectedNote": "This order may be a test record and is pending a decision.",
       "actions": "Actions",
-      "noAction": "No payment action applies to this order."
+      "noAction": "No payment action applies to this order.",
+      "manualNotVerifiable": "The store recorded this as a manual payment. There is no approved way to verify it in the CRM, so it stays recorded, not verified."
     },
     "financialAction": {
       "confirm_delivery_and_collection": "Confirm delivery and collection",
@@ -2531,7 +2547,7 @@
     },
     "verification": {
       "title": "Cash collection verification",
-      "explain": "Confirms that the cash of this cash-on-delivery order was physically received. It is kept in the CRM as a permanent record; the website's order and payment records do not change.",
+      "explain": "Confirm only after the cash has actually been received. The confirmation is kept permanently in the CRM; the website's order and payment records do not change.",
       "confirm": "Confirm cash collection",
       "status": "Collection verification",
       "byStaff": "Verified by staff:",
@@ -2567,7 +2583,8 @@
         "online_payment_verified_automatically": "Online payments are verified only by payment gateway evidence, never by staff. Without that evidence the payment stays not verified.",
         "order_not_eligible": "Cancelled or unclassified orders cannot receive a collection verification.",
         "order_amount_missing": "The order amount is not recorded, so the collection cannot be verified.",
-        "fully_verified": "The full order amount is already verified."
+        "fully_verified": "The full order amount is already verified.",
+        "manual_payment_not_verifiable": "This manual payment was recorded by a store that is still trading. There is no approved way to verify it in the CRM, so it stays recorded, not verified."
       },
       "errors": {
         "exceeds_unverified_amount": "The amount exceeds what is not yet verified for this order.",
@@ -2580,6 +2597,23 @@
         "reason_required": "Enter the reason for the correction.",
         "too_long": "This text is too long.",
         "max_length": "This text is too long."
+      },
+      "manual": {
+        "title": "Payment verification",
+        "confirm": "Confirm payment received",
+        "explain": "Confirm only with actual evidence that the money was received, such as a bank transfer or a receipt. The imported order and its payment records do not change, and the order is not marked delivered.",
+        "amount": "Amount received",
+        "collectedAt": "Received on",
+        "collectedAtCairo": "Payment date and time (Cairo time)",
+        "collectedBy": "Received by",
+        "collectionAgent": "Someone else (not an employee)",
+        "collectorName": "Recipient's name",
+        "reference": "Payment evidence reference",
+        "confirmText": "Confirm that the payment was received on {{date}} (evidence reference {{reference}}) for",
+        "websiteUnchanged": "The imported order and payment records, including the original payment method, will not change. This confirmation cannot be deleted; it can only be corrected with a reason.",
+        "saved": "The payment was verified. The figures have been updated.",
+        "replaceWithCorrected": "Record the corrected payment now",
+        "confirmReplace": "Mark the earlier verification as corrected and record the corrected payment of"
       }
     },
     "quoteAssignment": {
@@ -3081,7 +3115,7 @@
   "orders": {
     "changedElsewhere": "This record was changed by someone else. Reload the page to see the latest version, then try again.",
     "nav": {
-      "orders": "Orders",
+      "orders": "Direct orders",
       "quotations": "Quotations",
       "reservations": "Reservations",
       "cases": "Service cases"
@@ -3123,8 +3157,7 @@
       "open": "Open",
       "active": "Active",
       "selectedStatuses": "Selected statuses",
-      "selectedEmployee": "Selected employee",
-      "responsibleEmployee": "Employee"
+      "selectedEmployee": "Selected employee"
     },
     "form": {
       "customer": "Customer",
@@ -3805,7 +3838,7 @@
     "finance": {
       "title": "Finance",
       "native": "Direct sales payments to verify",
-      "website": "Website payments awaiting verification",
+      "website": "Online store payments awaiting verification",
       "refunds": "Refunds in progress",
       "ownHint": "Payments you recorded are not counted here (another employee must verify them): {{count}}"
     },
@@ -3843,7 +3876,7 @@
     "subtitleOwn": "Payments you recorded that another employee still has to verify.",
     "tabs": {
       "payments": "Direct sales payments",
-      "website": "Website payments",
+      "website": "Online store payments",
       "refunds": "Refunds"
     },
     "totals": {
@@ -3877,8 +3910,8 @@
     "verifyNote": "Note (optional)",
     "recordedByYou": "Recorded by you",
     "awaiting": "Awaiting verification",
-    "websiteHint": "Website payments recorded as received without verification. Cash on delivery is verified from the order's payment panel; online payments are verified only by the payment provider.",
-    "emptyWebsite": "No website payments are awaiting verification.",
+    "websiteHint": "Payments that a website or Shopify store recorded as received, including the history of the former store, without verification. Cash on delivery is verified from the order's payment panel; online payments are verified only by the payment provider; manual payments of the former store are verified on the order with payment evidence, and manual payments of other stores have no approved verification method.",
+    "emptyWebsite": "No online store payments are awaiting verification.",
     "openOrder": "Open order",
     "noAmount": "Order total due",
     "cashOnDelivery": "Cash on delivery",
@@ -3889,7 +3922,10 @@
     "allOpenRefunds": "All open refunds",
     "refundHint": "Refunds are processed on the order. Only cash that was verified can be refunded.",
     "emptyRefunds": "No refunds are in progress.",
-    "processOnOrder": "Open order"
+    "processOnOrder": "Open order",
+    "manualPayment": "Manual payment",
+    "manualNotVerifiable": "Recorded by the store; no approved verification method",
+    "verifyManual": "Open the order and verify the payment with its evidence"
   },
   "team": {
     "title": "Team workload",
@@ -4777,7 +4813,7 @@
     },
     "checkouts": {
       "title": "Abandoned checkouts",
-      "subtitle": "Checkouts started on the Shopify stores and not completed.",
+      "subtitle": "Checkouts started and not completed, from every source that provides them.",
       "manualHint": "Abandoned checkouts are never followed up automatically. A follow-up is created only when you choose one and assign it to an employee.",
       "store": "Store",
       "allStores": "All stores",
@@ -4788,16 +4824,41 @@
       "empty": "No abandoned checkouts match these filters.",
       "followedUp": "Followed up",
       "createFollowUp": "Create follow-up",
-      "followUpTitle": "Create a follow-up",
-      "followUpHint": "An opportunity is opened for the chosen employee, who contacts the customer about this checkout.",
+      "followUpHint": "The employee finds this follow-up in their follow-up list at the chosen time and contacts the customer. Nobody is contacted automatically.",
       "owner": "Responsible employee",
       "chooseOwner": "Choose an employee",
-      "followUpCreated": "The follow-up was created and assigned."
+      "sourcesHint": "Abandoned checkouts are available from Shopify stores only.",
+      "viewDetails": "View details",
+      "detail": {
+        "title": "Abandoned checkout details",
+        "reference": "Checkout reference",
+        "source": "Source",
+        "completedAt": "Completed on",
+        "customerTitle": "Customer and contact details",
+        "phone": "Phone",
+        "email": "Email",
+        "notLinked": "This checkout is not linked to a customer record. Customer records are linked through identity review, never from this page.",
+        "redacted": "The store removed this customer's personal details.",
+        "noItems": "No products were recorded for this checkout.",
+        "product": "Product",
+        "quantity": "Quantity",
+        "price": "Original price",
+        "total": "Checkout value",
+        "followUpTitle": "Follow-up",
+        "followUpDue": "Follow-up time",
+        "opportunity": "Opportunity",
+        "openOpportunity": "Open the opportunity",
+        "noFollowUp": "No follow-up has been created for this checkout.",
+        "notesTitle": "Internal notes",
+        "notesHint": "Notes are kept on the customer's record and are visible to colleagues who can see the customer.",
+        "notASale": "An abandoned checkout is not a sale and is not counted in sales figures.",
+        "confirmReassign": "Reassign follow-up"
+      }
     },
     "report": {
       "title": "Shopify report",
       "subtitle": "Orders, confirmed sales, collections and abandoned checkouts of the Shopify stores.",
-      "hint": "A sale is confirmed when the carrier confirms delivery. Collections are shown by evidence: confirmed by the payment provider or verified by staff.",
+      "hint": "A sale is confirmed when the carrier confirms delivery; for a former store, its owner-approved historical sales are confirmed sales, without delivery confirmation. Payments are shown as recorded by the store; only those confirmed by the payment provider or verified by staff are verified.",
       "store": "Store",
       "allStores": "All stores",
       "empty": "No Shopify figures for this selection.",
@@ -4805,13 +4866,13 @@
       "paymentsTitle": "Collections and refunds",
       "checkoutsTitle": "Abandoned checkouts",
       "orders": "Orders",
-      "confirmedSales": "Confirmed sales (delivered)",
+      "confirmedSales": "Confirmed sales",
       "confirmedSalesValue": "Confirmed sales value",
       "openOrders": "Open orders",
       "customers": "Customers",
       "cancelledOrders": "Cancelled orders",
       "returnedOrders": "Returned orders",
-      "collected": "Collected",
+      "collected": "Recorded payments (all orders)",
       "gatewayVerified": "Confirmed by the payment provider",
       "staffVerified": "Verified by staff",
       "paymentsToVerify": "Payments to verify",
@@ -4827,7 +4888,8 @@
         "source": "Source",
         "medium": "Medium",
         "campaign": "Campaign"
-      }
+      },
+      "collectedDetail": "As recorded by the store; not verified"
     },
     "customer360": {
       "title": "Abandoned checkouts",
@@ -4842,7 +4904,8 @@
       "checkout_completed": "This checkout was completed and can no longer be followed up.",
       "event_not_reprocessable": "Only failed updates can be processed again.",
       "privacy_request_completed": "This request is already completed.",
-      "shopify_identity_change_reviewed": "This change has already been reviewed."
+      "shopify_identity_change_reviewed": "This change has already been reviewed.",
+      "checkout_already_followed_up": "This checkout already has a follow-up. Refresh to see it."
     },
     "syncReasons": {
       "activation_not_approved": "The Shopify connection has not been approved for use yet.",
@@ -4907,5 +4970,252 @@
       "crm_updated": "CRM details updated",
       "no_change": "CRM details kept"
     }
+  },
+  "channels": {
+    "nav": {
+      "overview": "Channel overview",
+      "inbox": "Unified inbox",
+      "advertising": "Advertising & leads",
+      "shopifyHistory": "Shopify — Historical data",
+      "channelAdmin": "Messaging channels setup",
+      "storeAdmin": "Online store connections"
+    },
+    "platform": {
+      "whatsapp": "WhatsApp",
+      "facebook": "Facebook",
+      "instagram": "Instagram"
+    },
+    "platformText": {
+      "whatsapp": "WhatsApp conversations with customers, handled in the unified inbox.",
+      "facebook": "Facebook Messenger conversations and page comments, handled in the unified inbox.",
+      "instagram": "Instagram direct messages and comments, handled in the unified inbox."
+    },
+    "state": {
+      "connected": "Connected",
+      "not_active": "Not active",
+      "not_connected": "Not connected"
+    },
+    "overview": {
+      "title": "Channel overview",
+      "subtitle": "Messaging platforms, advertising and leads, and the history of the former online store in one place.",
+      "inboxText": "Reply to customers from every connected platform.",
+      "performance": "Response performance",
+      "performanceText": "Message volumes, response times and each employee's results.",
+      "advertisingText": "Lead forms, campaigns and the sales they brought.",
+      "connectedText": "Receiving messages.",
+      "notConnectedText": "No account is connected yet; no messages are received.",
+      "openHistory": "Open the historical data"
+    },
+    "figures": {
+      "open": "Open",
+      "awaiting": "Awaiting reply",
+      "total": "All conversations",
+      "lastMessage": "Last message"
+    },
+    "connection": "Connection",
+    "replies": {
+      "available": "Replies can be sent.",
+      "unavailable": "Replies cannot be sent yet."
+    },
+    "connectedLong": "An account is connected: new messages arrive in the unified inbox.",
+    "notConnectedLong": "No account is connected. No messages are received and no figures are shown until the connection is set up and approved.",
+    "manageConnection": "Connection settings",
+    "conversationsTitle": "Conversations",
+    "conversationsText": "Open the conversations of this platform in the unified inbox.",
+    "openInInbox": "Open in the unified inbox",
+    "advertisingText": "Lead forms and campaign results of this platform.",
+    "openAdvertising": "Open advertising & leads",
+    "footnote": "Figures cover only the conversations you are allowed to see."
+  },
+  "shopifyHistory": {
+    "title": "Shopify — Historical data",
+    "subtitle": "Orders, customers, products and payments kept from the former Shopify store.",
+    "closedStore": "Former store — history only",
+    "importedOn": "Imported on",
+    "heldOrders": "{{count}} orders awaiting review",
+    "noData": "The history of the former online store has not been imported yet.",
+    "none": "No records match these filters.",
+    "tabs": {
+      "overview": "Overview",
+      "orders": "Orders",
+      "customers": "Customers",
+      "products": "Products",
+      "payments": "Payments",
+      "checkouts": "Abandoned checkouts",
+      "discounts": "Discounts"
+    },
+    "columns": {
+      "order": "Order",
+      "date": "Date",
+      "customer": "Customer",
+      "businessStatus": "Sale status",
+      "paymentStatus": "Payment",
+      "fulfilment": "Fulfilment",
+      "total": "Total",
+      "outstanding": "Outstanding",
+      "status": "Status",
+      "orders": "Orders",
+      "value": "Value",
+      "product": "Product",
+      "products": "Products",
+      "quantity": "Quantity",
+      "price": "Price",
+      "kind": "Type",
+      "gateway": "Method",
+      "amount": "Amount",
+      "phone": "Phone",
+      "lastOrder": "Last order"
+    },
+    "class": {
+      "recognised": "Sale (approved historical)",
+      "confirmed": "Confirmed sale",
+      "open": "Not completed",
+      "cancelled": "Cancelled",
+      "returned": "Returned",
+      "not_paid": "Not paid",
+      "unclassified": "Unclassified",
+      "not_imported": "Not in the figures"
+    },
+    "paymentStatus": {
+      "paid": "Paid",
+      "pending": "Payment pending",
+      "voided": "Voided",
+      "refunded": "Refunded",
+      "partially_refunded": "Partly refunded",
+      "authorized": "Authorised",
+      "unknown": "Unknown"
+    },
+    "fulfilment": {
+      "fulfilled": "Fulfilled",
+      "partial": "Partly fulfilled",
+      "unfulfilled": "Not fulfilled"
+    },
+    "paymentMethod": {
+      "cod": "Cash on delivery",
+      "manual": "Manual payment",
+      "none": "Not recorded"
+    },
+    "transactionKind": {
+      "sale": "Payment",
+      "capture": "Payment",
+      "refund": "Refund",
+      "void": "Cancellation"
+    },
+    "transactionStatus": {
+      "success": "Succeeded",
+      "pending": "Pending",
+      "failure": "Failed",
+      "error": "Failed"
+    },
+    "gateway": {
+      "Cash on Delivery (COD)": "Cash on delivery",
+      "manual": "Manual payment",
+      "none": "—"
+    },
+    "productStatus": {
+      "active": "Active",
+      "draft": "Draft",
+      "archived": "Archived",
+      "unlisted": "Unlisted"
+    },
+    "discountStatus": {
+      "active": "Active",
+      "expired": "Expired",
+      "scheduled": "Scheduled"
+    },
+    "overview": {
+      "hint": "Sales of the former store are counted once, with the same rules as the main dashboard: fulfilled orders that were not cancelled are approved historical sales; unpaid amounts stay outstanding.",
+      "empty": "No orders in this period.",
+      "recognisedSales": "Historical sales",
+      "ordersCount": "{{count}} orders",
+      "totalOrders": "All orders",
+      "customers": "Customers with orders",
+      "buyers": "{{count}} buyers with a sale",
+      "averageSale": "Average sale",
+      "averageOrder": "Average order",
+      "collected": "Payments recorded (all orders)",
+      "collectedHint": "As recorded by the store, including orders not completed; not verified",
+      "outstanding": "Outstanding",
+      "openOrders": "Orders not completed",
+      "openOrdersHint": "Not fulfilled; not counted as sales",
+      "cancelled": "Cancelled orders",
+      "period": "Orders from {{from}} to {{to}}.",
+      "recognitionNote": "No delivery confirmation or payment verification was added to these records.",
+      "trendTitle": "Historical sales by month",
+      "trendHint": "Value of approved historical sales per month.",
+      "statusTitle": "Sale status",
+      "paymentTitle": "Payment status",
+      "fulfilmentTitle": "Fulfilment",
+      "topProducts": "Best-selling products",
+      "units": "{{count}} units",
+      "discountsTitle": "Discounts",
+      "discountsSummary": "{{count}} orders with a discount, total",
+      "checkoutsTitle": "Abandoned checkouts",
+      "checkoutsSummary": "{{count}} abandoned checkouts, value",
+      "campaignsTitle": "Campaigns",
+      "campaignsEmpty": "The store's exports carry no campaign information.",
+      "trendBar": "{{month}}: {{value}} from {{sales}} sales ({{orders}} orders)"
+    },
+    "orders": {
+      "search": "Search by order, name, phone or e-mail",
+      "recognition": "Historical sale",
+      "recognisedOnly": "Approved historical sales",
+      "notRecognised": "Other orders",
+      "back": "Back to the orders"
+    },
+    "detail": {
+      "discounts": "Discounts",
+      "shipping": "Shipping",
+      "paymentMethod": "Payment method",
+      "city": "City",
+      "cancelledOn": "Cancelled on",
+      "openSale": "Open the sale in the CRM",
+      "recognised": "Counted as an approved historical sale; the store's delivery and payment records are unchanged.",
+      "lines": "Products",
+      "transactions": "Payments",
+      "noTransactions": "No payment was recorded for this order.",
+      "title": "Historical order",
+      "storeRecord": "As recorded by the store"
+    },
+    "customers": {
+      "search": "Search by name, phone or e-mail",
+      "crm": "CRM customer",
+      "linked": "Linked to a CRM customer",
+      "notLinked": "Awaiting identity review",
+      "open": "Open customer",
+      "inReview": "Awaiting identity review",
+      "hint": "Store customers with a phone number are linked to one CRM customer; the others wait for identity review, so no duplicate customer is created."
+    },
+    "products": {
+      "search": "Search by product name",
+      "status": "Status in the store",
+      "historicalPrice": "Historical price",
+      "sold": "Units sold",
+      "soldValue": "Sales value",
+      "stock": "Last stock",
+      "variantsImages": "{{variants}} variants · {{images}} images kept",
+      "hint": "Prices, stock and status as they were in the former store. They never change the current catalogue."
+    },
+    "payments": {
+      "hint": "Payments as recorded by the store (mostly cash on delivery). They are not verified collections."
+    },
+    "checkouts": {
+      "hint": "Kept as historical lead evidence; no follow-up or message is sent automatically.",
+      "abandoned": "Abandoned",
+      "recovered": "Completed",
+      "openWorkspace": "Open in abandoned checkouts"
+    },
+    "discounts": {
+      "title": "Discount codes",
+      "code": "Code",
+      "value": "Value",
+      "validity": "Valid",
+      "timesUsed": "Times used (store)",
+      "hint": "Discount codes of the former store, kept as history. They are not active anywhere.",
+      "usedOnOrders": "Codes used on orders",
+      "usedOnOrdersHint": "Codes found on orders but not in the discounts export.",
+      "orderDiscounts": "Discounts on those orders"
+    },
+    "acceptedPayment": "Accepted from store records"
   }
 }

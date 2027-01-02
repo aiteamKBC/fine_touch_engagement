@@ -10,6 +10,12 @@
  * Staff cash verification (D-A) is recorded in the CRM and shown in its own section
  * (CollectionVerification.tsx). A cash refund needs a verified collection (D-D): when it is the
  * only thing missing, the screen says so instead of hiding the action.
+ *
+ * Shopify orders (B049) are inbound only: nothing is ever sent to a Shopify store, and a closed
+ * store keeps its records as imported. The website hand-off actions therefore never apply to them
+ * and are not shown (2027-01-01); their cash-on-delivery money is verified in the staff
+ * verification section, and a manual store payment is explained as having no approved
+ * verification method.
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, CircleAlert } from "lucide-react";
@@ -34,6 +40,7 @@ const BASIS_TONES: Record<string, "green" | "sky" | "amber"> = {
   staff_verified: "green",
   historical_ledger: "sky",
   historical_settlement: "sky",
+  historical_acceptance: "sky",
   recorded_unverified: "amber",
 };
 
@@ -64,19 +71,35 @@ export function OrderFinancial({
   saleKey,
   financial,
   methodLabel,
+  orderFactsShown = false,
 }: {
   saleKey: string;
   financial: FinancialSummary;
   methodLabel: (method: string | null | undefined) => string;
+  /** The order amount, statuses and payment method are already shown next to this card. */
+  orderFactsShown?: boolean;
 }) {
   const { t } = useTranslation();
   const currency = financial.currency;
   const [open, setOpen] = useState<FinancialActionName | null>(null);
-  const actions = financial.actions;
+  // Shopify orders are never changed from the CRM (inbound only): no website hand-off actions.
+  const shopify = saleKey.startsWith("shopify:");
+  const actions = shopify ? null : financial.actions;
   const eligible = actions ? FINANCIAL_ACTIONS.filter((name) => actions[name]?.eligible) : [];
   // D-D: a cash refund waits for a verified collection; say so rather than hide the reason.
   const refundWaits = actions?.confirm_manual_refund?.reason === "collection_not_verified";
   const verification = financial.collection_verification;
+  // Presentation only (2027-01-01 cleanup): each fact is shown once. "Recorded only" is already
+  // said by the verification status beside the verified amount, and a refund row appears only
+  // when there is something to say about refunds.
+  const basisShown =
+    financial.collection_basis !== "recorded_unverified" || !financial.verification_status;
+  const verified = financial.verified_collected_amount;
+  const staffOnlyPart =
+    (financial.staff_verified_amount ?? 0) > 0 &&
+    (financial.staff_verified_amount ?? 0) !== (verified ?? 0);
+  const partlyVerified = (verified ?? 0) > 0 && (financial.unverified_amount ?? 0) > 0;
+  const refundShown = (financial.refunded_amount ?? 0) !== 0 || financial.refund_status !== "none";
   return (
     <Card title={t("crm.orderFinance.title")}>
       <div data-testid="order-financial">
@@ -84,20 +107,30 @@ export function OrderFinancial({
           <p className="mb-3 text-xs text-walnut">{t("crm.orderFinance.suspectedNote")}</p>
         )}
         <dl>
-          <Row label={t("crm.orderFinance.orderAmount")}>
-            <Money value={financial.order_amount} currency={currency} />
-          </Row>
-          <Row label={t("crm.orderFinance.orderStatus")}>
-            {financial.order_status ? <OrderStatusBadge status={financial.order_status} /> : "—"}
-          </Row>
-          <Row label={t("crm.columns.paymentMethod")}>{methodLabel(financial.payment_method)}</Row>
-          <Row label={t("crm.orderFinance.paymentStatus")}>
-            {financial.payment_status ? (
-              <PaymentStatusBadge status={financial.payment_status} />
-            ) : (
-              "—"
-            )}
-          </Row>
+          {!orderFactsShown && (
+            <>
+              <Row label={t("crm.orderFinance.orderAmount")}>
+                <Money value={financial.order_amount} currency={currency} />
+              </Row>
+              <Row label={t("crm.orderFinance.orderStatus")}>
+                {financial.order_status ? (
+                  <OrderStatusBadge status={financial.order_status} />
+                ) : (
+                  "—"
+                )}
+              </Row>
+              <Row label={t("crm.columns.paymentMethod")}>
+                {methodLabel(financial.payment_method)}
+              </Row>
+              <Row label={t("crm.orderFinance.paymentStatus")}>
+                {financial.payment_status ? (
+                  <PaymentStatusBadge status={financial.payment_status} />
+                ) : (
+                  "—"
+                )}
+              </Row>
+            </>
+          )}
           <Row label={t("crm.orderFinance.recordedPaid")}>
             <span className="flex flex-col items-end gap-1" data-testid="recorded-paid">
               {financial.recorded_paid_amount === null ? (
@@ -109,27 +142,27 @@ export function OrderFinancial({
               ) : (
                 <Money value={financial.recorded_paid_amount} currency={currency} />
               )}
-              <CollectionBasisBadge basis={financial.collection_basis} />
+              {basisShown && <CollectionBasisBadge basis={financial.collection_basis} />}
             </span>
           </Row>
-          {financial.verified_collected_amount !== null && (
+          {(verified !== null || financial.verification_status) && (
             <Row label={t("crm.orderFinance.verifiedCollected")}>
-              <span data-testid="verified-collected">
-                <Money value={financial.verified_collected_amount} currency={currency} />
-              </span>
-            </Row>
-          )}
-          {financial.verification_status && (
-            <Row label={t("crm.verification.status")}>
               <span className="flex flex-col items-end gap-1">
-                <VerificationStatusBadge status={financial.verification_status} />
-                {(financial.staff_verified_amount ?? 0) > 0 && (
+                <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                  {verified !== null && (
+                    <span data-testid="verified-collected">
+                      <Money value={verified} currency={currency} />
+                    </span>
+                  )}
+                  <VerificationStatusBadge status={financial.verification_status} />
+                </span>
+                {staffOnlyPart && (
                   <span className="text-xs text-fg-muted" data-testid="staff-verified">
                     {t("crm.verification.byStaff")}{" "}
                     <Money value={financial.staff_verified_amount} currency={currency} />
                   </span>
                 )}
-                {(financial.unverified_amount ?? 0) > 0 && (
+                {partlyVerified && (
                   <span className="text-xs text-gold" data-testid="unverified-amount">
                     {t("crm.verification.unverified")}{" "}
                     <Money value={financial.unverified_amount} currency={currency} />
@@ -147,23 +180,25 @@ export function OrderFinancial({
               )}
             </span>
           </Row>
-          <Row label={t("crm.orderFinance.refunded")}>
-            <span className="flex flex-col items-end gap-1" data-testid="refund-status">
-              <Money value={financial.refunded_amount} currency={currency} />
-              <span
-                className={
-                  financial.refund_status === "review_needed" ||
-                  financial.refund_status === "amount_missing"
-                    ? "text-xs text-gold"
-                    : "text-xs text-fg-muted"
-                }
-              >
-                {t(`crm.refundStatus.${financial.refund_status}`, {
-                  defaultValue: unrecognised(t, financial.refund_status),
-                })}
+          {refundShown && (
+            <Row label={t("crm.orderFinance.refunded")}>
+              <span className="flex flex-col items-end gap-1" data-testid="refund-status">
+                <Money value={financial.refunded_amount} currency={currency} />
+                <span
+                  className={
+                    financial.refund_status === "review_needed" ||
+                    financial.refund_status === "amount_missing"
+                      ? "text-xs text-gold"
+                      : "text-xs text-fg-muted"
+                  }
+                >
+                  {t(`crm.refundStatus.${financial.refund_status}`, {
+                    defaultValue: unrecognised(t, financial.refund_status),
+                  })}
+                </span>
               </span>
-            </span>
-          </Row>
+            </Row>
+          )}
         </dl>
         {financial.payments_to_verify > 0 && (
           <p className="mt-3 text-xs text-gold" data-testid="needs-verification">
@@ -176,6 +211,15 @@ export function OrderFinancial({
             <Money value={financial.verified_not_recorded_amount} currency={currency} />
           </p>
         )}
+        {shopify &&
+          financial.payments_to_verify > 0 &&
+          verification &&
+          !verification.applies &&
+          (financial.payment_method ?? "").trim().toLowerCase() === "manual" && (
+            <p className="mt-3 text-xs text-fg-muted" data-testid="manual-not-verifiable">
+              {t("crm.orderFinance.manualNotVerifiable")}
+            </p>
+          )}
         {verification && (
           <CollectionVerificationSection
             saleKey={saleKey}
@@ -289,6 +333,9 @@ function ActionForm({
       await queryClient.invalidateQueries({ queryKey: ["crm", "sale", saleKey] });
       await queryClient.invalidateQueries({ queryKey: ["crm", "dashboard"] });
       await queryClient.invalidateQueries({ queryKey: ["crm", "drill"] });
+      await queryClient.invalidateQueries({ queryKey: ["crm", "sales"] });
+      await queryClient.invalidateQueries({ queryKey: ["crm", "payments"] });
+      await queryClient.invalidateQueries({ queryKey: ["work"] });
     },
   });
   const done = submit.isSuccess;

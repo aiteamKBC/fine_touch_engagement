@@ -202,11 +202,12 @@ LIFECYCLE_REASON_CREATED = "created"
 
 
 # --- Customer merge and communication platforms (B042 / T030, crm.0010) ------------------------
-# Communication-platform registry seed (code, kind, name_ar, name_en, sort_order).
+# Communication-platform registry seed (code, kind, name_ar, name_en, sort_order). Platform names
+# are English in both languages (owner decision 2027-01-01, crm.0012).
 COMMUNICATION_PLATFORMS = (
-    ("whatsapp", KIND_COMMUNICATION, "واتساب", "WhatsApp", 60),
-    ("facebook", KIND_COMMUNICATION, "فيسبوك", "Facebook", 61),
-    ("instagram", KIND_COMMUNICATION, "إنستغرام", "Instagram", 62),
+    ("whatsapp", KIND_COMMUNICATION, "WhatsApp", "WhatsApp", 60),
+    ("facebook", KIND_COMMUNICATION, "Facebook", "Facebook", 61),
+    ("instagram", KIND_COMMUNICATION, "Instagram", "Instagram", 62),
     ("website_chat", KIND_COMMUNICATION, "المحادثة على الموقع", "Website chat", 63),
     ("telephony", KIND_COMMUNICATION, "الهاتف", "Telephone", 64),
 )

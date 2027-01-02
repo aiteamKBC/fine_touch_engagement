@@ -741,6 +741,146 @@ class SyncAndAdministrationTests(ShopifyCase):
             )
             self.assertEqual(cur.fetchone()[0], 1)
 
+    def test_checkout_workspace_details_and_scheduled_follow_up(self):
+        """Unified abandoned checkouts (2027-01-01): source filter, read-only details, optional
+        scheduled follow-up, reassignment with the owner the screen showed, no duplicates."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.audit.models import AuditEvent
+        from apps.leads.models import Opportunity
+
+        admin = make_user("shop-admin-w@example.com", SUPER_ADMIN)
+        agent = make_user("shop-agent-w1@example.com", AGENT)
+        other = make_user("shop-agent-w2@example.com", AGENT)
+        self.deliver(
+            self.alpha,
+            "customers/create",
+            {
+                "id": 702,
+                "first_name": "Sample",
+                "phone": "01000000032",
+                "updated_at": "2026-12-01T10:00:00Z",
+            },
+        )
+        for checkout_id, title in ((78, "Chair"), (79, "Sofa")):
+            self.deliver(
+                self.alpha,
+                "checkouts/create",
+                {
+                    "id": checkout_id,
+                    "customer": {"id": 702},
+                    "email": "visitor@example.invalid",
+                    "phone": "01000000032",
+                    "currency": "EGP",
+                    "total_price": "120.00",
+                    "line_items": [{"title": title, "quantity": 2, "price": "60.00"}],
+                    "abandoned_checkout_url": "https://example.invalid/recover",
+                    "created_at": "2026-12-01T09:00:00Z",
+                    "updated_at": "2026-12-01T10:00:00Z",
+                },
+            )
+        first, second = "alpha:78", "alpha:79"
+        client = APIClient()
+        client.force_authenticate(admin)
+
+        # Source filter: only Shopify provides abandoned checkouts.
+        listing = client.get("/api/v1/shopify/checkouts/", {"source": "shopify"}).json()
+        self.assertEqual((listing["count"], listing["sources"]), (2, ["shopify"]))
+        self.assertEqual(
+            client.get("/api/v1/shopify/checkouts/", {"source": "kent_wnl"}).json()["count"], 0
+        )
+        self.assertEqual(
+            client.get("/api/v1/shopify/checkouts/", {"source": "websites"}).json()["count"], 2
+        )
+        self.assertEqual(
+            client.get("/api/v1/shopify/checkouts/", {"source": "nowhere"}).status_code, 400
+        )
+
+        # Details: read only, no recovery link, nothing created or audited.
+        audits = AuditEvent.objects.count()
+        path = f"/api/v1/shopify/checkouts/{first}/"
+        client.force_authenticate(agent)
+        self.assertEqual(client.get(path).status_code, 403)
+        client.force_authenticate(admin)
+        detail = client.get(path).json()
+        self.assertEqual(detail["reference"], "78")
+        self.assertEqual(detail["contact_email"], "visitor@example.invalid")
+        self.assertEqual(detail["lines"][0]["price"], "60.00")
+        self.assertIsNone(detail["follow_up"])
+        self.assertTrue(detail["can_follow_up"])
+        self.assertIsNotNone(detail["customer_id"])
+        self.assertNotIn("recovery_url", detail)
+        self.assertEqual(AuditEvent.objects.count(), audits)
+        self.assertFalse(Opportunity.objects.filter(channel_id="shopify").exists())
+        self.assertEqual(client.get("/api/v1/shopify/checkouts/alpha:0/").status_code, 404)
+
+        # A scheduled follow-up for an employee who handles calls.
+        due = (timezone.now() + timedelta(days=1)).isoformat()
+        follow = f"/api/v1/shopify/checkouts/{first}/follow-up/"
+        created = client.post(follow, {"owner_id": str(agent.pk), "due_at": due}, format="json")
+        self.assertEqual(created.status_code, 201, created.content)
+        opportunity = Opportunity.objects.get(channel_reference=f"checkout:{first}")
+        self.assertEqual(opportunity.owner_id, agent.pk)
+        self.assertIsNotNone(opportunity.follow_up_due_at)
+        self.assertEqual(created.json()["follow_up"]["owner"]["id"], str(agent.pk))
+        actions = set(AuditEvent.objects.values_list("action", flat=True))
+        self.assertIn(v.AUDIT_CHECKOUT_FOLLOW_UP, actions)
+        self.assertIn(v.AUDIT_CHECKOUT_FOLLOW_UP_ASSIGNED, actions)
+
+        # A second "first" request is refused: no overwrite, no second opportunity.
+        again = client.post(follow, {"owner_id": str(other.pk), "due_at": due}, format="json")
+        self.assertEqual(again.status_code, 409)
+        self.assertEqual(again.json()["error"]["code"], "checkout_already_followed_up")
+
+        # Reassignment with the owner the screen showed; a stale screen is refused.
+        moved = client.post(
+            follow,
+            {"owner_id": str(other.pk), "due_at": due, "expected_owner_id": str(agent.pk)},
+            format="json",
+        )
+        self.assertEqual(moved.status_code, 200, moved.content)
+        opportunity.refresh_from_db()
+        self.assertEqual(opportunity.owner_id, other.pk)
+        self.assertTrue(
+            AuditEvent.objects.filter(action=v.AUDIT_CHECKOUT_FOLLOW_UP_REASSIGNED).exists()
+        )
+        stale = client.post(
+            follow,
+            {"owner_id": str(agent.pk), "due_at": due, "expected_owner_id": str(agent.pk)},
+            format="json",
+        )
+        self.assertEqual(stale.status_code, 409)
+
+        # One open follow-up per employee and customer: the second checkout of the same customer
+        # cannot be given to the same employee, and nothing is left behind.
+        duplicate = client.post(
+            f"/api/v1/shopify/checkouts/{second}/follow-up/",
+            {"owner_id": str(other.pk), "due_at": due},
+            format="json",
+        )
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(duplicate.json()["error"]["code"], "follow_up_exists")
+        self.assertFalse(
+            Opportunity.objects.filter(channel_reference=f"checkout:{second}").exists()
+        )
+        self.assertIsNone(AbandonedCheckout.objects.get(pk=second).opportunity_id)
+
+        # The details and the list show the follow-up; the imported checkout is unchanged.
+        detail = client.get(path).json()
+        self.assertEqual(detail["follow_up"]["owner"]["id"], str(other.pk))
+        rows = client.get("/api/v1/shopify/checkouts/").json()["results"]
+        row = next(r for r in rows if r["key"] == first)
+        self.assertEqual(row["follow_up_owner_name"], other.full_name)
+        checkout = AbandonedCheckout.objects.get(pk=first)
+        self.assertEqual(checkout.total_price, Decimal("120.00"))
+        self.assertEqual(checkout.recovery_url, "https://example.invalid/recover")
+        # Never a sale.
+        with connection.cursor() as cur:
+            cur.execute("SELECT count(*) FROM unified.sale WHERE source_system = 'shopify'")
+            self.assertEqual(cur.fetchone()[0], 0)
+
     def test_customer_checkouts_hide_amounts_from_agents(self):
         agent = make_user("shop-agent9@example.com", AGENT)
         admin = make_user("shop-admin9@example.com", SUPER_ADMIN)

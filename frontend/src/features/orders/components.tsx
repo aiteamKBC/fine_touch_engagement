@@ -8,7 +8,6 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Plus, Search, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 
 import { Alert, Badge, Button, Field, useErrorMessage } from "../../components/ui";
 import { ApiError } from "../../lib/http";
@@ -204,17 +203,16 @@ export function CustomerName({
   drill = false,
 }: {
   customer: { id: string; display_name: string | null };
-  /** Open the customer in the record drawer on a plain click (lists); a real link otherwise. */
+  /**
+   * Kept for compatibility: the customer always opens in the record drawer on a plain click
+   * (stacked inside it) and stays a real link for a new tab (2027-01-01).
+   */
   drill?: boolean;
 }) {
   const { t } = useTranslation();
+  void drill;
   const text = customer.display_name || t("crm.customers.unnamed");
-  if (drill) return <RecordLink to={{ kind: "customer", id: customer.id }}>{text}</RecordLink>;
-  return (
-    <Link to={`/crm/customers/${customer.id}`} className="ui-link">
-      {text}
-    </Link>
-  );
+  return <RecordLink to={{ kind: "customer", id: customer.id }}>{text}</RecordLink>;
 }
 
 /** A labelled select (empty option optional). */
