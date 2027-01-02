@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
+  Archive,
   BadgeCheck,
   CalendarCheck,
   ChevronDown,
@@ -8,12 +9,15 @@ import {
   ChevronRight,
   CircleUserRound,
   CreditCard,
+  MessageSquare,
   FileQuestion,
   FileText,
   Gauge,
   Handshake,
   Headset,
   History,
+  Camera,
+  LayoutGrid,
   LayoutDashboard,
   LifeBuoy,
   LineChart,
@@ -21,6 +25,7 @@ import {
   LogOut,
   type LucideIcon,
   Megaphone,
+  MessageCircle,
   Menu,
   MessagesSquare,
   Package,
@@ -29,7 +34,6 @@ import {
   PieChart,
   ScrollText,
   SearchCheck,
-  Share2,
   ShoppingBag,
   ShoppingCart,
   Store,
@@ -74,8 +78,7 @@ type GroupKey =
   | "work"
   | "customers"
   | "sales"
-  | "social"
-  | "commerce"
+  | "digital"
   | "finance"
   | "products"
   | "management"
@@ -85,7 +88,7 @@ type GroupKey =
 const SECTIONS: [prefix: string, group: GroupKey, labelKey: string][] = [
   ["/work", "work", "nav.myWork"],
   ["/crm/workspace", "work", "salesWorkspace.nav"],
-  ["/inbox", "social", "messaging.nav.inbox"],
+  ["/inbox", "digital", "channels.nav.inbox"],
   ["/agent/calls", "work", "nav.myCalls"],
   ["/agent", "work", "nav.agent"],
   ["/crm/customers", "customers", "crm.nav.customers"],
@@ -95,21 +98,26 @@ const SECTIONS: [prefix: string, group: GroupKey, labelKey: string][] = [
   ["/crm/reservations", "sales", "orders.nav.reservations"],
   ["/crm/opportunities", "sales", "crm.nav.opportunities"],
   ["/crm/quotes", "sales", "crm.nav.quotes"],
-  ["/commerce/checkouts", "commerce", "shopify.nav.checkouts"],
+  ["/commerce/checkouts", "sales", "shopify.nav.checkouts"],
   ["/finance/verify", "finance", "nav.paymentsToVerify"],
   ["/crm/sales", "finance", "crm.nav.sales"],
   ["/crm/payments", "finance", "crm.nav.payments"],
   ["/crm/products", "products", "crm.nav.products"],
   ["/crm/catalogue", "products", "crm.nav.products"],
   ["/crm/reports", "management", "crm.nav.reports"],
-  ["/crm/marketing", "social", "messaging.nav.marketing"],
-  ["/crm/social-dashboard", "social", "messaging.nav.dashboard"],
+  ["/crm/marketing", "digital", "channels.nav.advertising"],
+  ["/crm/social-dashboard", "digital", "messaging.nav.dashboard"],
   ["/management/team", "management", "nav.teamWorkload"],
-  ["/operations/messaging", "social", "messaging.nav.admin"],
-  ["/commerce/report", "commerce", "shopify.nav.report"],
-  ["/commerce/stores", "commerce", "shopify.nav.stores"],
+  ["/operations/messaging", "administration", "channels.nav.channelAdmin"],
+  ["/commerce/report", "management", "shopify.nav.report"],
+  ["/commerce/stores", "administration", "channels.nav.storeAdmin"],
+  ["/channels/shopify-history", "digital", "channels.nav.shopifyHistory"],
+  ["/channels/whatsapp", "digital", "channels.platform.whatsapp"],
+  ["/channels/facebook", "digital", "channels.platform.facebook"],
+  ["/channels/instagram", "digital", "channels.platform.instagram"],
+  ["/channels", "digital", "channels.nav.overview"],
   ["/operations", "management", "nav.callOperations"],
-  ["/crm/review", "administration", "crm.nav.review"],
+  ["/crm/review", "management", "crm.nav.review"],
   ["/crm", "management", "crm.nav.dashboard"],
   ["/admin/users", "administration", "nav.users"],
   ["/admin/audit", "administration", "nav.audit"],
@@ -281,6 +289,11 @@ function Shell() {
     "business.view_sales",
     "business.view_reports",
   ].some(can);
+  // Digital Channels pages: whoever may use the inbox, manage channels or view marketing.
+  const channelAccess =
+    INBOX_READERS.some(can) ||
+    can(MESSAGING_PERM.manageChannels) ||
+    can(MESSAGING_PERM.viewMarketing);
   const salesDesk = SALES_DOCUMENT_READERS.some(can);
   const casesDesk = CASE_READERS.some(can);
   // The live call screen is offered while a telephone service is configured (B044 D6); the
@@ -333,33 +346,70 @@ function Shell() {
               { to: "/crm/quotes", icon: FileQuestion, label: t("crm.nav.quotes") },
             ]
           : []),
+        // Abandoned checkouts of every source that provides them (revision 2027-01-01, moved
+        // from Administration; same page, route and permission).
+        ...(can(SHOPIFY_PERM.manageStores)
+          ? [
+              {
+                to: "/commerce/checkouts",
+                icon: ShoppingBag,
+                label: t("shopify.nav.checkouts"),
+                testId: "nav-shopify-checkouts",
+              },
+            ]
+          : []),
       ],
     },
-    // Conversations and social media (B045-B048): available whether or not the Meta accounts are
-    // connected; connection status and empty states are shown on the pages themselves.
+    // Digital Channels (revision 2027-01-01): one business group for the messaging platforms,
+    // advertising and leads, and the historical data of the former online store. Available
+    // whether or not the accounts are connected; connection status and empty states are shown on
+    // the pages. Connection settings stay in Administration.
     {
-      id: "social",
-      label: t("nav.groups.social"),
+      id: "digital",
+      label: t("nav.groups.digital"),
       items: [
+        ...(channelAccess || can(SHOPIFY_PERM.viewReports)
+          ? [
+              {
+                to: "/channels",
+                icon: LayoutGrid,
+                label: t("channels.nav.overview"),
+                end: true,
+                testId: "nav-channel-overview",
+              },
+            ]
+          : []),
         // Unified inbox: employees who handle conversations, and supervisors who see them all.
         ...(INBOX_READERS.some(can)
           ? [
               {
                 to: "/inbox",
                 icon: MessagesSquare,
-                label: t("messaging.nav.inbox"),
+                label: t("channels.nav.inbox"),
                 section: "/inbox",
                 testId: "nav-inbox",
               },
             ]
           : []),
-        ...(can(MESSAGING_PERM.viewAll)
+        ...(channelAccess
           ? [
               {
-                to: "/crm/social-dashboard",
-                icon: Share2,
-                label: t("messaging.nav.dashboard"),
-                testId: "nav-social-dashboard",
+                to: "/channels/whatsapp",
+                icon: MessageCircle,
+                label: t("channels.platform.whatsapp"),
+                testId: "nav-channel-whatsapp",
+              },
+              {
+                to: "/channels/facebook",
+                icon: MessageSquare,
+                label: t("channels.platform.facebook"),
+                testId: "nav-channel-facebook",
+              },
+              {
+                to: "/channels/instagram",
+                icon: Camera,
+                label: t("channels.platform.instagram"),
+                testId: "nav-channel-instagram",
               },
             ]
           : []),
@@ -368,55 +418,19 @@ function Shell() {
               {
                 to: "/crm/marketing",
                 icon: Megaphone,
-                label: t("messaging.nav.marketing"),
+                label: t("channels.nav.advertising"),
                 testId: "nav-marketing",
-              },
-            ]
-          : []),
-        ...(can(MESSAGING_PERM.manageChannels)
-          ? [
-              {
-                to: "/operations/messaging",
-                icon: RadioTower,
-                label: t("messaging.nav.admin"),
-                testId: "nav-messaging-admin",
-              },
-            ]
-          : []),
-      ],
-    },
-    // Online stores (B049): Shopify stores, including a former store kept as history.
-    {
-      id: "commerce",
-      label: t("nav.groups.commerce"),
-      items: [
-        ...(can(SHOPIFY_PERM.manageStores)
-          ? [
-              {
-                to: "/commerce/stores",
-                icon: Store,
-                label: t("shopify.nav.stores"),
-                testId: "nav-shopify-stores",
               },
             ]
           : []),
         ...(can(SHOPIFY_PERM.viewReports)
           ? [
               {
-                to: "/commerce/report",
-                icon: PieChart,
-                label: t("shopify.nav.report"),
-                testId: "nav-shopify-report",
-              },
-            ]
-          : []),
-        ...(can(SHOPIFY_PERM.manageStores)
-          ? [
-              {
-                to: "/commerce/checkouts",
-                icon: ShoppingBag,
-                label: t("shopify.nav.checkouts"),
-                testId: "nav-shopify-checkouts",
+                to: "/channels/shopify-history",
+                icon: Archive,
+                label: t("channels.nav.shopifyHistory"),
+                section: "/channels/shopify-history",
+                testId: "nav-shopify-history",
               },
             ]
           : []),
@@ -461,6 +475,18 @@ function Shell() {
               { to: "/crm/reports", icon: LineChart, label: t("crm.nav.reports") },
             ]
           : []),
+        // Shopify figures are part of Reports (Shopify source, 2027-01-01); the separate entry
+        // remains only for a viewer without the business reports.
+        ...(can(SHOPIFY_PERM.viewReports) && !can("business.view_reports")
+          ? [
+              {
+                to: "/commerce/report",
+                icon: PieChart,
+                label: t("shopify.nav.report"),
+                testId: "nav-shopify-report",
+              },
+            ]
+          : []),
         ...(can("orders.supervise_work") || can("calls.view_operations")
           ? [{ to: "/management/team", icon: Users, label: t("nav.teamWorkload") }]
           : []),
@@ -475,12 +501,7 @@ function Shell() {
               },
             ]
           : []),
-      ],
-    },
-    {
-      id: "administration",
-      label: t("nav.groups.administration"),
-      items: [
+        // Data review covers customer identities and product matches (NAV-2, 2027-01-01).
         ...(can("business.review_data")
           ? [
               {
@@ -491,8 +512,36 @@ function Shell() {
               },
             ]
           : []),
+      ],
+    },
+    {
+      id: "administration",
+      label: t("nav.groups.administration"),
+      items: [
         ...(can("accounts.manage_users")
           ? [{ to: "/admin/users", icon: UsersRound, label: t("nav.users") }]
+          : []),
+        // Technical integration management: channel accounts, webhooks, privacy requests and
+        // online store connections (their own permissions).
+        ...(can(MESSAGING_PERM.manageChannels)
+          ? [
+              {
+                to: "/operations/messaging",
+                icon: RadioTower,
+                label: t("channels.nav.channelAdmin"),
+                testId: "nav-messaging-admin",
+              },
+            ]
+          : []),
+        ...(can(SHOPIFY_PERM.manageStores)
+          ? [
+              {
+                to: "/commerce/stores",
+                icon: Store,
+                label: t("channels.nav.storeAdmin"),
+                testId: "nav-shopify-stores",
+              },
+            ]
           : []),
         ...(can("audit.view_auditevent")
           ? [{ to: "/admin/audit", icon: ScrollText, label: t("nav.audit") }]

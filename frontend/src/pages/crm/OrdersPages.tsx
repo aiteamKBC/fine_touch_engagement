@@ -22,7 +22,6 @@ import {
   PageHeader,
   Spinner,
 } from "../../components/ui";
-import { AccessError } from "../../features/crm/access";
 import { Filters, Money, Pagination, SearchBox, SelectFilter } from "../../features/crm/components";
 import {
   changeOrderStatus,
@@ -72,7 +71,8 @@ import {
   withCurrentStatus,
 } from "../../features/orders/listFilters";
 import { DocumentForm } from "./DocumentForm";
-import { ReassignControl } from "./SalesDeskShared";
+import { ReassignControl, RecordFrame } from "./SalesDeskShared";
+import { RecordLink, useInDrawer } from "../../features/crm/drill";
 
 const PAGE_SIZE = 25;
 /** Statuses whose change needs a reason (same list as the server). */
@@ -233,20 +233,11 @@ export function OrdersPage() {
                   ["delivery", t("orders.list.sortDelivery")],
                 ]}
               />
-              {perms.view_all && (
-                <SelectFilter
-                  label={t("orders.list.responsible")}
-                  value={values.mine}
-                  onChange={(mine) => update({ mine, page: "1" })}
-                  options={[
-                    ["", t("orders.list.everyone")],
-                    ["1", t("orders.list.mine")],
-                  ]}
-                />
-              )}
               <ResponsibleFilter
                 value={values.responsible_id}
                 onChange={(responsible_id) => update({ responsible_id, page: "1" })}
+                mine={perms.view_all ? values.mine : undefined}
+                onMineChange={(mine, responsible_id) => update({ mine, responsible_id, page: "1" })}
               />
             </>
           )}
@@ -280,13 +271,9 @@ export function OrdersPage() {
                         <DateText value={row.created_at} />
                       </td>
                       <td>
-                        <Link
-                          to={`/crm/orders/${row.id}`}
-                          className="ui-link"
-                          data-testid="order-open"
-                        >
+                        <RecordLink to={{ kind: "order", id: row.id }} testId="order-open">
                           <bdi dir="ltr">{row.number}</bdi>
-                        </Link>
+                        </RecordLink>
                       </td>
                       <td>
                         <CustomerName customer={row.customer} drill />
@@ -357,25 +344,34 @@ export function OrderCreatePage() {
 
 export function OrderDetailPage() {
   const { orderId = "" } = useParams();
+  return <OrderDetailView orderId={orderId} />;
+}
+
+/** An order with every allowed action: its own page, or the record drawer (`layout="drawer"`). */
+export function OrderDetailView({
+  orderId,
+  layout = "page",
+}: {
+  orderId: string;
+  layout?: "page" | "drawer";
+}) {
   const { t } = useTranslation();
   const query = useQuery({
     queryKey: ["orders", "order", orderId],
     queryFn: () => fetchOrder(orderId),
   });
+  const title = query.data
+    ? t("orders.orders.title", { number: query.data.number })
+    : t("orders.orders.details");
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={
-          query.data
-            ? t("orders.orders.title", { number: query.data.number })
-            : t("orders.orders.details")
-        }
-        actions={<BackLink to="/crm/orders" label={t("orders.nav.orders")} />}
-      />
-      <AccessError error={query.error} />
-      {query.isPending && <Spinner />}
+    <RecordFrame
+      layout={layout}
+      title={title}
+      back={{ to: "/crm/orders", label: t("orders.nav.orders") }}
+      query={query}
+    >
       {query.data && <OrderView order={query.data} />}
-    </div>
+    </RecordFrame>
   );
 }
 
@@ -384,11 +380,13 @@ function useOrderUpdate(orderId: string) {
   return async (detail: OrderDetail) => {
     queryClient.setQueryData(["orders", "order", orderId], detail);
     await queryClient.invalidateQueries({ queryKey: ["orders", "orders"] });
+    await queryClient.invalidateQueries({ queryKey: ["work"] });
   };
 }
 
 function OrderView({ order }: { order: OrderDetail }) {
   const { t } = useTranslation();
+  const inDrawer = useInDrawer();
   const label = useLabel();
   const perms = useDeskPermissions();
   const [editing, setEditing] = useState(false);
@@ -432,8 +430,11 @@ function OrderView({ order }: { order: OrderDetail }) {
   }
   const actionsVisible = perms.manage_orders && order.allowed_transitions.length > 0;
   return (
-    <div className="grid items-start gap-5 xl:grid-cols-3" data-testid="order-detail">
-      <div className="min-w-0 space-y-5 xl:col-span-2">
+    <div
+      className={inDrawer ? "space-y-5" : "grid items-start gap-5 xl:grid-cols-3"}
+      data-testid="order-detail"
+    >
+      <div className={inDrawer ? "space-y-5" : "min-w-0 space-y-5 xl:col-span-2"}>
         <Card
           title={
             <span className="flex flex-wrap items-center gap-2">
@@ -476,16 +477,16 @@ function OrderView({ order }: { order: OrderDetail }) {
             </Fact>
             {order.quotation && (
               <Fact label={t("orders.orders.fromQuotation")}>
-                <Link to={`/crm/quotations/${order.quotation.id}`} className="ui-link">
+                <RecordLink to={{ kind: "quotation", id: order.quotation.id }}>
                   <bdi dir="ltr">{order.quotation.number}</bdi>
-                </Link>
+                </RecordLink>
               </Fact>
             )}
             {order.reservation && (
               <Fact label={t("orders.orders.fromReservation")}>
-                <Link to={`/crm/reservations/${order.reservation.id}`} className="ui-link">
+                <RecordLink to={{ kind: "reservation", id: order.reservation.id }}>
                   <bdi dir="ltr">{order.reservation.number}</bdi>
-                </Link>
+                </RecordLink>
               </Fact>
             )}
             <Fact label={t("orders.form.deliveryAddress")} wide>
@@ -591,9 +592,9 @@ function OrderView({ order }: { order: OrderDetail }) {
             <ul className="space-y-2 text-sm">
               {order.cases.map((item) => (
                 <li key={item.id} className="flex flex-wrap items-center gap-2">
-                  <Link to={`/crm/cases/${item.id}`} className="ui-link">
+                  <RecordLink to={{ kind: "case", id: item.id }}>
                     <bdi dir="ltr">{item.number}</bdi>
-                  </Link>
+                  </RecordLink>
                   <span>{item.subject}</span>
                   <CodeBadge group="caseStatus" code={item.status} />
                 </li>
@@ -1169,13 +1170,13 @@ function RefundsCard({ order }: { order: OrderDetail }) {
 export function OpenOrderLink({ orderId, children }: { orderId: string; children?: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <Link
-      to={`/crm/orders/${orderId}`}
+    <RecordLink
+      to={{ kind: "order", id: orderId }}
       className="ui-btn-secondary"
-      data-testid="open-native-order"
+      testId="open-native-order"
     >
       {children ?? t("orders.orders.open")}
-    </Link>
+    </RecordLink>
   );
 }
 

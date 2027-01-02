@@ -384,14 +384,14 @@ function PhoneOwnerNotice({ owner }: { owner: CustomerBrief }) {
       <div className="space-y-2" data-testid="customer-phone-owner">
         <p>{t("salesWorkspace.customer.phoneOwner", { name })}</p>
         {owner.status !== "active" && <p>{t("salesWorkspace.customer.ownerInactive")}</p>}
-        <Link
-          to={`/crm/customers/${owner.id}`}
+        <RecordLink
+          to={{ kind: "customer", id: owner.id }}
           className="ui-btn-secondary"
-          data-testid="customer-phone-owner-open"
+          testId="customer-phone-owner-open"
         >
           <UserRound aria-hidden className="size-4" />
           {t("crm.customers.openExisting")}
-        </Link>
+        </RecordLink>
       </div>
     </Alert>
   );
@@ -1145,6 +1145,7 @@ function BasisLines({ summary }: { summary: CustomerProfile["summary"] }) {
     ["gateway_verified", summary.completed_collected_verified_value],
     ["historical_ledger", summary.completed_collected_ledger_value],
     ["historical_settlement", summary.completed_collected_settlement_value],
+    ["historical_acceptance", summary.completed_collected_acceptance_value],
     ["recorded_unverified", summary.completed_collected_unverified_value],
   ] as const;
   const shown = parts.filter(([, value]) => (value ?? 0) > 0);

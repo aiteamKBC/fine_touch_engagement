@@ -51,7 +51,12 @@ import {
   useCan,
 } from "../../features/crm/components";
 import { type SalesDrillAmount, useDrill } from "../../features/crm/drill";
-import { FinancialClassBadge, FinancialNotes, Incomplete } from "../../features/crm/finance";
+import {
+  FinancialClassBadge,
+  FinancialNotes,
+  Incomplete,
+  newReasons,
+} from "../../features/crm/finance";
 import { SourceStatusText } from "../../features/crm/OrderFinancial";
 import { ORDER_PERM, useHasAny } from "../../features/orders/components";
 import { formatDateTime, formatMoney, monthRange } from "../../lib/format";
@@ -549,22 +554,14 @@ function DashboardBody({
                     <Value
                       value={totals.net_collections_value}
                       currency={totals.collections_currency}
-                      reasons={flags.net_collections_value}
+                      reasons={newReasons(
+                        flags.net_collections_value,
+                        flags.gross_collections_value,
+                      )}
                     />
                   }
-                  detail={
-                    <>
-                      {t("crm.dashboard.netDetail")}
-                      {totals.gross_unverified > 0 && (
-                        <span
-                          className="block text-gold"
-                          title={t("crm.dashboard.recordedCollectionsHint")}
-                        >
-                          {t("crm.dashboard.includesUnverified")}
-                        </span>
-                      )}
-                    </>
-                  }
+                  // The unverified share is stated once, on gross collections.
+                  detail={t("crm.dashboard.netDetail")}
                   onOpen={payments(t("crm.figures.netCollections"), "net")}
                   openLabel={viewRecords}
                 />
@@ -1083,6 +1080,12 @@ function BasisSplit({
       totals.completed_collected_settlement,
     ],
     [
+      "acceptance",
+      "historical_acceptance",
+      totals.completed_collected_acceptance_value,
+      totals.completed_collected_acceptance,
+    ],
+    [
       "unverified",
       "recorded_unverified",
       totals.completed_collected_unverified_value,
@@ -1110,7 +1113,10 @@ function BasisSplit({
 
 const BASIS_GROUPS: [string, string[]][] = [
   ["verifiedCollections", ["gateway_verified", "staff_verified"]],
-  ["historicalCollections", ["historical_ledger", "historical_settlement"]],
+  [
+    "historicalCollections",
+    ["historical_ledger", "historical_settlement", "historical_acceptance"],
+  ],
   ["awaitingVerification", ["recorded_unverified"]],
 ];
 
@@ -1159,6 +1165,7 @@ function GrossSplit({ totals }: { totals: Dashboard["totals"] }) {
     ["staff_verified", totals.gross_staff_verified_value, totals.gross_staff_verified],
     ["historical_ledger", totals.gross_ledger_value, totals.gross_ledger],
     ["historical_settlement", totals.gross_settlement_value, totals.gross_settlement],
+    ["historical_acceptance", totals.gross_acceptance_value, totals.gross_acceptance],
     ["recorded_unverified", totals.gross_unverified_value, totals.gross_unverified],
   ];
   const shown = parts.filter(([, , count]) => count > 0);

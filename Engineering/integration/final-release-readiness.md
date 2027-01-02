@@ -34,7 +34,7 @@ Navigation groups (B044, revised 2026-12-30): **My work · Customers · Sales ·
 | Conversations and social media | Messaging channels (connection status, templates, health, deletion requests) | `/operations/messaging` | messaging.manage_channels |
 | **Online stores** | Shopify stores (stores, connection status, updates, privacy requests, former store "Closed (history only)") | `/commerce/stores` | shopify.manage_stores |
 | Online stores | Shopify report (store-level figures) | `/commerce/report` | shopify.view_reports |
-| Online stores | Abandoned checkouts (manual follow-up only) | `/commerce/checkouts` | shopify.manage_stores |
+| Sales operations (moved 2027-01-01) | Abandoned checkouts (details; optional follow-up by a Super Admin, never automatic) | `/commerce/checkouts` | shopify.manage_stores |
 | Finance | Payments to verify, Sales, Payments | `/finance/verify`, `/crm/sales`, `/crm/payments` | finance / business.view_sales |
 | Products | Product catalogue | `/crm/products` | business.view_catalogue |
 | Management and reports | Business dashboard, Reports, Team workload, Call operations | `/crm`, `/crm/reports`, `/management/team`, `/operations` | reports / supervisors |

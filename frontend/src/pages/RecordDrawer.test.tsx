@@ -490,8 +490,8 @@ describe("record drawer across the application", () => {
     const drawer = await screen.findByTestId("drill-drawer");
     const detail = await within(drawer).findByTestId("payment-detail");
     // Recorded, not verified: the evidence and the warning say so.
-    expect(detail).toHaveTextContent("Recorded on the website; not verified.");
-    expect(detail).toHaveTextContent("without verification evidence");
+    expect(detail).toHaveTextContent("Recorded as paid; not verified.");
+    expect(detail).toHaveTextContent("Check that this money was received");
     expect(detail).toHaveTextContent("TX-77");
     expect(within(detail).getByTestId("payment-order")).toHaveTextContent("Sample Buyer");
     expect(router.state.location.pathname).toBe("/crm/payments");
@@ -625,7 +625,7 @@ describe("record drawer across the application", () => {
     expect(drawer).toHaveAttribute("dir", "rtl");
     expect(drawer.className).toContain("left-0");
     expect(await within(drawer).findByTestId("payment-detail")).toHaveTextContent(
-      "مسجلة على الموقع وغير متحقق منها.",
+      "مسجَّلة كمدفوعة وغير مُتحقَّق منها.",
     );
   });
 });

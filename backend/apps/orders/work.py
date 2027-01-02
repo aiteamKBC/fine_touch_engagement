@@ -118,16 +118,19 @@ def _case_counts(user, now) -> dict:
 
 
 def _website_to_verify() -> int:
-    """Website money recorded as received without verification evidence (the dashboard's
-    `payments_to_verify` definition, website rows only; native rows are counted from the ledger)."""
+    """Online store money recorded as received without verification evidence (the dashboard's
+    `payments_to_verify` definition over the "All online stores" scope, which includes Shopify;
+    native rows are counted from the ledger). Same scope as the finance queue's online store tab
+    (2027-01-01: confirmed test records are excluded there too, so both counts agree)."""
     from apps.business import finance
-    from apps.business.selectors import one
+    from apps.business.selectors import WEBSITES_SCOPE, one, sale_filter
 
+    where, params = sale_filter(channel=WEBSITES_SCOPE, alias="p")
     row = one(
         f"""SELECT (count(*) FILTER (WHERE p.needs_verification))::int AS n
               FROM {finance.payment_facts_sql()} p
-             WHERE p.source_system <> '{finance.NATIVE}'""",
-        {},
+             WHERE {where}""",
+        params,
     )
     return int((row or {}).get("n") or 0)
 

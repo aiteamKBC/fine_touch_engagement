@@ -64,7 +64,8 @@ import {
   useCanFilterPeople,
   withCurrentStatus,
 } from "../../features/orders/listFilters";
-import { ReassignControl } from "./SalesDeskShared";
+import { ReassignControl, RecordFrame } from "./SalesDeskShared";
+import { RecordLink, useInDrawer } from "../../features/crm/drill";
 
 const PAGE_SIZE = 25;
 const MAX_HOLD_MS = 90 * 86_400_000;
@@ -144,20 +145,11 @@ export function ReservationsPage() {
             value={values.validity}
             onChange={(validity) => update({ validity, page: "1" })}
           />
-          {perms.view_all && (
-            <SelectFilter
-              label={t("orders.list.responsible")}
-              value={values.mine}
-              onChange={(mine) => update({ mine, page: "1" })}
-              options={[
-                ["", t("orders.list.everyone")],
-                ["1", t("orders.list.mine")],
-              ]}
-            />
-          )}
           <ResponsibleFilter
             value={values.responsible_id}
             onChange={(responsible_id) => update({ responsible_id, page: "1" })}
+            mine={perms.view_all ? values.mine : undefined}
+            onMineChange={(mine, responsible_id) => update({ mine, responsible_id, page: "1" })}
           />
         </Filters>
         <ErrorAlert error={query.error} />
@@ -185,13 +177,12 @@ export function ReservationsPage() {
                         <DateText value={row.created_at} />
                       </td>
                       <td>
-                        <Link
-                          to={`/crm/reservations/${row.id}`}
-                          className="ui-link"
-                          data-testid="reservation-open"
+                        <RecordLink
+                          to={{ kind: "reservation", id: row.id }}
+                          testId="reservation-open"
                         >
                           <bdi dir="ltr">{row.number}</bdi>
-                        </Link>
+                        </RecordLink>
                       </td>
                       <td>
                         <CustomerName customer={row.customer} drill />
@@ -272,30 +263,41 @@ export function ReservationCreatePage() {
 
 export function ReservationDetailPage() {
   const { reservationId = "" } = useParams();
+  return <ReservationDetailView reservationId={reservationId} />;
+}
+
+/** A reservation with its allowed actions: its own page, or the record drawer. */
+export function ReservationDetailView({
+  reservationId,
+  layout = "page",
+}: {
+  reservationId: string;
+  layout?: "page" | "drawer";
+}) {
   const { t } = useTranslation();
   const query = useQuery({
     queryKey: ["orders", "reservation", reservationId],
     queryFn: () => fetchReservation(reservationId),
   });
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={
-          query.data
-            ? t("orders.reservations.title", { number: query.data.number })
-            : t("orders.reservations.details")
-        }
-        actions={<BackLink to="/crm/reservations" label={t("orders.nav.reservations")} />}
-      />
-      <AccessError error={query.error} />
-      {query.isPending && <Spinner />}
+    <RecordFrame
+      layout={layout}
+      title={
+        query.data
+          ? t("orders.reservations.title", { number: query.data.number })
+          : t("orders.reservations.details")
+      }
+      back={{ to: "/crm/reservations", label: t("orders.nav.reservations") }}
+      query={query}
+    >
       {query.data && <ReservationView reservation={query.data} />}
-    </div>
+    </RecordFrame>
   );
 }
 
 function ReservationView({ reservation }: { reservation: ReservationDetail }) {
   const { t } = useTranslation();
+  const inDrawer = useInDrawer();
   const label = useLabel();
   const perms = useDeskPermissions();
   const queryClient = useQueryClient();
@@ -313,6 +315,7 @@ function ReservationView({ reservation }: { reservation: ReservationDetail }) {
       queryClient.setQueryData(["orders", "reservation", detail.id], detail);
       setConfirming(false);
       await queryClient.invalidateQueries({ queryKey: ["orders", "reservations"] });
+      await queryClient.invalidateQueries({ queryKey: ["work"] });
     },
   });
   const ask = (next: string) => {
@@ -338,17 +341,17 @@ function ReservationView({ reservation }: { reservation: ReservationDetail }) {
     perms.supervise_work && ["inquiry", "requested", "confirmed"].includes(reservation.status);
   return (
     <div
-      className={canReassign ? "grid items-start gap-5 xl:grid-cols-3" : "space-y-5"}
+      className={canReassign && !inDrawer ? "grid items-start gap-5 xl:grid-cols-3" : "space-y-5"}
       data-testid="reservation-detail"
     >
-      <div className={canReassign ? "min-w-0 space-y-5 xl:col-span-2" : "space-y-5"}>
+      <div className={canReassign && !inDrawer ? "min-w-0 space-y-5 xl:col-span-2" : "space-y-5"}>
         <Alert tone="info">{t("orders.reservations.noStockNote")}</Alert>
         {reservation.order && (
           <Alert tone="success">
             {t("orders.reservations.convertedTo")}{" "}
-            <Link to={`/crm/orders/${reservation.order.id}`} className="ui-link">
+            <RecordLink to={{ kind: "order", id: reservation.order.id }}>
               <bdi dir="ltr">{reservation.order.number}</bdi>
-            </Link>
+            </RecordLink>
           </Alert>
         )}
         <Card title={<CodeBadge group="reservationStatus" code={reservation.status} />}>
@@ -373,9 +376,9 @@ function ReservationView({ reservation }: { reservation: ReservationDetail }) {
             </Fact>
             {reservation.quotation_id && (
               <Fact label={t("orders.reservations.fromQuotation")}>
-                <Link to={`/crm/quotations/${reservation.quotation_id}`} className="ui-link">
+                <RecordLink to={{ kind: "quotation", id: reservation.quotation_id }}>
                   {t("orders.reservations.openQuotation")}
-                </Link>
+                </RecordLink>
               </Fact>
             )}
             {reservation.close_reason && (

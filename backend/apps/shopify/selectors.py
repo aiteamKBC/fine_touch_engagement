@@ -199,24 +199,50 @@ def privacy_requests(*, status=None, page=1, page_size=25) -> dict:
 # --- abandoned checkouts ------------------------------------------------------------------------
 _CHECKOUT_SELECT = """
 SELECT c.key, s.ref AS store_ref, s.name_ar AS store_name_ar, s.name_en AS store_name_en,
-       c.contact_name, c.currency, c.total_price, c.lines, c.source_created_at AS created_at,
+       coalesce(nullif(c.contact_name, ''),
+                nullif(trim(concat_ws(' ', sc.first_name, sc.last_name)), ''), '') AS contact_name,
+       c.currency, c.total_price, c.lines, c.source_created_at AS created_at,
        c.source_updated_at AS updated_at, c.completed_at,
        CASE WHEN c.completed_at IS NOT NULL THEN 'recovered' ELSE 'abandoned' END AS state,
        c.opportunity_id, c.followed_up_at, r.customer_id,
-       cu.full_name AS customer_name"""
+       cu.full_name AS customer_name, c.shopify_id::text AS reference,
+       o.owner_id AS follow_up_owner_id, ou.full_name AS follow_up_owner_name,
+       o.status AS follow_up_status, o.follow_up_due_at"""
 _CHECKOUT_FROM = """
   FROM src_shopify.abandoned_checkout c
   JOIN public.shopify_store s ON s.id = c.store_id
   LEFT JOIN crm.external_reference r
     ON r.system = 'shopify' AND r.reference_type = 'customer_account'
    AND r.external_id = c.customer_key AND c.customer_key <> '' AND r.status = 'active'
-  LEFT JOIN crm.customer cu ON cu.id = r.customer_id"""
+  LEFT JOIN crm.customer cu ON cu.id = r.customer_id
+  LEFT JOIN src_shopify.customer sc ON sc.key = c.customer_key AND c.customer_key <> ''
+  LEFT JOIN public.leads_opportunity o ON o.id = c.opportunity_id
+  LEFT JOIN public.accounts_user ou ON ou.id = o.owner_id"""
+
+# Sources of the unified abandoned-checkout workspace (owner prompt "Unified Abandoned
+# Checkouts", 2027-01-01): only Shopify provides abandoned checkouts. Kent WNL and Kent Fine
+# Touch mirror no cart or checkout table (apps.channel_mirror.spec), so any other source, direct
+# sales and the historical register match nothing; "all" and "websites" include Shopify.
+CHECKOUT_SOURCES = (v.SOURCE,)
+
+
+def checkout_sources() -> list[str]:
+    """The sources that currently hold abandoned checkouts (a source without any is not offered)."""
+    found = one(
+        "SELECT EXISTS (SELECT 1 FROM src_shopify.abandoned_checkout WHERE removed_at IS NULL)"
+        " AS found"
+    )
+    return list(CHECKOUT_SOURCES) if found and found["found"] else []
 
 
 def checkouts(
-    *, store_ref=None, state=None, date_from=None, date_to=None, page=1, page_size=25
+    *, source=None, store_ref=None, state=None, date_from=None, date_to=None, page=1, page_size=25
 ) -> dict:
+    """`source`: None (every source), `websites` (every online store) or one source code; a
+    source without abandoned checkouts returns an empty page."""
     clauses, params = ["c.removed_at IS NULL"], {}
+    if source not in (None, "websites", *CHECKOUT_SOURCES):
+        clauses.append("FALSE")
     if store_ref:
         clauses.append("s.ref = %(ref)s")
         params["ref"] = store_ref
@@ -236,6 +262,24 @@ def checkouts(
         params,
         page,
         page_size,
+    )
+
+
+def checkout_detail(checkout_key: str) -> dict | None:
+    """One abandoned checkout with its contact details, lines and follow-up (read only; the
+    recovery link is never returned: nobody is contacted from here). Contact details missing on
+    the checkout come from the store's own customer record (never from a guess)."""
+    return one(
+        f"""{_CHECKOUT_SELECT},
+                  coalesce(nullif(c.contact_email, ''), sc.email, '') AS contact_email,
+                  coalesce(nullif(c.contact_phone, ''), sc.phone, '') AS contact_phone,
+                  c.redacted_at,
+                  c.followed_up_by_id, fu.full_name AS followed_up_by_name,
+                  o.follow_up_done_at, s.status AS store_status
+             {_CHECKOUT_FROM}
+             LEFT JOIN public.accounts_user fu ON fu.id = c.followed_up_by_id
+            WHERE c.key = %(key)s AND c.removed_at IS NULL""",
+        {"key": checkout_key},
     )
 
 

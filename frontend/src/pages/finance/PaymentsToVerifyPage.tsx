@@ -5,9 +5,12 @@
  *   verifier confirms each one individually (no bulk verification); nobody is offered to verify
  *   a payment they recorded (the server's `can_verify`; segregation of duties is also enforced
  *   by the service and the database).
- * - Website payments: website money recorded as received without verification evidence. Cash on
- *   delivery is verified from the order (the existing cash-collection verification); online
- *   payments are verified only by the payment gateway.
+ * - Online store payments: money recorded by a website or a Shopify store (including the
+ *   historical data of a closed store) as received without verification evidence. Cash on
+ *   delivery is verified from the order (the existing cash-collection verification, D-A); online
+ *   payments are verified only by the payment gateway; a store's manual payments have no approved
+ *   verification method (shown as such, never verified here). A source filter narrows the list to
+ *   one store (2027-01-01).
  * - Refunds: native refunds requested or handed over for payment, processed on the order.
  *
  * Amounts are shown in their own currency; totals are per currency, never added together.
@@ -15,7 +18,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 
 import { useConfirm } from "../../components/ConfirmDialog";
 import {
@@ -29,8 +32,11 @@ import {
   Spinner,
 } from "../../components/ui";
 import { useSession } from "../../features/auth/api";
+import { useHistoryStores } from "../../features/shopify/history";
 import { fetchPayments } from "../../features/crm/api";
 import { DateText, Money, Pagination } from "../../features/crm/components";
+import { SearchableSelect } from "../../components/SearchableSelect";
+import { ALL_WEBSITES, useChannel } from "../../features/crm/channel";
 import { RecordLink } from "../../features/crm/drill";
 import { verifyPayment } from "../../features/orders/api";
 import { PersonName, useLabel } from "../../features/orders/components";
@@ -95,7 +101,9 @@ export function PaymentsToVerifyPage() {
         </div>
       )}
       {tab === "payments" && <NativePayments canVerify={canVerify} />}
-      {tab === "website" && <WebsitePayments />}
+      {tab === "website" && (
+        <WebsitePayments closedStores={perms.includes("shopify.view_reports")} />
+      )}
       {tab === "refunds" && <Refunds />}
     </div>
   );
@@ -327,9 +335,12 @@ function PaymentLine({
         )}
       </td>
       <td>
-        <Link to={`/crm/orders/${payment.order.id}`} className="ui-link whitespace-nowrap">
+        <RecordLink
+          to={{ kind: "order", id: payment.order.id }}
+          className="ui-link whitespace-nowrap"
+        >
           {payment.order.number}
-        </Link>
+        </RecordLink>
       </td>
       <td className="text-end">
         {payment.can_verify ? (
@@ -353,20 +364,55 @@ function PaymentLine({
   );
 }
 
-function WebsitePayments() {
+/** How a store payment is verified, from its source payment method (compared lower-case). */
+function storeMethod(method: string | null | undefined): "cod" | "manual" | "other" {
+  const code = (method ?? "").trim().toLowerCase();
+  return code === "cod" ? "cod" : code === "manual" ? "manual" : "other";
+}
+
+/** The store reference of a Shopify sale key (`shopify:<store>:<order>`), otherwise null. */
+function shopifyStoreRef(saleKey: string): string | null {
+  const [source, ref] = saleKey.split(":");
+  return source === "shopify" && ref ? ref : null;
+}
+
+function WebsitePayments({ closedStores }: { closedStores: boolean }) {
   const { t } = useTranslation();
-  const { values, update } = useUrlState({ tab: "", page: "1" });
+  // SH-16: manual payments of a closed (former) Shopify store can be verified on the order; the
+  // backend decides and validates again. Without the list they read as not verifiable.
+  const history = useHistoryStores(closedStores);
+  const closed = new Set(
+    (history.data?.stores ?? []).filter((s) => s.status === "closed").map((s) => s.ref),
+  );
+  const { channels, channelName } = useChannel();
+  const { values, update } = useUrlState({ tab: "", source: "", page: "1" });
   const page = pageFrom(values.page);
+  // One online store (a channel code) or all of them; anything else falls back to all.
+  const source = channels.some((c) => c.code === values.source) ? values.source : ALL_WEBSITES;
   const query = useQuery({
-    queryKey: ["crm", "payments", "to-verify", page],
+    queryKey: ["crm", "payments", "to-verify", source, page],
     queryFn: () =>
-      fetchPayments({ channel: "websites", basis: "to_verify", page, page_size: PAGE_SIZE }),
+      fetchPayments({ channel: source, basis: "to_verify", page, page_size: PAGE_SIZE }),
     placeholderData: keepPreviousData,
   });
   const data = query.data;
   return (
     <Card>
       <Alert tone="info">{t("financeQueue.websiteHint")}</Alert>
+      <div className="mt-3 flex flex-wrap items-end gap-x-3 gap-y-2">
+        <SearchableSelect
+          label={t("crm.channel.label")}
+          value={source}
+          options={[ALL_WEBSITES, ...channels.map((c) => c.code)].map((code) => ({
+            value: code,
+            label: channelName(code),
+          }))}
+          onChange={(next) => update({ source: next === ALL_WEBSITES ? "" : next, page: "1" })}
+          searchLabel={t("crm.channel.search")}
+          noResults={t("crm.channel.noResults")}
+          testId="queue-source"
+        />
+      </div>
       <div className="mt-3">
         <ErrorAlert error={query.error} />
         {query.isPending ? (
@@ -388,7 +434,7 @@ function WebsitePayments() {
                 </thead>
                 <tbody>
                   {data.results.map((row) => {
-                    const cash = (row.method ?? "").toLowerCase() === "cod";
+                    const method = storeMethod(row.method);
                     return (
                       <tr key={row.payment_key}>
                         <td>
@@ -404,9 +450,11 @@ function WebsitePayments() {
                           )}
                         </td>
                         <td className="whitespace-nowrap">
-                          {cash
+                          {method === "cod"
                             ? t("financeQueue.cashOnDelivery")
-                            : (row.method ?? t("financeQueue.methodUnknown"))}
+                            : method === "manual"
+                              ? t("financeQueue.manualPayment")
+                              : (row.method ?? t("financeQueue.methodUnknown"))}
                         </td>
                         <td>
                           <RecordLink to={{ kind: "sale", key: row.sale_key }}>
@@ -414,7 +462,13 @@ function WebsitePayments() {
                           </RecordLink>
                         </td>
                         <td className="text-sm">
-                          {cash ? t("financeQueue.verifyCash") : t("financeQueue.gatewayOnly")}
+                          {method === "cod"
+                            ? t("financeQueue.verifyCash")
+                            : method === "manual"
+                              ? closed.has(shopifyStoreRef(row.sale_key) ?? "")
+                                ? t("financeQueue.verifyManual")
+                                : t("financeQueue.manualNotVerifiable")
+                              : t("financeQueue.gatewayOnly")}
                         </td>
                       </tr>
                     );
@@ -515,12 +569,12 @@ function Refunds() {
                     <td>{refund.customer.display_name ?? t("crm.customers.unnamed")}</td>
                     <td className="whitespace-nowrap">{refund.order.number}</td>
                     <td className="text-end">
-                      <Link
-                        to={`/crm/orders/${refund.order.id}`}
+                      <RecordLink
+                        to={{ kind: "order", id: refund.order.id }}
                         className="ui-link whitespace-nowrap"
                       >
                         {t("financeQueue.processOnOrder")}
-                      </Link>
+                      </RecordLink>
                     </td>
                   </tr>
                 ))}

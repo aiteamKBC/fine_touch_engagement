@@ -20,7 +20,6 @@ import {
   PageHeader,
   Spinner,
 } from "../../components/ui";
-import { AccessError } from "../../features/crm/access";
 import {
   DateText,
   Filters,
@@ -66,7 +65,8 @@ import {
 import { pageFrom, useUrlState } from "../../lib/urlState";
 import { BackLink } from "./CustomersPages";
 import { DocumentForm } from "./DocumentForm";
-import { ReassignControl } from "./SalesDeskShared";
+import { ReassignControl, RecordFrame } from "./SalesDeskShared";
+import { RecordLink, useInDrawer, useOpenRecord } from "../../features/crm/drill";
 
 const PAGE_SIZE = 25;
 /** Transitions offered as buttons (superseded and converted have their own actions; expiry is
@@ -172,20 +172,11 @@ export function QuotationsPage() {
             value={values.validity}
             onChange={(validity) => update({ validity, page: "1" })}
           />
-          {perms.view_all && (
-            <SelectFilter
-              label={t("orders.list.responsible")}
-              value={values.mine}
-              onChange={(mine) => update({ mine, page: "1" })}
-              options={[
-                ["", t("orders.list.everyone")],
-                ["1", t("orders.list.mine")],
-              ]}
-            />
-          )}
           <ResponsibleFilter
             value={values.responsible_id}
             onChange={(responsible_id) => update({ responsible_id, page: "1" })}
+            mine={perms.view_all ? values.mine : undefined}
+            onMineChange={(mine, responsible_id) => update({ mine, responsible_id, page: "1" })}
           />
         </Filters>
         <ErrorAlert error={query.error} />
@@ -214,13 +205,9 @@ export function QuotationsPage() {
                         <DateText value={row.created_at} />
                       </td>
                       <td>
-                        <Link
-                          to={`/crm/quotations/${row.id}`}
-                          className="ui-link"
-                          data-testid="quotation-open"
-                        >
+                        <RecordLink to={{ kind: "quotation", id: row.id }} testId="quotation-open">
                           <bdi dir="ltr">{row.number}</bdi>
-                        </Link>
+                        </RecordLink>
                       </td>
                       <td>
                         <CustomerName customer={row.customer} drill />
@@ -306,25 +293,35 @@ export function QuotationCreatePage() {
 
 export function QuotationDetailPage() {
   const { quotationId = "" } = useParams();
+  return <QuotationDetailView quotationId={quotationId} />;
+}
+
+/** A quotation with its allowed actions: its own page, or the record drawer. */
+export function QuotationDetailView({
+  quotationId,
+  layout = "page",
+}: {
+  quotationId: string;
+  layout?: "page" | "drawer";
+}) {
   const { t } = useTranslation();
   const query = useQuery({
     queryKey: ["orders", "quotation", quotationId],
     queryFn: () => fetchQuotation(quotationId),
   });
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={
-          query.data
-            ? t("orders.quotations.title", { number: query.data.number })
-            : t("orders.quotations.details")
-        }
-        actions={<BackLink to="/crm/quotations" label={t("orders.nav.quotations")} />}
-      />
-      <AccessError error={query.error} />
-      {query.isPending && <Spinner />}
+    <RecordFrame
+      layout={layout}
+      title={
+        query.data
+          ? t("orders.quotations.title", { number: query.data.number })
+          : t("orders.quotations.details")
+      }
+      back={{ to: "/crm/quotations", label: t("orders.nav.quotations") }}
+      query={query}
+    >
       {query.data && <QuotationView key={query.data.id} quotation={query.data} />}
-    </div>
+    </RecordFrame>
   );
 }
 
@@ -332,7 +329,8 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
   const { t } = useTranslation();
   const label = useLabel();
   const perms = useDeskPermissions();
-  const navigate = useNavigate();
+  const openRecord = useOpenRecord();
+  const inDrawer = useInDrawer();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [converting, setConverting] = useState(false);
@@ -355,7 +353,7 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
       }),
     onSuccess: async (revision) => {
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
-      await navigate(`/crm/quotations/${revision.id}`);
+      openRecord({ kind: "quotation", id: revision.id });
     },
   });
   const ask = (next: string) =>
@@ -403,10 +401,10 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
   const showConvert = canConvert && !converting;
   return (
     <div
-      className={canReassign ? "grid items-start gap-5 xl:grid-cols-3" : "space-y-5"}
+      className={canReassign && !inDrawer ? "grid items-start gap-5 xl:grid-cols-3" : "space-y-5"}
       data-testid="quotation-detail"
     >
-      <div className={canReassign ? "min-w-0 space-y-5 xl:col-span-2" : "space-y-5"}>
+      <div className={canReassign && !inDrawer ? "min-w-0 space-y-5 xl:col-span-2" : "space-y-5"}>
         {quotation.validity && (
           <Alert tone={quotation.validity === "past" ? "warning" : "info"}>
             <span data-testid="quotation-validity-note">
@@ -419,21 +417,17 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
         {quotation.status === "superseded" && quotation.revised_by && (
           <Alert tone="info">
             {t("orders.quotations.supersededBy")}{" "}
-            <Link to={`/crm/quotations/${quotation.revised_by.id}`} className="ui-link">
+            <RecordLink to={{ kind: "quotation", id: quotation.revised_by.id }}>
               <bdi dir="ltr">{quotation.revised_by.number}</bdi>
-            </Link>
+            </RecordLink>
           </Alert>
         )}
         {quotation.order && (
           <Alert tone="success">
             {t("orders.quotations.convertedTo")}{" "}
-            <Link
-              to={`/crm/orders/${quotation.order.id}`}
-              className="ui-link"
-              data-testid="quotation-order"
-            >
+            <RecordLink to={{ kind: "order", id: quotation.order.id }} testId="quotation-order">
               <bdi dir="ltr">{quotation.order.number}</bdi>
-            </Link>
+            </RecordLink>
           </Alert>
         )}
         <Card
@@ -487,16 +481,16 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
             </Fact>
             {quotation.revises && (
               <Fact label={t("orders.quotations.revises")}>
-                <Link to={`/crm/quotations/${quotation.revises.id}`} className="ui-link">
+                <RecordLink to={{ kind: "quotation", id: quotation.revises.id }}>
                   <bdi dir="ltr">{quotation.revises.number}</bdi>
-                </Link>
+                </RecordLink>
               </Fact>
             )}
             {quotation.revised_by && (
               <Fact label={t("orders.quotations.revisedBy")}>
-                <Link to={`/crm/quotations/${quotation.revised_by.id}`} className="ui-link">
+                <RecordLink to={{ kind: "quotation", id: quotation.revised_by.id }}>
                   <bdi dir="ltr">{quotation.revised_by.number}</bdi>
-                </Link>
+                </RecordLink>
               </Fact>
             )}
             {quotation.decision_reason && (
@@ -621,7 +615,7 @@ export function ConvertForm({
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
+  const openRecord = useOpenRecord();
   const queryClient = useQueryClient();
   const [requestKey] = useState(newRequestKey);
   const [address, setAddress] = useState("");
@@ -635,7 +629,8 @@ export function ConvertForm({
       }),
     onSuccess: async (order) => {
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
-      await navigate(`/crm/orders/${order.id}`);
+      await queryClient.invalidateQueries({ queryKey: ["work"] });
+      openRecord({ kind: "order", id: order.id });
     },
   });
   return (

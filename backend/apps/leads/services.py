@@ -534,6 +534,12 @@ def cancel_follow_up(
 # assignment is the request's opportunity (one per request, open_channel_opportunity) with an open
 # follow-up owned by that employee, so it appears in their follow-up list and preview dialling.
 # No automatic rule exists: nobody is ever assigned without a person choosing them.
+# Channel reference of an opportunity opened from a Shopify abandoned checkout
+# (apps.shopify.checkouts; the same value as apps.shopify.vocabulary.CHECKOUT_REFERENCE_PREFIX).
+CHECKOUT_CHANNEL = "shopify"
+CHECKOUT_REFERENCE_PREFIX = "checkout:"
+
+
 class OpportunityClosed(Conflict):
     code = "opportunity_closed"
     default_message = "This quotation request is already closed."
@@ -548,13 +554,16 @@ def assign_channel_follow_up(
     expected_owner_id,
     reason: str = "",
     first: bool = False,
+    audit_actions: tuple[str, str] = ("business.quote_assigned", "business.quote_reassigned"),
     context: RequestContext | None = None,
 ) -> Opportunity:
-    """Give a quotation request's opportunity (and its follow-up) to an employee who handles calls,
-    due at `due_at`. Refused when the request changed hands since the screen loaded it
-    (`expected_owner_id`), when the opportunity is closed, when the new owner is not eligible, or
-    when the new owner already has another open follow-up for the same customer. Audited:
-    `business.quote_assigned` (first assignment) or `business.quote_reassigned`."""
+    """Give a channel record's opportunity (and its follow-up) to an employee who handles calls,
+    due at `due_at`: a Kent WNL quotation request (D-C) or a Shopify abandoned checkout followed up
+    by a Super Admin (B049 §4.6, revision 2027-01-01). Refused when the record changed hands since
+    the screen loaded it (`expected_owner_id`), when the opportunity is closed, when the new owner
+    is not eligible, or when the new owner already has another open follow-up for the same
+    customer. Audited with `audit_actions` (first assignment, reassignment): by default
+    `business.quote_assigned` or `business.quote_reassigned`."""
     reason = _reason(reason, required=False)
     from apps.accounts.selectors import active_users_with_permission
 
@@ -565,7 +574,14 @@ def assign_channel_follow_up(
         opportunity = Opportunity.objects.select_for_update().filter(pk=opportunity_id).first()
         if opportunity is None:
             raise NotFound()
-        if opportunity.kind != v.KIND_QUOTE_REQUEST or not opportunity.channel_reference:
+        checkout = (
+            opportunity.kind == v.KIND_PRODUCT_INTEREST
+            and opportunity.channel_id == CHECKOUT_CHANNEL
+            and (opportunity.channel_reference or "").startswith(CHECKOUT_REFERENCE_PREFIX)
+        )
+        if not opportunity.channel_reference or (
+            opportunity.kind != v.KIND_QUOTE_REQUEST and not checkout
+        ):
             raise DomainError(code="not_quote_request")
         if opportunity.status != v.OPEN:
             raise OpportunityClosed()
@@ -585,7 +601,7 @@ def assign_channel_follow_up(
             update_fields=["owner", "follow_up_due_at", "follow_up_done_at", "updated_at"]
         )
         audit.record(
-            "business.quote_assigned" if first else "business.quote_reassigned",
+            audit_actions[0] if first else audit_actions[1],
             actor=actor,
             target=opportunity,
             context=context,

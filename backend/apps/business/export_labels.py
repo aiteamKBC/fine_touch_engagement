@@ -51,6 +51,7 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
             "bank_qnb": "Bank transfer (QNB)",
             "bank_banque_misr": "Bank transfer (Banque Misr)",
             "wallet_orange": "Orange Cash wallet",
+            "manual": "Manual payment",
             "card": "Card",
             "instapay": "InstaPay",
             "unknown": "Not recorded",
@@ -70,9 +71,10 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
         "collectionBasis": {
             "gateway_verified": "Verified by the payment gateway",
             "historical_ledger": "Historical sales record",
-            "recorded_unverified": "Not verified (recorded only)",
+            "recorded_unverified": "Not verified",
             "staff_verified": "Cash collection verified by staff",
             "historical_settlement": "Historical balance settled (owner-approved)",
+            "historical_acceptance": "Accepted from the closed store's records (owner-approved)",
         },
         "verificationStatus": {
             "unverified": "Not verified",
@@ -133,6 +135,7 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
             "bank_qnb": "تحويل بنكي (QNB)",
             "bank_banque_misr": "تحويل بنكي (بنك مصر)",
             "wallet_orange": "محفظة أورنج كاش",
+            "manual": "دفعة يدوية",
             "card": "بطاقة",
             "instapay": "إنستاباي",
             "unknown": "غير مسجلة",
@@ -152,9 +155,10 @@ VALUE_LABELS: dict[str, dict[str, dict[str, str]]] = {
         "collectionBasis": {
             "gateway_verified": "مُتحقَّق منه عبر بوابة الدفع",
             "historical_ledger": "سجل مبيعات تاريخي",
-            "recorded_unverified": "غير مُتحقَّق منه (مسجَّل فقط)",
+            "recorded_unverified": "غير مُتحقَّق منه",
             "staff_verified": "تحصيل نقدي تحقق منه الموظفون",
             "historical_settlement": "تسوية رصيد تاريخي (بموافقة المالك)",
+            "historical_acceptance": "مقبول من سجلات المتجر المغلق (بموافقة المالك)",
         },
         "verificationStatus": {
             "unverified": "غير مُتحقَّق منه",

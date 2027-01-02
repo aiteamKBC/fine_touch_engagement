@@ -1,5 +1,7 @@
 /**
- * Staff verification of cash-on-delivery collections (owner decision D-A; API_CONTRACTS §6.3a).
+ * Staff verification of cash-on-delivery collections (owner decision D-A; API_CONTRACTS §6.3a),
+ * and of manual payments of a permanently closed Shopify store (SH-16, 2027-01-01): same record,
+ * safeguards and corrections, with wording that never calls a manual payment cash on delivery.
  *
  * Recorded in the CRM only: the website's order and payment records never change. Every amount,
  * eligibility and limit comes from the backend (apps/business/collection_verification.py), which
@@ -8,7 +10,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, History } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useUnsavedChanges } from "../../components/SideDrawer";
@@ -49,6 +51,21 @@ export function VerificationStatusBadge({ status }: { status: string | null | un
   );
 }
 
+/** The verification basis reported by the backend (`cash_on_delivery` or
+ * `closed_store_manual_payment`); it only selects the wording. */
+const BasisContext = createContext<string | null>(null);
+const MANUAL_BASIS = "closed_store_manual_payment";
+
+function useVerificationText(own?: string | null) {
+  const { t } = useTranslation();
+  const inherited = useContext(BasisContext);
+  const basis = own === undefined ? inherited : own;
+  return (key: string, options?: Record<string, unknown>): string =>
+    basis === MANUAL_BASIS
+      ? t([`crm.verification.manual.${key}`, `crm.verification.${key}`], options ?? {})
+      : t(`crm.verification.${key}`, options ?? {});
+}
+
 function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
@@ -63,6 +80,9 @@ function invalidate(queryClient: ReturnType<typeof useQueryClient>, saleKey: str
     queryClient.invalidateQueries({ queryKey: ["crm", "sales"] }),
     queryClient.invalidateQueries({ queryKey: ["crm", "payments"] }),
     queryClient.invalidateQueries({ queryKey: ["crm", "payment"] }),
+    // Figures shown elsewhere: the historical store dashboard and the work queues.
+    queryClient.invalidateQueries({ queryKey: ["shopify"] }),
+    queryClient.invalidateQueries({ queryKey: ["work"] }),
   ]);
 }
 
@@ -76,66 +96,75 @@ export function CollectionVerificationSection({
   currency: string | null | undefined;
 }) {
   const { t } = useTranslation();
+  const vt = useVerificationText(state.basis);
   const [mode, setMode] = useState<
     { kind: "new" } | { kind: "correct"; record: CollectionVerification } | null
   >(null);
   if (!state.applies && state.records.length === 0) return null;
+  // Presentation (2027-01-01 cleanup): the explanation of what a confirmation records is shown
+  // with the form that records it, not permanently under the status it would repeat.
   return (
-    <div className="mt-5 space-y-3 border-t border-line pt-4" data-testid="collection-verification">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="ui-label">{t("crm.verification.title")}</p>
-        {state.can_verify && state.eligible && mode === null && (
-          <Button variant="secondary" onClick={() => setMode({ kind: "new" })}>
-            <BadgeCheck aria-hidden className="size-4" />
-            {t("crm.verification.confirm")}
-          </Button>
+    <BasisContext.Provider value={state.basis}>
+      <div
+        className="mt-5 space-y-3 border-t border-line pt-4"
+        data-testid="collection-verification"
+        data-basis={state.basis ?? undefined}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="ui-label">{vt("title")}</p>
+          {state.can_verify && state.eligible && mode === null && (
+            <Button variant="secondary" onClick={() => setMode({ kind: "new" })}>
+              <BadgeCheck aria-hidden className="size-4" />
+              {vt("confirm")}
+            </Button>
+          )}
+        </div>
+        {!state.can_verify && state.records.length === 0 && (
+          <p className="ui-hint">{vt("explain")}</p>
         )}
-      </div>
-      <p className="ui-hint">{t("crm.verification.explain")}</p>
-      {state.can_verify && !state.eligible && state.reason && (
-        <p className="text-xs text-fg-muted" data-testid="verification-unavailable">
-          {t(`crm.verification.reason.${state.reason}`, {
-            defaultValue: t("crm.financialAction.unavailable.generic"),
-          })}
-        </p>
-      )}
-      {mode?.kind === "new" && state.max_amount !== null && (
-        <VerificationForm
-          saleKey={saleKey}
-          currency={currency}
-          maxAmount={state.max_amount}
-          expected={state.expected_verified_amount}
-          onClose={() => setMode(null)}
-        />
-      )}
-      {state.records.length > 0 && (
-        <ol
-          className="space-y-2"
-          data-testid="verification-history"
-          aria-label={t("crm.verification.history")}
-        >
-          {state.records.map((record) => (
-            <li key={record.id}>
-              <RecordItem
-                record={record}
-                currency={currency}
-                canCorrect={state.can_verify && state.available && !record.voided && mode === null}
-                onCorrect={() => setMode({ kind: "correct", record })}
-              />
-              {mode?.kind === "correct" && mode.record.id === record.id && (
-                <CorrectionForm
-                  saleKey={saleKey}
+        {state.can_verify && !state.eligible && state.reason && (
+          <p className="text-xs text-fg-muted" data-testid="verification-unavailable">
+            {t(`crm.verification.reason.${state.reason}`, {
+              defaultValue: t("crm.financialAction.unavailable.generic"),
+            })}
+          </p>
+        )}
+        {mode?.kind === "new" && state.max_amount !== null && (
+          <VerificationForm
+            saleKey={saleKey}
+            currency={currency}
+            maxAmount={state.max_amount}
+            expected={state.expected_verified_amount}
+            onClose={() => setMode(null)}
+          />
+        )}
+        {state.records.length > 0 && (
+          <ol className="space-y-2" data-testid="verification-history" aria-label={vt("history")}>
+            {state.records.map((record) => (
+              <li key={record.id}>
+                <RecordItem
                   record={record}
                   currency={currency}
-                  maxAmount={(state.max_amount ?? 0) + (record.amount ?? 0)}
-                  onClose={() => setMode(null)}
+                  canCorrect={
+                    state.can_verify && state.available && !record.voided && mode === null
+                  }
+                  onCorrect={() => setMode({ kind: "correct", record })}
                 />
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
+                {mode?.kind === "correct" && mode.record.id === record.id && (
+                  <CorrectionForm
+                    saleKey={saleKey}
+                    record={record}
+                    currency={currency}
+                    maxAmount={(state.max_amount ?? 0) + (record.amount ?? 0)}
+                    onClose={() => setMode(null)}
+                  />
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </BasisContext.Provider>
   );
 }
 
@@ -150,7 +179,7 @@ function RecordItem({
   canCorrect: boolean;
   onCorrect: () => void;
 }) {
-  const { t } = useTranslation();
+  const vt = useVerificationText();
   const lang = useLang();
   const collector = record.collected_by?.full_name ?? record.collector_name ?? "—";
   return (
@@ -163,34 +192,32 @@ function RecordItem({
           <Money value={record.amount} currency={record.currency ?? currency} />
         </span>
         {record.voided ? (
-          <Badge tone="amber">{t("crm.verification.voided")}</Badge>
+          <Badge tone="amber">{vt("voided")}</Badge>
         ) : (
           canCorrect && (
             <Button variant="secondary" onClick={onCorrect}>
               <History aria-hidden className="size-4" />
-              {t("crm.verification.correct")}
+              {vt("correct")}
             </Button>
           )
         )}
       </div>
       <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs text-fg-muted sm:grid-cols-2">
-        <Field label={t("crm.verification.collectedAt")}>
-          {formatDateTime(record.collected_at, lang)}
-        </Field>
-        <Field label={t("crm.verification.collectedBy")}>{collector}</Field>
-        <Field label={t("crm.verification.reference")}>
+        <Field label={vt("collectedAt")}>{formatDateTime(record.collected_at, lang)}</Field>
+        <Field label={vt("collectedBy")}>{collector}</Field>
+        <Field label={vt("reference")}>
           <span dir="auto">{record.reference}</span>
         </Field>
-        <Field label={t("crm.verification.recordedBy")}>
+        <Field label={vt("recordedBy")}>
           {record.recorded_by?.full_name ?? "—"} · {formatDateTime(record.recorded_at, lang)}
         </Field>
         {record.note && (
-          <Field label={t("crm.verification.note")}>
+          <Field label={vt("note")}>
             <span dir="auto">{record.note}</span>
           </Field>
         )}
         {record.voided && (
-          <Field label={t("crm.verification.voidReason")}>
+          <Field label={vt("voidReason")}>
             <span dir="auto">{record.void_reason}</span>
             {record.voided_by && ` · ${record.voided_by.full_name}`}
             {record.voided_at && ` · ${formatDateTime(record.voided_at, lang)}`}
@@ -270,14 +297,14 @@ function DraftFields({
   maxAmount: number;
   currency: string | null | undefined;
 }) {
-  const { t } = useTranslation();
+  const vt = useVerificationText();
   const staff = useQuery({ queryKey: ["crm", "collection-staff"], queryFn: fetchCollectionStaff });
   return (
     <>
       <p className="ui-hint">
-        {t("crm.verification.maxHint")} <Money value={maxAmount} currency={currency} />
+        {vt("maxHint")} <Money value={maxAmount} currency={currency} />
       </p>
-      <FormField label={t("crm.verification.amount")} errors={errorFor("amount")}>
+      <FormField label={vt("amount")} errors={errorFor("amount")}>
         <input
           className="ui-input"
           inputMode="decimal"
@@ -287,7 +314,7 @@ function DraftFields({
           onChange={(event) => setDraft({ ...draft, amount: event.target.value })}
         />
       </FormField>
-      <FormField label={t("crm.verification.collectedAtCairo")} errors={errorFor("collected_at")}>
+      <FormField label={vt("collectedAtCairo")} errors={errorFor("collected_at")}>
         <input
           className="ui-input"
           type="datetime-local"
@@ -297,13 +324,13 @@ function DraftFields({
           onChange={(event) => setDraft({ ...draft, collected_at: event.target.value })}
         />
       </FormField>
-      <FormField label={t("crm.verification.collectedBy")} errors={errorFor("collected_by_id")}>
+      <FormField label={vt("collectedBy")} errors={errorFor("collected_by_id")}>
         <select
           className="ui-select"
           value={draft.collector}
           onChange={(event) => setDraft({ ...draft, collector: event.target.value })}
         >
-          <option value="">{t("crm.verification.collectionAgent")}</option>
+          <option value="">{vt("collectionAgent")}</option>
           {(staff.data?.employees ?? []).map((person) => (
             <option key={person.id} value={person.id}>
               {person.full_name}
@@ -312,7 +339,7 @@ function DraftFields({
         </select>
       </FormField>
       {draft.collector === "" && (
-        <FormField label={t("crm.verification.collectorName")} errors={errorFor("collector_name")}>
+        <FormField label={vt("collectorName")} errors={errorFor("collector_name")}>
           <input
             className="ui-input"
             maxLength={200}
@@ -322,7 +349,7 @@ function DraftFields({
           />
         </FormField>
       )}
-      <FormField label={t("crm.verification.reference")} errors={errorFor("reference")}>
+      <FormField label={vt("reference")} errors={errorFor("reference")}>
         <input
           className="ui-input"
           maxLength={200}
@@ -331,7 +358,7 @@ function DraftFields({
           onChange={(event) => setDraft({ ...draft, reference: event.target.value })}
         />
       </FormField>
-      <FormField label={t("crm.verification.noteOptional")} errors={errorFor("note")}>
+      <FormField label={vt("noteOptional")} errors={errorFor("note")}>
         <input
           className="ui-input"
           maxLength={500}
@@ -357,6 +384,7 @@ function VerificationForm({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const vt = useVerificationText();
   const lang = useLang();
   const queryClient = useQueryClient();
   const message = useErrorMessage();
@@ -381,7 +409,7 @@ function VerificationForm({
   if (submit.isSuccess) {
     return (
       <Alert tone="success">
-        <p data-testid="verification-saved">{t("crm.verification.saved")}</p>
+        <p data-testid="verification-saved">{vt("saved")}</p>
         <Button variant="secondary" className="mt-2" onClick={onClose}>
           {t("drawer.close")}
         </Button>
@@ -400,23 +428,28 @@ function VerificationForm({
       }}
     >
       {!confirming ? (
-        <DraftFields
-          draft={draft}
-          setDraft={setDraft}
-          errorFor={errorFor}
-          maxAmount={maxAmount}
-          currency={currency}
-        />
+        <>
+          <p className="ui-hint" data-testid="verification-explain">
+            {vt("explain")}
+          </p>
+          <DraftFields
+            draft={draft}
+            setDraft={setDraft}
+            errorFor={errorFor}
+            maxAmount={maxAmount}
+            currency={currency}
+          />
+        </>
       ) : (
         <Alert tone="warning">
           <p data-testid="verification-confirmation">
-            {t("crm.verification.confirmText", {
+            {vt("confirmText", {
               date: instant ? formatDateTime(instant, lang) : draft.collected_at,
               reference: draft.reference.trim(),
             })}{" "}
             <Money value={Number(draft.amount)} currency={currency} />
           </p>
-          <p className="mt-1 text-xs">{t("crm.verification.websiteUnchanged")}</p>
+          <p className="mt-1 text-xs">{vt("websiteUnchanged")}</p>
         </Alert>
       )}
       {submit.isError && <Alert>{message(submit.error)}</Alert>}
@@ -450,6 +483,7 @@ function CorrectionForm({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const vt = useVerificationText();
   const queryClient = useQueryClient();
   const message = useErrorMessage();
   const [key] = useState(newKey);
@@ -482,7 +516,7 @@ function CorrectionForm({
     return (
       <div className="mt-2">
         <Alert tone="success">
-          <p data-testid="verification-corrected">{t("crm.verification.corrected")}</p>
+          <p data-testid="verification-corrected">{vt("corrected")}</p>
           <Button variant="secondary" className="mt-2" onClick={onClose}>
             {t("drawer.close")}
           </Button>
@@ -502,7 +536,7 @@ function CorrectionForm({
     >
       {!confirming ? (
         <>
-          <FormField label={t("crm.verification.correctionReason")} errors={reasonErrors}>
+          <FormField label={vt("correctionReason")} errors={reasonErrors}>
             <input
               className="ui-input"
               maxLength={500}
@@ -517,7 +551,7 @@ function CorrectionForm({
               checked={replace}
               onChange={(event) => setReplace(event.target.checked)}
             />
-            {t("crm.verification.replaceWithCorrected")}
+            {vt("replaceWithCorrected")}
           </label>
           {replace && (
             <DraftFields
@@ -532,7 +566,7 @@ function CorrectionForm({
       ) : (
         <Alert tone="warning">
           <p data-testid="verification-correction-confirmation">
-            {replace ? t("crm.verification.confirmReplace") : t("crm.verification.confirmVoid")}{" "}
+            {replace ? vt("confirmReplace") : vt("confirmVoid")}{" "}
             {replace && <Money value={Number(draft.amount)} currency={currency} />}
           </p>
         </Alert>

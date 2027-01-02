@@ -1,17 +1,20 @@
 /**
- * Abandoned checkouts of the Shopify stores (store managers): filtered by store, state and dates
- * (kept in the address), with paging. Nothing is followed up automatically: a Super Admin who
- * also supervises work may turn one abandoned checkout into a follow-up for an employee they
- * choose. The server decides whether the checkout can still be followed up.
+ * Abandoned checkouts of every source that provides them (Sales operations; owner prompt "Unified
+ * Abandoned Checkouts", 2027-01-01). Today only Shopify stores provide abandoned checkouts: the
+ * Kent WNL and Kent Fine Touch websites keep no cart or checkout data, so the source selector
+ * offers only the sources that actually hold some (reported by the server). Filtered by source,
+ * store, status and dates (kept in the address), with paging.
+ *
+ * Every row opens the checkout's details in the record drawer (reference or "View details");
+ * opening changes nothing. Nothing is followed up automatically: from the details a Super Admin
+ * who also supervises work may create the checkout's follow-up for an employee they choose, or
+ * reassign it. The server decides whether the checkout can still be followed up.
  */
-import { useMutation } from "@tanstack/react-query";
-import { ShoppingCart, UserPlus } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { ShoppingCart } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { SideDrawer } from "../../components/SideDrawer";
+import { SearchableSelect } from "../../components/SearchableSelect";
 import {
-  Alert,
   Badge,
   Button,
   Card,
@@ -20,30 +23,26 @@ import {
   PageHeader,
   Spinner,
 } from "../../components/ui";
+import { ALL_CHANNELS, useChannel } from "../../features/crm/channel";
 import {
   DateFilter,
   DateText,
   Filters,
+  Ltr,
   Money,
   Pagination,
   SelectFilter,
   useListState,
 } from "../../features/crm/components";
-import { useStaff } from "../../features/orders/api";
-import { FormActions, StaffSelect } from "../../features/orders/components";
+import { useDrill } from "../../features/crm/drill";
 import {
-  type AbandonedCheckout,
   CHECKOUT_STATES,
-  createCheckoutFollowUp,
   useShopifyCheckouts,
-  useShopifyInvalidate,
   useShopifyOverview,
 } from "../../features/shopify/api";
 import {
   CheckoutStateBadge,
-  ShopifyErrorAlert,
   useCheckoutItems,
-  useShopifyAccess,
   useShopifyLabel,
   useStoreName,
 } from "../../features/shopify/components";
@@ -55,19 +54,24 @@ export function AbandonedCheckoutsPage() {
   const label = useShopifyLabel();
   const storeName = useStoreName();
   const items = useCheckoutItems();
-  const access = useShopifyAccess();
+  const drill = useDrill();
+  const { channelName } = useChannel();
   const overview = useShopifyOverview();
   const { filters, update, page, setPage } = useListState({
+    source: "",
     store: "",
     state: "",
     date_from: "",
     date_to: "",
   });
   const checkouts = useShopifyCheckouts({ ...filters, page, page_size: PAGE_SIZE });
-  const [following, setFollowing] = useState<AbandonedCheckout | null>(null);
-  const [created, setCreated] = useState(false);
   const stores = overview.data?.stores ?? [];
   const data = checkouts.data;
+  // Only the sources that hold abandoned checkouts (dynamic), plus the one chosen in the address.
+  const sources = [
+    ...new Set([...(data?.sources ?? []), ...(filters.source ? [filters.source] : [])]),
+  ];
+  const open = (key: string) => drill?.open({ kind: "checkout", key });
   return (
     <div className="space-y-4" data-testid="shopify-checkouts">
       <PageHeader
@@ -76,6 +80,18 @@ export function AbandonedCheckoutsPage() {
       />
       <Card>
         <Filters>
+          <SearchableSelect
+            label={t("crm.channel.label")}
+            value={filters.source || ALL_CHANNELS}
+            options={[ALL_CHANNELS, ...sources].map((code) => ({
+              value: code,
+              label: channelName(code),
+            }))}
+            onChange={(next) => update({ source: next === ALL_CHANNELS ? "" : next })}
+            searchLabel={t("crm.channel.search")}
+            noResults={t("crm.channel.noResults")}
+            testId="checkout-source"
+          />
           <SelectFilter
             label={t("shopify.checkouts.store")}
             value={filters.store}
@@ -108,14 +124,7 @@ export function AbandonedCheckoutsPage() {
             onChange={(date_to) => update({ date_to })}
           />
         </Filters>
-        <p className="ui-hint mb-3">{t("shopify.checkouts.manualHint")}</p>
-        {created && (
-          <div className="mb-3">
-            <Alert tone="success">
-              <span data-testid="follow-up-created">{t("shopify.checkouts.followUpCreated")}</span>
-            </Alert>
-          </div>
-        )}
+        <p className="ui-hint mb-3">{t("shopify.checkouts.sourcesHint")}</p>
         <ErrorAlert error={checkouts.error} />
         {checkouts.isPending && <Spinner />}
         {data && data.results.length === 0 && (
@@ -126,22 +135,31 @@ export function AbandonedCheckoutsPage() {
             <table className="ui-table" data-testid="checkouts-table">
               <thead>
                 <tr>
+                  <th>{t("shopify.checkouts.detail.reference")}</th>
                   <th>{t("crm.columns.date")}</th>
                   <th>{t("shopify.checkouts.store")}</th>
                   <th>{t("shopify.checkouts.contact")}</th>
                   <th>{t("shopify.checkouts.items")}</th>
                   <th>{t("crm.columns.status")}</th>
                   <th className="text-end">{t("shopify.checkouts.value")}</th>
-                  {access.followUp && (
-                    <th>
-                      <span className="sr-only">{t("team.col.actions")}</span>
-                    </th>
-                  )}
+                  <th>
+                    <span className="sr-only">{t("team.col.actions")}</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {data.results.map((row) => (
                   <tr key={row.key} data-testid={`checkout-${row.key}`}>
+                    <td>
+                      <button
+                        type="button"
+                        className="ui-link text-start"
+                        onClick={() => open(row.key)}
+                        data-testid={`checkout-open-${row.key}`}
+                      >
+                        <Ltr>{row.reference || row.key}</Ltr>
+                      </button>
+                    </td>
                     <td>
                       <DateText value={row.created_at} />
                     </td>
@@ -170,28 +188,25 @@ export function AbandonedCheckoutsPage() {
                           </span>
                         )}
                       </span>
+                      {row.follow_up_owner_name && (
+                        <span className="block text-xs text-fg-muted">
+                          {row.follow_up_owner_name}
+                        </span>
+                      )}
                     </td>
                     <td className="text-end">
                       <Money value={row.total_price} currency={row.currency} />
                     </td>
-                    {access.followUp && (
-                      <td className="text-end">
-                        {row.state === "abandoned" && !row.followed_up_at && (
-                          <Button
-                            variant="secondary"
-                            className="!px-2 !py-1 text-xs"
-                            onClick={() => {
-                              setCreated(false);
-                              setFollowing(row);
-                            }}
-                            data-testid={`checkout-follow-up-${row.key}`}
-                          >
-                            <UserPlus aria-hidden className="size-3.5" />
-                            {t("shopify.checkouts.createFollowUp")}
-                          </Button>
-                        )}
-                      </td>
-                    )}
+                    <td className="text-end">
+                      <Button
+                        variant="secondary"
+                        className="!px-2 !py-1 text-xs"
+                        onClick={() => open(row.key)}
+                        data-testid={`checkout-details-${row.key}`}
+                      >
+                        {t("shopify.checkouts.viewDetails")}
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -202,80 +217,6 @@ export function AbandonedCheckoutsPage() {
           <Pagination page={page} pageSize={PAGE_SIZE} count={data.count} onPage={setPage} />
         )}
       </Card>
-      {access.followUp && (
-        <SideDrawer
-          open={following !== null}
-          onClose={() => setFollowing(null)}
-          title={t("shopify.checkouts.followUpTitle")}
-          testId="follow-up-drawer"
-        >
-          {following && (
-            <FollowUpForm
-              key={following.key}
-              checkout={following}
-              onDone={() => {
-                setFollowing(null);
-                setCreated(true);
-              }}
-              onCancel={() => setFollowing(null)}
-            />
-          )}
-        </SideDrawer>
-      )}
     </div>
-  );
-}
-
-function FollowUpForm({
-  checkout,
-  onDone,
-  onCancel,
-}: {
-  checkout: AbandonedCheckout;
-  onDone: () => void;
-  onCancel: () => void;
-}) {
-  const { t } = useTranslation();
-  const invalidate = useShopifyInvalidate();
-  const items = useCheckoutItems();
-  const staff = useStaff();
-  const [owner, setOwner] = useState("");
-  const save = useMutation({
-    mutationFn: () => createCheckoutFollowUp(checkout.key, owner),
-    onSuccess: onDone,
-    onSettled: invalidate,
-  });
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (owner && !save.isPending) save.mutate();
-  };
-  return (
-    <form className="space-y-3" onSubmit={submit} noValidate data-testid="follow-up-form">
-      <p className="text-sm">
-        <span className="font-medium">
-          {checkout.customer_name || checkout.contact_name || "—"}
-        </span>
-        {items(checkout) && <span className="block text-fg-muted">{items(checkout)}</span>}
-      </p>
-      <p className="ui-hint">{t("shopify.checkouts.followUpHint")}</p>
-      <ErrorAlert error={staff.error} />
-      <StaffSelect
-        label={t("shopify.checkouts.owner")}
-        people={staff.data?.sales ?? []}
-        value={owner}
-        onChange={setOwner}
-        empty={t("shopify.checkouts.chooseOwner")}
-        testId="follow-up-owner"
-      />
-      <ShopifyErrorAlert error={save.error} />
-      <FormActions>
-        <Button variant="secondary" onClick={onCancel}>
-          {t("common.cancel")}
-        </Button>
-        <Button type="submit" disabled={!owner || save.isPending} data-testid="follow-up-save">
-          {save.isPending ? t("common.working") : t("shopify.checkouts.createFollowUp")}
-        </Button>
-      </FormActions>
-    </form>
   );
 }

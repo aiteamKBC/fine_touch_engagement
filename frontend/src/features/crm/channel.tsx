@@ -5,17 +5,10 @@
  * and validates the value (`websites` and `historical` are scope values of the same parameter).
  */
 import { useQuery } from "@tanstack/react-query";
-import {
-  createContext,
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-} from "react";
+import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { SearchableSelect, type SelectOption } from "../../components/SearchableSelect";
 import { fetchChannels, type Channel } from "./api";
 
 export const ALL_CHANNELS = "all";
@@ -105,67 +98,36 @@ export function useChannel(): ChannelState {
   return state;
 }
 
-/**
- * Segmented control: All sources, All online stores, Kent WNL, Kent Fine Touch, Direct sales,
- * Historical data. A
- * radio group: arrow keys move the selection (U-21), Home/End jump to the ends.
- */
-export function ChannelSelector() {
-  const { t } = useTranslation();
-  const { channel, setChannel, channels, channelName } = useChannel();
-  const options = [
+/** Every choice of the selector, in order: the scopes around the active channels (dynamic). */
+export function useChannelOptions(): SelectOption[] {
+  const { channels, channelName } = useChannel();
+  return [
     ALL_CHANNELS,
     ALL_WEBSITES,
     ...channels.map((c) => c.code),
     DIRECT_ONLY,
     HISTORICAL_ONLY,
-  ];
-  const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const rtl = document.documentElement.dir === "rtl";
-    const step =
-      event.key === "ArrowDown" || event.key === (rtl ? "ArrowLeft" : "ArrowRight")
-        ? 1
-        : event.key === "ArrowUp" || event.key === (rtl ? "ArrowRight" : "ArrowLeft")
-          ? -1
-          : 0;
-    let next = step ? (index + step + options.length) % options.length : -1;
-    if (event.key === "Home") next = 0;
-    if (event.key === "End") next = options.length - 1;
-    const target = next < 0 ? undefined : options[next];
-    if (target === undefined) return;
-    event.preventDefault();
-    setChannel(target);
-    const buttons = event.currentTarget.parentElement?.querySelectorAll("button");
-    buttons?.[next]?.focus();
-  };
+  ].map((code) => ({ value: code, label: channelName(code) }));
+}
+
+/**
+ * Compact searchable dropdown: All sources, All online stores, each active channel (Kent WNL,
+ * Kent Fine Touch, Shopify – Historical …), Direct sales, Historical sales. One shared control,
+ * so it stays narrow as sources are added (owner prompt "Unified Reports and Global Data Source
+ * Selector", 2027-01-01; it replaced the horizontal button bar).
+ */
+export function ChannelSelector() {
+  const { t } = useTranslation();
+  const { channel, setChannel } = useChannel();
   return (
-    <div
-      role="radiogroup"
-      aria-label={t("crm.channel.label")}
-      className="inline-flex flex-wrap gap-1 rounded-control border border-line bg-surface p-1 shadow-card"
-      data-testid="channel-selector"
-    >
-      {options.map((code, index) => {
-        const active = code === channel;
-        return (
-          <button
-            key={code}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            tabIndex={active ? 0 : -1}
-            onKeyDown={(event) => move(event, index)}
-            onClick={() => setChannel(code)}
-            className={`rounded-control px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-gold ${
-              active
-                ? "bg-primary text-on-primary shadow-control"
-                : "text-fg-muted hover:bg-surface-2 hover:text-fg"
-            }`}
-          >
-            {channelName(code)}
-          </button>
-        );
-      })}
-    </div>
+    <SearchableSelect
+      label={t("crm.channel.label")}
+      value={channel}
+      options={useChannelOptions()}
+      onChange={setChannel}
+      searchLabel={t("crm.channel.search")}
+      noResults={t("crm.channel.noResults")}
+      testId="channel-selector"
+    />
   );
 }

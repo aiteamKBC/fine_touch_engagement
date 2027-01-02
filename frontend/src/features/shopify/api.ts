@@ -371,9 +371,17 @@ export const checkoutSchema = z.object({
   followed_up_at: text,
   customer_id: text,
   customer_name: text,
+  /** The store's own checkout number (additive, 2027-01-01). */
+  reference: text,
+  follow_up_owner_name: text,
+  follow_up_status: text,
+  follow_up_due_at: text,
 });
 export type AbandonedCheckout = z.infer<typeof checkoutSchema>;
-const checkoutsPageSchema = pageOf(checkoutSchema);
+const checkoutsPageSchema = pageOf(checkoutSchema).extend({
+  /** Sources that hold abandoned checkouts (today Shopify only), for the source selector. */
+  sources: z.array(z.string()).optional().default([]),
+});
 
 export function fetchCheckouts(params: Query) {
   return requestJson(`${API}/checkouts/${qs(params)}`, checkoutsPageSchema);
@@ -387,14 +395,63 @@ export function useShopifyCheckouts(params: Query) {
   });
 }
 
-const followUpSchema = z.object({ opportunity_id: z.string(), created: bool });
+export const checkoutFollowUpStateSchema = z.object({
+  opportunity_id: z.string(),
+  owner: z.object({ id: z.string(), full_name: str }),
+  status: z.string(),
+  follow_up_due_at: text,
+  follow_up_done_at: text,
+});
+export type CheckoutFollowUpState = z.infer<typeof checkoutFollowUpStateSchema>;
 
-/** Manual follow-up of one abandoned checkout, with an explicitly chosen responsible employee. */
-export function createCheckoutFollowUp(checkoutKey: string, ownerId: string) {
+export const checkoutDetailSchema = checkoutSchema.extend({
+  contact_email: str,
+  contact_phone: str,
+  redacted_at: text,
+  followed_up_by_name: text,
+  store_status: str,
+  lines: z
+    .array(checkoutLineSchema.extend({ price: amount }))
+    .nullable()
+    .optional()
+    .transform((value) => value ?? []),
+  follow_up: checkoutFollowUpStateSchema.nullable().optional().default(null),
+  can_follow_up: bool,
+});
+export type CheckoutDetail = z.infer<typeof checkoutDetailSchema>;
+
+export function useCheckoutDetail(checkoutKey: string) {
+  return useQuery({
+    queryKey: [...SHOPIFY_KEY, "checkout", checkoutKey],
+    queryFn: () =>
+      requestJson(`${API}/checkouts/${encodeURIComponent(checkoutKey)}/`, checkoutDetailSchema),
+  });
+}
+
+const followUpSchema = z.object({
+  opportunity_id: z.string(),
+  created: bool,
+  follow_up: checkoutFollowUpStateSchema.nullable().optional().default(null),
+});
+
+export interface CheckoutFollowUpInput {
+  owner_id: string;
+  /** UTC instant (entered in Cairo time): schedules the follow-up for the employee. */
+  due_at?: string;
+  /** The responsible employee the screen showed (reassignment); null for a new follow-up. */
+  expected_owner_id?: string | null;
+  reason?: string;
+}
+
+/**
+ * Manual follow-up of one abandoned checkout, with an explicitly chosen responsible employee and
+ * (optionally) a follow-up time; with the owner the screen showed, it reassigns the follow-up.
+ */
+export function createCheckoutFollowUp(checkoutKey: string, input: CheckoutFollowUpInput) {
   return requestJson(
     `${API}/checkouts/${encodeURIComponent(checkoutKey)}/follow-up/`,
     followUpSchema,
-    { json: { owner_id: ownerId } },
+    { json: input },
   );
 }
 

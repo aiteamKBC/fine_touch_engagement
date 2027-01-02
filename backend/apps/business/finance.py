@@ -128,12 +128,16 @@ GATEWAY_VERIFIED = "gateway_verified"
 STAFF_VERIFIED = "staff_verified"
 HISTORICAL_LEDGER = "historical_ledger"
 HISTORICAL_SETTLEMENT = "historical_settlement"  # owner-approved baseline settlement (B042)
+# Payments recorded in a closed Shopify store's own historical exports, accepted by the owner
+# (SH-17, 2027-01-01): never gateway- or staff-verified.
+HISTORICAL_ACCEPTANCE = "historical_acceptance"
 RECORDED_UNVERIFIED = "recorded_unverified"
 COLLECTION_BASES = (
     GATEWAY_VERIFIED,
     STAFF_VERIFIED,
     HISTORICAL_LEDGER,
     HISTORICAL_SETTLEMENT,
+    HISTORICAL_ACCEPTANCE,
     RECORDED_UNVERIFIED,
 )
 
@@ -398,6 +402,72 @@ def _recognised_sql(recognitions: str | None) -> str:
                 WHERE r.voided_at IS NULL"""
 
 
+ACCEPTANCE_TABLE = "shopify_history_payment_acceptance"
+_acceptances_ready = False
+
+# Transactions of a closed (former) Shopify store eligible for the owner-approved historical
+# payment acceptance (SH-17, 2027-01-01): a successful sale or capture with a positive amount,
+# not a test, not gateway-verified (already verified), still present, on a paid or partly paid
+# order that is present, not cancelled, not refunded, partly refunded or voided, without a
+# successful refund record, not held for review or linked to an existing sale, and without an
+# active staff verification (already verified by staff). Pending, failed, authorisation, void and
+# refund transactions are never eligible. Exactly the rule apps.shopify.history_import
+# .accept_payments() applies; "simulate" previews it read-only.
+ELIGIBLE_ACCEPTANCE_SQL = f"""SELECT t.key AS transaction_key, t.order_key,
+       '{SHOPIFY}:payment:' || t.key AS payment_key, '{SHOPIFY}:' || t.order_key AS sale_key,
+       t.amount, t.currency, o.store_id
+  FROM {SHOPIFY_TRANSACTION_TABLE} t
+  JOIN src_shopify."order" o ON o.key = t.order_key
+  JOIN public.shopify_store st ON st.id = o.store_id AND st.status = 'closed'
+ WHERE t.kind IN ('sale', 'capture') AND t.status = 'success' AND NOT t.test
+   AND t.removed_at IS NULL AND t.amount > 0 AND NOT t.gateway_verified
+   AND o.removed_at IS NULL AND o.cancelled_at IS NULL
+   AND o.financial_status IN ('paid', 'partially_paid')
+   AND NOT EXISTS (SELECT 1 FROM {SHOPIFY_TRANSACTION_TABLE} r
+                    WHERE r.order_key = o.key AND r.kind = 'refund' AND r.status = 'success'
+                      AND r.removed_at IS NULL)
+   AND NOT EXISTS (SELECT 1 FROM public.shopify_history_record hr
+                    WHERE hr.entity = 'order' AND hr.target_key = o.key
+                      AND ((hr.action = 'held_for_review' AND hr.resolved_at IS NULL)
+                           OR hr.action = 'linked_existing' OR hr.resolution = 'duplicate'))
+   AND NOT EXISTS (SELECT 1 FROM public.{VERIFICATION_TABLE} cv
+                    WHERE cv.sale_key = '{SHOPIFY}:' || o.key AND cv.voided_at IS NULL)"""
+
+
+def acceptances_ready() -> bool:
+    """Whether the payment acceptance table exists (migration shopify.0006 applied); remembered
+    once true. Until then no payment is accepted anywhere."""
+    global _acceptances_ready
+    if not _acceptances_ready:
+        try:
+            from django.db import connection
+
+            with connection.cursor() as cursor:
+                cursor.execute(f"SELECT to_regclass('public.{ACCEPTANCE_TABLE}') IS NOT NULL")
+                _acceptances_ready = bool(cursor.fetchone()[0])
+        except Exception:  # noqa: BLE001 - no database: nothing is accepted
+            return False
+    return _acceptances_ready
+
+
+def _accepted_rows_sql(acceptances: str | None) -> str:
+    """Accepted payment rows (payment_key, sale_key, amount). `acceptances`: None = the active
+    rows of closed stores when the table exists; "simulate" = every eligible transaction
+    (read-only preview); "none" = no acceptance (the figures before it)."""
+    empty = (
+        "SELECT NULL::text AS payment_key, NULL::text AS sale_key, 0::numeric AS amount WHERE false"
+    )
+    if acceptances == "simulate":
+        if not acceptances_ready():
+            return empty
+        return f"SELECT e.payment_key, e.sale_key, e.amount FROM ({ELIGIBLE_ACCEPTANCE_SQL}) e"
+    if acceptances == "none" or (acceptances is None and not acceptances_ready()):
+        return empty
+    return f"""SELECT a.payment_key, a.sale_key, a.amount FROM public.{ACCEPTANCE_TABLE} a
+                 JOIN public.shopify_store st ON st.id = a.store_id AND st.status = 'closed'
+                WHERE a.voided_at IS NULL"""
+
+
 def _shopify_gateway_row_sql(alias: str = "payment") -> str:
     """Whether a unified.payment row is a gateway-verified Shopify transaction (`alias`: the
     table's name or alias in the calling query; the unaliased table is `payment`)."""
@@ -414,6 +484,7 @@ def facts_sql(
     verifications: bool | None = None,
     settlements: str | None = None,
     recognitions: str | None = None,
+    acceptances: str | None = None,
 ) -> str:
     """unified.sale plus the derived financial columns, as a parenthesised subquery.
 
@@ -421,7 +492,11 @@ def facts_sql(
     `settlements`: the owner-approved historical settlement (see `_settled_sql`).
     `recognitions`: the owner-approved recognition of fulfilled orders of a closed Shopify store
     (SH-14, see `_recognised_sql`): a confirmed sale with its actual payment evidence unchanged
-    (`is_historical_recognition`; receivables and collections follow the payment records). Added
+    (`is_historical_recognition`; receivables and collections follow the payment records).
+    `acceptances`: the owner-approved acceptance of payments recorded in a closed Shopify store's
+    exports (SH-17, see `_accepted_rows_sql`): `accepted_amount` (money already counted as
+    collected, never verified) gives the basis `historical_acceptance` and is not awaiting
+    verification; amounts, classes and receivables are unchanged. Added
     verification columns (website sales; NULL for historical sales): gateway_verified_amount,
     staff_verified_amount (capped, D-A), verification_target, verification_status,
     unverified_amount, verified_not_recorded_amount.
@@ -457,6 +532,9 @@ def facts_sql(
   ), settled AS ({_settled_sql(settlements)}
   ), recognised AS ({_recognised_sql(recognitions)}
   ), staff AS ({_staff_sql(verifications)}
+  ), accepted AS (
+    SELECT a.sale_key, sum(a.amount) AS amount FROM ({_accepted_rows_sql(acceptances)}) a
+     GROUP BY a.sale_key
   ), base AS (
     SELECT s.*,
            (h.source_layout = '{REGISTER_LAYOUT}') IS TRUE AS is_register_record,
@@ -501,6 +579,9 @@ def facts_sql(
                   ELSE 0 END
            END AS verification_target,
            (r.sale_key IS NOT NULL) AS has_refund_record,
+           CASE WHEN s.source_system <> '{HISTORICAL}' THEN
+             least(coalesce(ac.amount, 0), coalesce(c.amount, 0))
+           END AS accepted_amount,
            false AS is_suspected_test,
            (se.sale_key IS NOT NULL AND {SETTLEMENT_ELIGIBLE}) IS TRUE AS is_historical_settlement,
            (rc.sale_key IS NOT NULL AND r.sale_key IS NULL AND NOT coalesce(s.is_confirmed_sale, false)
@@ -514,6 +595,7 @@ def facts_sql(
       LEFT JOIN settled se ON se.sale_key = s.sale_key
       LEFT JOIN recognised rc ON rc.sale_key = s.sale_key
       LEFT JOIN staff sv ON sv.sale_key = s.sale_key
+      LEFT JOIN accepted ac ON ac.sale_key = s.sale_key
   )
   SELECT b.*,
          (b.financial_class = '{CONFIRMED}' AND b.customer_id IS NOT NULL) AS is_qualifying_purchase,
@@ -538,11 +620,16 @@ def facts_sql(
            WHEN b.source_system = '{HISTORICAL}' THEN '{HISTORICAL_LEDGER}'
            WHEN b.gateway_verified_amount >= b.collected_amount THEN '{GATEWAY_VERIFIED}'
            WHEN b.verified_collected_amount >= b.collected_amount THEN '{STAFF_VERIFIED}'
+           WHEN b.accepted_amount > 0
+                AND b.verified_collected_amount + b.accepted_amount >= b.collected_amount
+             THEN '{HISTORICAL_ACCEPTANCE}'
            ELSE '{RECORDED_UNVERIFIED}'
          END AS collection_basis,
          CASE
            WHEN b.source_system = '{HISTORICAL}' THEN NULL
-           WHEN b.verified_collected_amount = 0 AND coalesce(b.verification_target, 0) <= 0 THEN NULL
+           -- Nothing awaits verification: no recorded money, or all of it accepted (SH-17).
+           WHEN b.verified_collected_amount = 0
+                AND coalesce(b.verification_target, 0) - coalesce(b.accepted_amount, 0) <= 0 THEN NULL
            WHEN b.verified_collected_amount = 0 THEN '{UNVERIFIED}'
            WHEN b.verification_target IS NULL OR b.verified_collected_amount < b.verification_target
              THEN '{PARTIALLY_VERIFIED}'
@@ -553,7 +640,8 @@ def facts_sql(
            ELSE '{VERIFIED}'
          END AS verification_status,
          CASE WHEN b.source_system <> '{HISTORICAL}' AND b.verification_target IS NOT NULL THEN
-           greatest(b.verification_target - b.verified_collected_amount, 0) END AS unverified_amount,
+           greatest(b.verification_target - b.verified_collected_amount - coalesce(b.accepted_amount, 0), 0)
+         END AS unverified_amount,
          CASE WHEN b.source_system <> '{HISTORICAL}' THEN
            greatest(b.verified_collected_amount - coalesce(b.verification_target, 0), 0)
          END AS verified_not_recorded_amount
@@ -587,8 +675,10 @@ _FIGURES = """
   coalesce(sum({a}.collected_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_ledger'), 0) AS completed_collected_ledger_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_settlement'))::int AS completed_collected_settlement,
   coalesce(sum({a}.collected_amount) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_settlement'), 0) AS completed_collected_settlement_value,
+  (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_acceptance'))::int AS completed_collected_acceptance,
+  coalesce(sum({a}.collected_amount - coalesce({a}.verified_collected_amount, 0)) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'historical_acceptance'), 0) AS completed_collected_acceptance_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'recorded_unverified'))::int AS completed_collected_unverified,
-  coalesce(sum({a}.collected_amount - coalesce({a}.verified_collected_amount, 0)) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'recorded_unverified'), 0) AS completed_collected_unverified_value,
+  coalesce(sum({a}.collected_amount - coalesce({a}.verified_collected_amount, 0) - coalesce({a}.accepted_amount, 0)) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collection_basis = 'recorded_unverified'), 0) AS completed_collected_unverified_value,
   (count(*) FILTER (WHERE {a}.financial_class = 'confirmed' AND {a}.collected_amount IS NULL))::int AS completed_collected_unknown,
   (count(*) FILTER (WHERE {a}.staff_verified_amount > 0))::int AS staff_verified_orders,
   coalesce(sum({a}.staff_verified_amount) FILTER (WHERE {a}.staff_verified_amount > 0), 0) AS staff_verified_orders_value,
@@ -685,7 +775,11 @@ def _verified_attempt_rows_sql() -> str:
       LEFT JOIN src_kent_wnl."order" o ON o.id = a.order_id"""
 
 
-def payment_facts_sql(verifications: bool | None = None, settlements: str | None = None) -> str:
+def payment_facts_sql(
+    verifications: bool | None = None,
+    settlements: str | None = None,
+    acceptances: str | None = None,
+) -> str:
     """Payment records plus `collected`, `refund_confirmed`, `verification` (evidence basis of a
     collection) and `needs_verification`, as a parenthesised subquery.
 
@@ -703,7 +797,11 @@ def payment_facts_sql(verifications: bool | None = None, settlements: str | None
 
     Historical settlement (B042): the imported payment row of a settled historical sale (one per
     sale, dated by the sale date as every historical row) is collected with verification
-    `historical_settlement`; its source status stays as imported."""
+    `historical_settlement`; its source status stays as imported.
+
+    Historical payment acceptance (SH-17): an accepted payment row of a closed Shopify store keeps
+    its amount and collection, has verification `historical_acceptance` and no longer needs
+    verification. Gateway evidence and staff verification keep precedence."""
     if verifications is None:
         verifications = verifications_ready()
     derived = DERIVED_PAYMENT.replace("p.", "x.")
@@ -723,8 +821,10 @@ def payment_facts_sql(verifications: bool | None = None, settlements: str | None
   WITH pay AS (
     SELECT {_PAYMENT_COLUMNS}, {_shopify_gateway_row_sql()} AS gateway_verified FROM unified.payment{_verified_attempt_rows_sql()}
   ), settled AS ({_settled_sql(settlements)}
+  ), accepted AS (SELECT DISTINCT a.payment_key FROM ({_accepted_rows_sql(acceptances)}) a
   ), facts AS (
     SELECT p.*,
+           (ap.payment_key IS NOT NULL) AS accepted,
            (p.source_system = '{HISTORICAL}' AND p.kind = 'payment' AND se.sale_key IS NOT NULL
             AND NOT p.is_collected AND lower(coalesce(p.source_status, '')) NOT IN ('paid', 'returned')
             AND h.total_amount > 0 AND p.amount > 0) AS settled,
@@ -741,6 +841,7 @@ def payment_facts_sql(verifications: bool | None = None, settlements: str | None
       LEFT JOIN sales_history.sale h
         ON p.source_system = '{HISTORICAL}' AND p.sale_key = '{HISTORICAL}:' || h.id::text
       LEFT JOIN settled se ON se.sale_key = p.sale_key
+      LEFT JOIN accepted ap ON ap.payment_key = p.payment_key
   )
   SELECT x.*,
          CASE WHEN NOT x.collected THEN NULL
@@ -748,9 +849,10 @@ def payment_facts_sql(verifications: bool | None = None, settlements: str | None
               WHEN x.settled THEN '{HISTORICAL_SETTLEMENT}'
               WHEN x.source_system = '{HISTORICAL}' THEN '{HISTORICAL_LEDGER}'
               WHEN ({staff_row}) IS TRUE THEN '{STAFF_VERIFIED}'
+              WHEN x.accepted THEN '{HISTORICAL_ACCEPTANCE}'
               ELSE '{RECORDED_UNVERIFIED}' END AS verification,
          ((x.collected AND NOT x.gateway_verified AND x.source_system <> '{HISTORICAL}'
-           AND ({staff_row}) IS NOT TRUE)
+           AND ({staff_row}) IS NOT TRUE AND NOT x.accepted)
           OR ({derived} AND x.payment_status = 'paid' AND ({staff_order}) IS NOT TRUE AND NOT EXISTS (
                 SELECT 1 FROM pay v WHERE v.sale_key = x.sale_key AND v.gateway_verified))) AS needs_verification
     FROM facts x{order_join}
@@ -778,6 +880,8 @@ SELECT coalesce(sum(p.amount) FILTER (WHERE p.collected), 0) AS gross_collection
        coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_LEDGER}'), 0) AS gross_ledger_value,
        (count(*) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_SETTLEMENT}'))::int AS gross_settlement,
        coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_SETTLEMENT}'), 0) AS gross_settlement_value,
+       (count(*) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_ACCEPTANCE}'))::int AS gross_acceptance,
+       coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{HISTORICAL_ACCEPTANCE}'), 0) AS gross_acceptance_value,
        (count(*) FILTER (WHERE p.collected AND p.verification = '{RECORDED_UNVERIFIED}'))::int AS gross_unverified,
        coalesce(sum(p.amount) FILTER (WHERE p.collected AND p.verification = '{RECORDED_UNVERIFIED}'), 0) AS gross_unverified_value,
        (count(*) FILTER (WHERE p.needs_verification))::int AS payments_to_verify,

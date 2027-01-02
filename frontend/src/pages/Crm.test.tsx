@@ -228,7 +228,7 @@ describe("role-based business navigation", () => {
     expect(within(nav).getByRole("link", { name: "Products" })).toBeInTheDocument();
     for (const hidden of [
       "Business dashboard",
-      "Sales",
+      "Sales records",
       "Payments",
       "Website quote requests",
       "Reports",
@@ -247,13 +247,21 @@ describe("role-based business navigation", () => {
     for (const name of [
       "Business dashboard",
       "Customers",
-      "Sales",
+      "Sales records",
       "Website quote requests",
       "Reports",
       "Data review",
     ]) {
       expect(await within(nav).findByRole("link", { name })).toBeInTheDocument();
     }
+    // Approved naming (2027-01-01): one operational group, Sales records under Finance; the
+    // routes are unchanged.
+    expect(within(nav).getByText("Sales operations")).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Sales records" })).toHaveAttribute(
+      "href",
+      "/crm/sales",
+    );
+    expect(within(nav).queryByRole("link", { name: "Sales" })).toBeNull();
   });
 
   it("sends agents away from Super Admin screens without requesting their data", async () => {
@@ -276,18 +284,26 @@ describe("role-based business navigation", () => {
   });
 });
 
+/** The data source dropdown's button and a choice made through it. */
+async function sourceButton() {
+  return screen.findByRole("button", { name: /^Data source:/ });
+}
+async function chooseSource(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await sourceButton());
+  const list = await screen.findByRole("listbox", { name: "Data source" });
+  await user.click(await within(list).findByRole("option", { name }));
+}
+
 describe("global sales channel selector", () => {
   it("starts with all channels and sends the chosen channel with every request", async () => {
     const user = userEvent.setup();
     const urls = mockApi(agent, customersApi);
     renderApp("/crm/customers");
-    const selector = await screen.findByRole("radiogroup", { name: "Data source" });
-    const all = within(selector).getByRole("radio", { name: "All sources" });
-    expect(all).toHaveAttribute("aria-checked", "true");
+    expect(await sourceButton()).toHaveTextContent("All sources");
     await screen.findByText("Sample Customer");
     expect(requestsTo(urls, "/api/v1/crm/customers/")[0]?.searchParams.has("channel")).toBe(false);
 
-    await user.click(within(selector).getByRole("radio", { name: "Kent WNL" }));
+    await chooseSource(user, "Kent WNL");
     await waitFor(() =>
       expect(
         requestsTo(urls, "/api/v1/crm/customers/").some(
@@ -295,13 +311,10 @@ describe("global sales channel selector", () => {
         ),
       ).toBe(true),
     );
-    expect(within(selector).getByRole("radio", { name: "Kent WNL" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    expect(await sourceButton()).toHaveTextContent("Kent WNL");
     expect(window.localStorage.getItem("ftec.crm.channel")).toBe("kent_wnl");
 
-    await user.click(within(selector).getByRole("radio", { name: "Kent Fine Touch" }));
+    await chooseSource(user, "Kent Fine Touch");
     await waitFor(() =>
       expect(requestsTo(urls, "/api/v1/crm/customers/").at(-1)?.searchParams.get("channel")).toBe(
         "kent_fine_touch",
@@ -313,12 +326,13 @@ describe("global sales channel selector", () => {
     const user = userEvent.setup();
     const urls = mockApi(agent, customersApi);
     renderApp("/crm/customers");
-    const selector = await screen.findByRole("radiogroup", { name: "Data source" });
-    await within(selector).findByRole("radio", { name: "Kent Fine Touch" });
+    await user.click(await sourceButton());
+    const list = await screen.findByRole("listbox", { name: "Data source" });
+    await within(list).findByRole("option", { name: "Kent Fine Touch" });
     expect(
-      within(selector)
-        .getAllByRole("radio")
-        .map((radio) => radio.textContent),
+      within(list)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
     ).toEqual([
       "All sources",
       "All online stores",
@@ -327,18 +341,17 @@ describe("global sales channel selector", () => {
       "Direct sales",
       "Historical sales",
     ]);
-    await user.click(within(selector).getByRole("radio", { name: "All online stores" }));
+    await user.click(within(list).getByRole("option", { name: "All online stores" }));
     await waitFor(() =>
       expect(requestsTo(urls, "/api/v1/crm/customers/").at(-1)?.searchParams.get("channel")).toBe(
         "websites",
       ),
     );
-    // Arrow keys move the selection (radio group).
-    await user.keyboard("{ArrowRight}");
-    expect(within(selector).getByRole("radio", { name: "Kent WNL" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    // Keyboard: Arrow Down opens the list at the current choice, Arrow Down moves, Enter chooses.
+    await user.keyboard("{ArrowDown}");
+    await screen.findByRole("listbox");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(await sourceButton()).toHaveTextContent("Kent WNL");
   });
 
   it("remembers the choice across visits and applies it to the dashboard", async () => {
@@ -347,13 +360,7 @@ describe("global sales channel selector", () => {
       url.pathname === "/api/v1/crm/dashboard/" ? { status: 200, body: dashboard() } : undefined,
     );
     renderApp("/crm");
-    const selector = await screen.findByRole("radiogroup", { name: "Data source" });
-    await waitFor(() =>
-      expect(within(selector).getByRole("radio", { name: "Kent Fine Touch" })).toHaveAttribute(
-        "aria-checked",
-        "true",
-      ),
-    );
+    await waitFor(async () => expect(await sourceButton()).toHaveTextContent("Kent Fine Touch"));
     expect(requestsTo(urls, "/api/v1/crm/dashboard/")[0]?.searchParams.get("channel")).toBe(
       "kent_fine_touch",
     );
@@ -363,13 +370,7 @@ describe("global sales channel selector", () => {
     window.localStorage.setItem("ftec.crm.channel", "closed_shop");
     const urls = mockApi(agent, customersApi);
     renderApp("/crm/customers");
-    const selector = await screen.findByRole("radiogroup", { name: "Data source" });
-    await waitFor(() =>
-      expect(within(selector).getByRole("radio", { name: "All sources" })).toHaveAttribute(
-        "aria-checked",
-        "true",
-      ),
-    );
+    await waitFor(async () => expect(await sourceButton()).toHaveTextContent("All sources"));
     await screen.findByText("Sample Customer");
     expect(requestsTo(urls, "/api/v1/crm/customers/").at(-1)?.searchParams.has("channel")).toBe(
       false,
@@ -393,8 +394,7 @@ describe("channel switching feedback", () => {
     await screen.findByTestId("figure-confirmed");
     expect(screen.queryByTestId("crm-updating")).not.toBeInTheDocument();
 
-    const selector = screen.getByRole("radiogroup", { name: "Data source" });
-    await user.click(within(selector).getByRole("radio", { name: "Kent WNL" }));
+    await chooseSource(user, "Kent WNL");
     expect(await screen.findByTestId("crm-updating")).toHaveTextContent("Updating");
     expect(screen.getByTestId("figure-confirmed").closest("[aria-busy]")).toHaveAttribute(
       "aria-busy",

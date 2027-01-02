@@ -541,6 +541,55 @@ describe("order page", () => {
   });
 });
 
+describe("order side panel", () => {
+  it("opens an order from the filtered list, acts in the panel and returns to the same list", async () => {
+    const user = userEvent.setup();
+    let current = order({ allowed_transitions: ["preparing", "cancelled"] });
+    const calls = mockApi(AGENT_PERMS, (call) => {
+      if (call.path === "/api/v1/crm/sales-desk/vocabulary/")
+        return { status: 200, body: vocabulary() };
+      if (call.path === "/api/v1/crm/sales-desk/staff/")
+        return { status: 200, body: { sales: [person], cases: [person] } };
+      if (call.path === "/api/v1/crm/orders/" && call.method === "GET")
+        return { status: 200, body: { count: 1, page: 1, page_size: 25, items: [current] } };
+      if (call.path === `/api/v1/crm/orders/${ORDER_ID}/status/`) {
+        current = order({ status: "preparing", allowed_transitions: [] });
+        return { status: 200, body: current };
+      }
+      if (call.path === `/api/v1/crm/orders/${ORDER_ID}/`) return { status: 200, body: current };
+      return undefined;
+    });
+    const router = renderApp("/crm/orders?q=SO-1001");
+    const link = await screen.findByTestId("order-open");
+    // A real link for a new tab; a plain click opens the side panel on the same page.
+    expect(link).toHaveAttribute("href", `/crm/orders/${ORDER_ID}`);
+    const listReads = () =>
+      calls.filter((c) => c.path === "/api/v1/crm/orders/" && c.method === "GET").length;
+    const before = listReads();
+    await user.click(link);
+    const drawer = await screen.findByTestId("drill-drawer");
+    expect(router.state.location.pathname).toBe("/crm/orders");
+    expect(router.state.location.search).toBe("?q=SO-1001");
+    await within(drawer).findByTestId("order-detail");
+    // Opening the record changes nothing.
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+    await user.click(within(drawer).getByTestId("order-status-preparing"));
+    await user.click(
+      within(await screen.findByTestId("confirm-dialog")).getByTestId("confirm-accept"),
+    );
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === `/api/v1/crm/orders/${ORDER_ID}/status/`)).toBe(true),
+    );
+    // The list behind the panel is refreshed without leaving the page.
+    await waitFor(() => expect(listReads()).toBeGreaterThan(before));
+    await user.click(within(screen.getByTestId("drill-drawer")).getByTestId("drill-drawer-close"));
+    await waitFor(() => expect(screen.queryByTestId("drill-drawer")).toBeNull());
+    expect(router.state.location.pathname).toBe("/crm/orders");
+    expect(router.state.location.search).toBe("?q=SO-1001");
+    expect(screen.getByTestId("order-open")).toBeInTheDocument();
+  });
+});
+
 describe("quotation conversion", () => {
   it("converts an accepted quotation and opens the new order", async () => {
     const user = userEvent.setup();
@@ -609,7 +658,7 @@ describe("navigation", () => {
     mockApi(AGENT_PERMS, () => undefined);
     renderApp("/account");
     const nav = await screen.findByTestId("app-navigation");
-    expect(within(nav).getByRole("link", { name: "Orders" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Direct orders" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Service cases" })).toBeInTheDocument();
   });
 
@@ -617,7 +666,7 @@ describe("navigation", () => {
     mockApi(["business.view_customers"], () => undefined);
     renderApp("/account");
     const nav = await screen.findByTestId("app-navigation");
-    expect(within(nav).queryByRole("link", { name: "Orders" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Direct orders" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "Quotations" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "Service cases" })).toBeNull();
   });
@@ -681,5 +730,36 @@ describe("audit labels", () => {
       const [group = "", key = ""] = action.split(".");
       expect(actions[group]?.[key], action).toBeTruthy();
     }
+  });
+});
+
+describe("responsible employee filter", () => {
+  it("offers Everyone, Mine and each employee in one filter and keeps the mine=1 links", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi(AGENT_PERMS, (call) => {
+      if (call.path === "/api/v1/crm/sales-desk/vocabulary/")
+        return { status: 200, body: vocabulary({ view_all: true, supervise_work: true }) };
+      if (call.path === "/api/v1/crm/sales-desk/staff/")
+        return { status: 200, body: { sales: [person], cases: [person] } };
+      if (call.path === "/api/v1/crm/quotations/" && call.method === "GET")
+        return { status: 200, body: { count: 0, page: 1, page_size: 25, items: [] } };
+      return undefined;
+    });
+    // A My work link: the combined filter shows "Mine".
+    const router = renderApp("/crm/quotations?mine=1");
+    const filter = await screen.findByRole("combobox", { name: "Responsible employee" });
+    await waitFor(() => expect(filter).toHaveDisplayValue("Mine"));
+    // Only one employee filter on the page.
+    expect(screen.getAllByRole("combobox", { name: /Responsible/ })).toHaveLength(1);
+    expect(
+      within(filter)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Everyone", "Mine", "Agent One"]);
+    await user.selectOptions(filter, "u-1");
+    await waitFor(() => expect(router.state.location.search).toContain("responsible_id=u-1"));
+    expect(router.state.location.search).not.toContain("mine=1");
+    const lastList = calls.filter((c) => c.path === "/api/v1/crm/quotations/").at(-1);
+    expect(lastList?.search.get("responsible_id")).toBe("u-1");
   });
 });

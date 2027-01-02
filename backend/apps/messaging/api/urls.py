@@ -29,6 +29,7 @@ urlpatterns = [
     path(f"{P}channel-accounts/", v.ChannelAccountsView.as_view()),
     path(f"{P}channel-accounts/<uuid:pk>/", v.ChannelAccountDetailView.as_view()),
     path(f"{P}health/", v.HealthView.as_view()),
+    path(f"{P}channels/status/", v.ChannelStatusView.as_view()),
     path(f"{P}webhook-events/", v.WebhookEventsView.as_view()),
     path(f"{P}webhook-events/<uuid:pk>/reprocess/", v.WebhookEventReprocessView.as_view()),
     path(f"{P}templates/", v.TemplatesView.as_view()),

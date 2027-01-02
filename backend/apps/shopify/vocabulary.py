@@ -208,6 +208,11 @@ AUDIT_EVENT_REPROCESSED = "shopify.event_reprocessed"
 AUDIT_SYNC_STARTED = "shopify.sync_started"
 AUDIT_PRIVACY_COMPLETED = "shopify.privacy_request_completed"
 AUDIT_CHECKOUT_FOLLOW_UP = "shopify.checkout_follow_up"
+# A follow-up time and responsible employee set on a checkout's opportunity (first time, then any
+# change of employee or time); recorded on the opportunity (2027-01-01).
+AUDIT_CHECKOUT_FOLLOW_UP_ASSIGNED = "shopify.checkout_follow_up_assigned"
+AUDIT_CHECKOUT_FOLLOW_UP_REASSIGNED = "shopify.checkout_follow_up_reassigned"
+CHECKOUT_REFERENCE_PREFIX = "checkout:"
 AUDIT_IDENTITY_CHANGE_REVIEWED = "shopify.identity_change_reviewed"
 AUDIT_HISTORY_IMPORTED = "shopify.history_imported"
 AUDIT_HISTORY_REVERTED = "shopify.history_reverted"
@@ -278,6 +283,12 @@ HISTORICAL_CHANNEL_NAME_AR = "Shopify – السجل التاريخي"
 LIVE_CHANNEL_NAME = "Shopify"
 AUDIT_HISTORY_RECOGNISED = "shopify.history_recognised"
 AUDIT_HISTORY_RECOGNITION_VOIDED = "shopify.history_recognition_voided"
+# Owner-approved acceptance of successful payments recorded in a closed store's own historical
+# exports (SH-17, 2027-01-01): a separate, audited evidence basis; never gateway- or
+# staff-verified, never a new payment, collection or amount.
+PAYMENT_ACCEPTANCE_BASIS = "shopify_history_payment_acceptance"
+AUDIT_HISTORY_PAYMENTS_ACCEPTED = "shopify.history_payments_accepted"
+AUDIT_HISTORY_PAYMENT_ACCEPTANCE_VOIDED = "shopify.history_payment_acceptance_voided"
 # Matching windows against an existing sale of the same customer (B039 register, websites,
 # direct sales). Only an identifier links automatically: an existing sale of the same customer
 # that records this Shopify order number. The same amount within ±3 days is a probable

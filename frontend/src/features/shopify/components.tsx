@@ -12,6 +12,7 @@ import { unrecognised } from "../../lib/labels";
 import { useSession } from "../auth/api";
 import { DateText, Money, useBilingual } from "../crm/components";
 import { type AbandonedCheckout, SHOPIFY_PERM } from "./api";
+import { RecordLink } from "../crm/drill";
 
 // --- permissions -------------------------------------------------------------------------------
 export interface ShopifyAccess {
@@ -155,6 +156,8 @@ export function CustomerCheckoutsTable({
   const { t } = useTranslation();
   const storeName = useStoreName();
   const items = useCheckoutItems();
+  // Staff who manage the abandoned-checkout workspace open a checkout's details from here.
+  const canOpen = useShopifyAccess().manageStores;
   return (
     <div className="ui-table-wrap">
       <table className="ui-table" data-testid="customer-checkouts-table">
@@ -171,7 +174,16 @@ export function CustomerCheckoutsTable({
           {rows.map((row) => (
             <tr key={row.key} data-testid="customer-checkout-row">
               <td>
-                <DateText value={row.created_at} />
+                {canOpen ? (
+                  <RecordLink
+                    to={{ kind: "checkout", key: row.key }}
+                    label={t("shopify.checkouts.viewDetails")}
+                  >
+                    <DateText value={row.created_at} />
+                  </RecordLink>
+                ) : (
+                  <DateText value={row.created_at} />
+                )}
               </td>
               <td>
                 {storeName({

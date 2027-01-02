@@ -9,7 +9,7 @@
  * open in the drawer only.
  */
 import { createContext, type MouseEvent, type ReactNode, useContext } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import type { AuditEvent } from "../users/api";
 import type { Query } from "./api";
@@ -41,6 +41,15 @@ export type DrillTarget =
   | { kind: "quote"; key: string }
   | { kind: "payment"; key: string }
   | { kind: "opportunity"; id: string }
+  /** An abandoned checkout (unified abandoned-checkout workspace; drawer only). */
+  | { kind: "checkout"; key: string }
+  /** Sales desk documents created in the CRM (their own pages stay available). */
+  | { kind: "order"; id: string }
+  | { kind: "quotation"; id: string }
+  | { kind: "reservation"; id: string }
+  | { kind: "case"; id: string }
+  /** An imported order of a closed Shopify store (historical data). */
+  | { kind: "shopifyOrder"; key: string }
   /** `own`: the agent's own call (agent API); `all`: any call (operations API, with reviews). */
   | { kind: "call"; id: string; scope: "own" | "all" }
   | { kind: "user"; id: string }
@@ -56,6 +65,12 @@ export type RecordTarget = Extract<
       | "quote"
       | "payment"
       | "opportunity"
+      | "checkout"
+      | "order"
+      | "quotation"
+      | "reservation"
+      | "case"
+      | "shopifyOrder"
       | "call"
       | "user"
       | "audit";
@@ -89,6 +104,16 @@ export function recordPath(target: RecordTarget | { kind: "identityReviews" }): 
       return `/crm/products/${encodeURIComponent(target.key)}`;
     case "quote":
       return `/crm/quotes/${encodeURIComponent(target.key)}`;
+    case "order":
+      return `/crm/orders/${target.id}`;
+    case "quotation":
+      return `/crm/quotations/${target.id}`;
+    case "reservation":
+      return `/crm/reservations/${target.id}`;
+    case "case":
+      return `/crm/cases/${target.id}`;
+    case "shopifyOrder":
+      return `/channels/shopify-history/orders/${encodeURIComponent(target.key)}`;
     case "call":
       return target.scope === "own"
         ? `/agent/calls/${target.id}`
@@ -99,6 +124,7 @@ export function recordPath(target: RecordTarget | { kind: "identityReviews" }): 
       return "/crm/review/identities";
     case "payment":
     case "opportunity":
+    case "checkout":
     case "audit":
       return null;
   }
@@ -159,4 +185,29 @@ export function RecordLink({
       {children}
     </Link>
   );
+}
+
+/**
+ * Shows a record reached by an action (a new revision, the order created from a quotation):
+ * inside the drawer it opens on top of the current record (back returns to it); on a page it
+ * goes to the record's own page as before.
+ */
+export function useOpenRecord(): (target: RecordTarget) => void {
+  const drill = useDrill();
+  const inDrawer = useContext(InDrawerContext);
+  const navigate = useNavigate();
+  return (target) => {
+    if (drill && inDrawer) {
+      drill.push(target);
+      return;
+    }
+    const path = recordPath(target);
+    if (path) void navigate(path);
+    else drill?.open(target);
+  };
+}
+
+/** True when rendered inside the record drawer. */
+export function useInDrawer(): boolean {
+  return useContext(InDrawerContext);
 }

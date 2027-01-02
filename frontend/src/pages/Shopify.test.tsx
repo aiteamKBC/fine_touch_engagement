@@ -643,45 +643,107 @@ const CHECKOUT = {
   followed_up_at: null,
   customer_id: null,
   customer_name: null,
+  reference: "9001",
+  follow_up_owner_name: null,
+  follow_up_status: null,
+  follow_up_due_at: null,
 };
+const OPPORTUNITY = "0190c0de-0000-7000-8000-0000000000aa";
+const OTHER_EMPLOYEE = "0190c0de-0000-7000-8000-0000000000e2";
 const FOLLOWED = {
   ...CHECKOUT,
   key: "main:9002",
-  opportunity_id: "0190c0de-0000-7000-8000-0000000000aa",
+  reference: "9002",
+  opportunity_id: OPPORTUNITY,
   followed_up_at: "2026-12-29T09:00:00Z",
+  follow_up_owner_name: "Sales Employee",
+  follow_up_status: "open",
+  follow_up_due_at: "2027-01-05T09:00:00Z",
 };
 
-function checkoutsApi(call: Call): Reply | undefined {
-  if (call.path === `${API}/overview/`) return { status: 200, body: overview() };
-  if (call.path === `${API}/checkouts/`)
-    return {
-      status: 200,
-      body: { results: [CHECKOUT, FOLLOWED], count: 2, page: 1, page_size: 25 },
-    };
-  if (call.path === "/api/v1/crm/sales-desk/staff/")
-    return {
-      status: 200,
-      body: { sales: [{ id: EMPLOYEE, full_name: "Sales Employee" }], cases: [] },
-    };
-  if (call.path === `${API}/checkouts/main:9001/follow-up/`)
-    return { status: 201, body: { opportunity_id: "op-1", created: true } };
-  return undefined;
+function detail(row: Record<string, unknown>, overrides: Record<string, unknown> = {}) {
+  return {
+    ...row,
+    lines: [{ title: "Dining table", quantity: 1, price: "12500.00" }],
+    contact_email: "visitor@example.com",
+    contact_phone: "+201000000001",
+    redacted_at: null,
+    followed_up_by_name: null,
+    store_status: "closed",
+    follow_up: row.opportunity_id
+      ? {
+          opportunity_id: OPPORTUNITY,
+          owner: { id: EMPLOYEE, full_name: "Sales Employee" },
+          status: "open",
+          follow_up_due_at: "2027-01-05T09:00:00Z",
+          follow_up_done_at: null,
+        }
+      : null,
+    can_follow_up: false,
+    ...overrides,
+  };
+}
+
+function checkoutsApi(canFollowUp = false, followUpReply?: Reply) {
+  return (call: Call): Reply | undefined => {
+    if (call.path === `${API}/overview/`) return { status: 200, body: overview() };
+    if (call.path === `${API}/checkouts/`)
+      return {
+        status: 200,
+        body: {
+          results: [CHECKOUT, FOLLOWED],
+          count: 2,
+          page: 1,
+          page_size: 25,
+          sources: ["shopify"],
+        },
+      };
+    if (call.path === `${API}/checkouts/main:9001/`)
+      return { status: 200, body: detail(CHECKOUT, { can_follow_up: canFollowUp }) };
+    if (call.path === `${API}/checkouts/main:9002/`)
+      return { status: 200, body: detail(FOLLOWED, { can_follow_up: canFollowUp }) };
+    if (call.path === "/api/v1/operations/agents/")
+      return {
+        status: 200,
+        body: {
+          agents: [
+            { id: EMPLOYEE, full_name: "Sales Employee" },
+            { id: OTHER_EMPLOYEE, full_name: "Second Employee" },
+          ],
+        },
+      };
+    if (call.path.endsWith("/follow-up/"))
+      return (
+        followUpReply ?? {
+          status: 201,
+          body: { opportunity_id: OPPORTUNITY, created: true, follow_up: null },
+        }
+      );
+    return undefined;
+  };
 }
 
 describe("abandoned checkouts", () => {
-  it("hides the follow-up action without work supervision and shows the followed-up state", async () => {
-    mockApi(MANAGER, checkoutsApi);
+  it("lists the checkouts under Sales operations, with the follow-up state", async () => {
+    mockApi(MANAGER, checkoutsApi());
     renderApp("/commerce/checkouts");
     const row = await screen.findByTestId("checkout-main:9001");
     expect(row).toHaveTextContent("Dining table ×1");
-    expect(within(row).queryByTestId("checkout-follow-up-main:9001")).toBeNull();
+    expect(row).toHaveTextContent("9001");
+    const followed = screen.getByTestId("checkout-main:9002");
+    expect(within(followed).getByTestId("checkout-followed-up")).toHaveTextContent("Followed up");
+    expect(followed).toHaveTextContent("Sales Employee");
+    const sales = screen.getByTestId("nav-group-sales");
+    expect(within(sales).getByTestId("nav-shopify-checkouts")).toHaveTextContent(
+      "Abandoned checkouts",
+    );
     expect(
-      within(screen.getByTestId("checkout-main:9002")).getByTestId("checkout-followed-up"),
-    ).toHaveTextContent("Followed up");
+      within(screen.getByTestId("nav-group-administration")).queryByTestId("nav-shopify-checkouts"),
+    ).toBeNull();
   });
 
-  it("keeps the filters in the address and sends them", async () => {
-    const calls = mockApi(MANAGER, checkoutsApi);
+  it("keeps the filters in the address and sends them, with only the sources that have checkouts", async () => {
+    const calls = mockApi(MANAGER, checkoutsApi());
     const router = renderApp("/commerce/checkouts?state=abandoned&date_from=2026-12-01");
     await screen.findByTestId("checkout-main:9001");
     const request = calls.find((call) => call.path === `${API}/checkouts/`);
@@ -689,30 +751,97 @@ describe("abandoned checkouts", () => {
     expect(request?.search.get("date_from")).toBe("2026-12-01");
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Store" }), "main");
     await waitFor(() => expect(router.state.location.search).toContain("store=main"));
+    // The source list: all sources and Shopify only (the websites keep no checkouts).
+    await userEvent.click(screen.getByTestId("checkout-source-button"));
+    const list = await screen.findByRole("listbox", { name: "Data source" });
+    const options = within(list)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(options).toEqual(["All sources", "Shopify"]);
+    await userEvent.click(within(list).getByRole("option", { name: "Shopify" }));
+    await waitFor(() => expect(router.state.location.search).toContain("source=shopify"));
+    await waitFor(() =>
+      expect(
+        calls
+          .filter((call) => call.path === `${API}/checkouts/`)
+          .at(-1)
+          ?.search.get("source"),
+      ).toBe("shopify"),
+    );
   });
 
-  it("creates a follow-up for the chosen employee when allowed", async () => {
-    const calls = mockApi(SUPERVISOR, checkoutsApi);
+  it("opens a checkout's details without creating or changing anything", async () => {
+    const calls = mockApi(MANAGER, checkoutsApi());
     renderApp("/commerce/checkouts");
-    const row = await screen.findByTestId("checkout-main:9001");
-    // A checkout already followed up offers no second follow-up.
-    expect(
-      within(screen.getByTestId("checkout-main:9002")).queryByTestId(
-        "checkout-follow-up-main:9002",
-      ),
-    ).toBeNull();
-    await userEvent.click(within(row).getByTestId("checkout-follow-up-main:9001"));
-    const save = await screen.findByTestId("follow-up-save");
+    await userEvent.click(await screen.findByTestId("checkout-open-main:9001"));
+    const view = await screen.findByTestId("checkout-detail");
+    await within(view).findByTestId("checkout-lines");
+    expect(view).toHaveTextContent("+201000000001");
+    expect(view).toHaveTextContent("visitor@example.com");
+    expect(view).toHaveTextContent("Dining table");
+    expect(within(view).getByTestId("checkout-total")).toHaveTextContent("12,500");
+    expect(within(view).getByTestId("checkout-not-linked")).toBeInTheDocument();
+    expect(within(view).getByTestId("checkout-no-follow-up")).toBeInTheDocument();
+    expect(view).toHaveTextContent("is not a sale");
+    // Without work supervision there is no follow-up action.
+    expect(within(view).queryByTestId("checkout-follow-up-start")).toBeNull();
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+  });
+
+  it("creates a follow-up for the chosen employee and time when allowed", async () => {
+    const calls = mockApi(SUPERVISOR, checkoutsApi(true));
+    renderApp("/commerce/checkouts");
+    await userEvent.click(await screen.findByTestId("checkout-details-main:9001"));
+    const view = await screen.findByTestId("checkout-detail");
+    await userEvent.click(await within(view).findByTestId("checkout-follow-up-start"));
+    const save = await within(view).findByTestId("follow-up-save");
     expect(save).toBeDisabled();
     await waitFor(() =>
-      expect(screen.getByTestId("follow-up-owner")).toHaveTextContent("Sales Employee"),
+      expect(within(view).getByTestId("follow-up-owner")).toHaveTextContent("Sales Employee"),
     );
-    await userEvent.selectOptions(screen.getByTestId("follow-up-owner"), EMPLOYEE);
+    await userEvent.selectOptions(within(view).getByTestId("follow-up-owner"), EMPLOYEE);
     await userEvent.click(save);
-    expect(await screen.findByTestId("follow-up-created")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(calls.some((call) => call.path === `${API}/checkouts/main:9001/follow-up/`)).toBe(
+        true,
+      ),
+    );
     const post = calls.find((call) => call.path === `${API}/checkouts/main:9001/follow-up/`);
     expect(post?.method).toBe("POST");
-    expect(post?.body).toEqual({ owner_id: EMPLOYEE });
+    const body = post?.body as Record<string, unknown>;
+    expect(body.owner_id).toBe(EMPLOYEE);
+    expect(body.expected_owner_id).toBeNull();
+    expect(typeof body.due_at).toBe("string");
+  });
+
+  it("reassigns an existing follow-up with the employee the screen showed, and explains a refusal", async () => {
+    const calls = mockApi(
+      SUPERVISOR,
+      checkoutsApi(true, {
+        status: 409,
+        body: { error: { code: "follow_up_exists", message: "", fields: {} } },
+      }),
+    );
+    renderApp("/commerce/checkouts");
+    await userEvent.click(await screen.findByTestId("checkout-open-main:9002"));
+    const view = await screen.findByTestId("checkout-detail");
+    expect(await within(view).findByTestId("checkout-follow-up-owner")).toHaveTextContent(
+      "Sales Employee",
+    );
+    expect(within(view).getByTestId("checkout-opportunity-link")).toBeInTheDocument();
+    await userEvent.click(within(view).getByTestId("checkout-follow-up-start"));
+    await waitFor(() =>
+      expect(within(view).getByTestId("follow-up-owner")).toHaveTextContent("Second Employee"),
+    );
+    // The current employee is not offered again.
+    expect(within(view).getByTestId("follow-up-owner")).not.toHaveTextContent("Sales Employee");
+    await userEvent.selectOptions(within(view).getByTestId("follow-up-owner"), OTHER_EMPLOYEE);
+    await userEvent.click(within(view).getByTestId("follow-up-save"));
+    expect(await within(view).findByTestId("follow-up-conflict")).toHaveTextContent(
+      "already has an open follow-up",
+    );
+    const post = calls.find((call) => call.path === `${API}/checkouts/main:9002/follow-up/`);
+    expect(post?.body).toMatchObject({ owner_id: OTHER_EMPLOYEE, expected_owner_id: EMPLOYEE });
   });
 });
 
@@ -915,6 +1044,8 @@ describe("translations", () => {
       "sync_started",
       "privacy_request_completed",
       "checkout_follow_up",
+      "checkout_follow_up_assigned",
+      "checkout_follow_up_reassigned",
     ];
     for (const action of actions) {
       expect((en.audit.actions.shopify as Record<string, string>)[action]).toBeTruthy();
@@ -938,5 +1069,147 @@ describe("translations", () => {
         ? Object.entries(value).flatMap(([key, child]) => keys(child, `${prefix}${key}.`))
         : [prefix.slice(0, -1)];
     expect(keys(ar.shopify).sort()).toEqual(keys(en.shopify).sort());
+  });
+});
+
+describe("historical data of the former store (Digital Channels)", () => {
+  const HISTORY = `${API}/history`;
+  const totals = {
+    orders: 12,
+    order_value: "90000.00",
+    recognised_sales: 7,
+    recognised_value: "56000.00",
+    cancelled_orders: 2,
+    cancelled_value: "8000.00",
+    open_orders: 3,
+    outstanding_value: "4000.00",
+    outstanding_orders: 1,
+    collected_value: "52000.00",
+    discount_value: "1500.00",
+    discounted_orders: 2,
+    shipping_value: "0.00",
+    crm_customers: 9,
+    store_customers: 10,
+    buyers: 6,
+    first_order_at: "2024-01-05T10:00:00Z",
+    last_order_at: "2024-06-20T10:00:00Z",
+    currency: "EGP",
+    currencies: 1,
+    average_recognised_value: "8000.00",
+    average_order_value: "7500.00",
+  };
+  function historyApi(call: Call): Reply | undefined {
+    if (call.path === `${HISTORY}/stores/`)
+      return {
+        status: 200,
+        body: {
+          stores: [
+            {
+              ref: "kent_legacy",
+              name_ar: "Shopify – السجل التاريخي",
+              name_en: "Shopify – Historical",
+              currency: "EGP",
+              status: "closed",
+              batches: 1,
+              imported_at: "2027-01-01T09:00:00Z",
+              held_orders: 0,
+              linked_orders: 0,
+            },
+          ],
+        },
+      };
+    if (call.path === `${HISTORY}/overview/`)
+      return {
+        status: 200,
+        body: {
+          totals,
+          trend: [
+            {
+              month: "2024-01",
+              orders: 5,
+              order_value: 30000,
+              recognised_sales: 3,
+              recognised_value: 24000,
+            },
+          ],
+          by_class: [{ financial_class: "confirmed", orders: 7, value: 56000 }],
+          by_payment_status: [{ status: "paid", orders: 8, value: 60000 }],
+          by_fulfilment_status: [{ status: "fulfilled", orders: 9, value: 64000 }],
+          top_products: [{ title: "Desk set", quantity: 4, value: 32000, orders: 4 }],
+          discount_codes: [],
+          campaigns: [],
+          checkouts: { checkouts: 2, value: 3000, recovered: 0 },
+        },
+      };
+    if (call.path === `${HISTORY}/orders/`)
+      return {
+        status: 200,
+        body: {
+          results: [
+            {
+              key: "kent_legacy:1",
+              name: "#1001",
+              contact_name: "Sample Buyer",
+              currency: "EGP",
+              total: "8000.00",
+              total_discounts: "0.00",
+              financial_status: "paid",
+              fulfilment_status: "fulfilled",
+              cancelled_at: null,
+              placed_at: "2024-01-05T10:00:00Z",
+              sale_key: "shopify:kent_legacy:1",
+              customer_id: CUSTOMER,
+              customer_name: "Sample Buyer",
+              financial_class: "confirmed",
+              is_historical_recognition: true,
+              receivable_amount: null,
+              collected_amount: "8000.00",
+              lines: 1,
+            },
+          ],
+          count: 1,
+          page: 1,
+          page_size: 25,
+        },
+      };
+    return undefined;
+  }
+
+  it("shows the recognised historical sales without any store connection controls", async () => {
+    const calls = mockApi(["shopify.view_reports"], historyApi);
+    renderApp("/channels/shopify-history");
+    expect(await screen.findByTestId("history-recognised")).toHaveTextContent("56,000");
+    expect(screen.getByTestId("history-orders")).toHaveTextContent("12");
+    expect(screen.getByTestId("nav-shopify-history")).toHaveAttribute(
+      "href",
+      "/channels/shopify-history",
+    );
+    // History is independent of the live integration: no store administration is called.
+    expect(calls.some((call) => call.path === `${API}/overview/`)).toBe(false);
+    expect(screen.queryByTestId("nav-shopify-stores")).toBeNull();
+    await userEvent.click(screen.getByTestId("history-tab-orders"));
+    const table = await screen.findByTestId("history-orders-table");
+    expect(within(table).getByText("Sale (approved historical)")).toBeInTheDocument();
+    expect(within(table).getByRole("link", { name: "Sample Buyer" })).toHaveAttribute(
+      "href",
+      `/crm/customers/${CUSTOMER}`,
+    );
+  });
+
+  it("is not offered without the report permission", async () => {
+    mockApi(CUSTOMER_VIEWER, historyApi);
+    renderApp("/channels/shopify-history");
+    await screen.findByTestId("nav-my-work");
+    expect(screen.queryByTestId("shopify-history")).toBeNull();
+    expect(screen.queryByTestId("nav-shopify-history")).toBeNull();
+  });
+
+  it("keeps the historical and channel translations complete in both languages", () => {
+    const keys = (value: unknown, prefix = ""): string[] =>
+      value && typeof value === "object"
+        ? Object.entries(value).flatMap(([key, child]) => keys(child, `${prefix}${key}.`))
+        : [prefix.slice(0, -1)];
+    expect(keys(ar.shopifyHistory).sort()).toEqual(keys(en.shopifyHistory).sort());
+    expect(keys(ar.channels).sort()).toEqual(keys(en.channels).sort());
   });
 });

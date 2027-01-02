@@ -38,6 +38,7 @@ import {
   fromBusinessInput,
   toBusinessInput,
 } from "../../lib/format";
+import { RecordLink } from "../../features/crm/drill";
 
 const QUEUE_POLL_MS = 15_000;
 
@@ -239,13 +240,13 @@ export function FollowUpsPanel({
             <li key={row.id} className="rounded-control border border-line p-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {row.customer_id ? (
-                  <Link
-                    to={`/crm/customers/${row.customer_id}`}
+                  <RecordLink
+                    to={{ kind: "customer", id: row.customer_id }}
                     className="ui-link font-medium"
-                    data-testid={`follow-up-customer-${row.id}`}
+                    testId={`follow-up-customer-${row.id}`}
                   >
                     {row.contact_name || t("followUps.openCustomer")}
-                  </Link>
+                  </RecordLink>
                 ) : (
                   <span className="font-medium text-fg">{row.contact_name || "—"}</span>
                 )}

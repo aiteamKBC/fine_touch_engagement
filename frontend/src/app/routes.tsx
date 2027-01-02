@@ -57,7 +57,9 @@ import { SocialDashboardPage } from "../pages/messaging/SocialDashboardPage";
 import { INBOX_READERS, MESSAGING_PERM } from "../features/messaging/components";
 import { SHOPIFY_PERM } from "../features/shopify/api";
 import { AbandonedCheckoutsPage } from "../pages/shopify/AbandonedCheckoutsPage";
-import { ShopifyReportPage } from "../pages/shopify/ShopifyReportPage";
+import { ShopifyReportRoute } from "../pages/shopify/ShopifyReportPage";
+import { ShopifyHistoryOrderPage, ShopifyHistoryPage } from "../pages/shopify/ShopifyHistoryPage";
+import { ChannelOverviewPage, ChannelPlatformPage } from "../pages/channels/ChannelPages";
 import { ShopifyStoresPage } from "../pages/shopify/ShopifyStoresPage";
 import { CASE_READERS, ORDER_PERM, SALES_DOCUMENT_READERS } from "../features/orders/components";
 import { AppLayout } from "./AppLayout";
@@ -77,6 +79,15 @@ const CRM_SALES = "business.view_sales";
 const CRM_QUOTES = "business.view_quotes";
 const CRM_REPORTS = "business.view_reports";
 const CRM_REVIEW = "business.review_data";
+
+// Digital Channels: the platform pages follow the channel status endpoint; the overview also opens
+// for viewers of the online store history.
+const CHANNEL_STATUS_READERS = [
+  ...INBOX_READERS,
+  MESSAGING_PERM.manageChannels,
+  MESSAGING_PERM.viewMarketing,
+];
+const CHANNEL_READERS = [...CHANNEL_STATUS_READERS, SHOPIFY_PERM.viewReports];
 
 const guarded = (path: string, permission: string, element: ReactNode): RouteObject => ({
   path,
@@ -156,10 +167,26 @@ export const routes: RouteObject[] = [
       ),
       // Messaging channels administration: its own permission, not the call operations view.
       guarded("operations/messaging", MESSAGING_PERM.manageChannels, <MessagingAdminPage />),
-      // Shopify stores: administration and abandoned checkouts (store managers), store report.
+      // Shopify stores: administration and abandoned checkouts (store managers). The former store
+      // report address opens Reports with the Shopify source (2027-01-01), or the stand-alone
+      // report for a viewer without the business reports.
       guarded("commerce/stores", SHOPIFY_PERM.manageStores, <ShopifyStoresPage />),
       guarded("commerce/checkouts", SHOPIFY_PERM.manageStores, <AbandonedCheckoutsPage />),
-      guarded("commerce/report", SHOPIFY_PERM.viewReports, <ShopifyReportPage />),
+      guardedAny(
+        "commerce/report",
+        [SHOPIFY_PERM.viewReports, CRM_REPORTS],
+        <ShopifyReportRoute />,
+      ),
+      // Digital Channels (revision 2027-01-01): channel overview, one page per platform, and the
+      // historical data of the former online store (independent of any live connection).
+      guardedAny("channels", CHANNEL_READERS, <ChannelOverviewPage />),
+      guarded("channels/shopify-history", SHOPIFY_PERM.viewReports, <ShopifyHistoryPage />),
+      guarded(
+        "channels/shopify-history/orders/:orderKey",
+        SHOPIFY_PERM.viewReports,
+        <ShopifyHistoryOrderPage />,
+      ),
+      guardedAny("channels/:platform", CHANNEL_STATUS_READERS, <ChannelPlatformPage />),
       guarded("operations/performance", VIEW_OPERATIONS, <PerformancePage />),
       guarded("operations/quality", VIEW_OPERATIONS, <QualityPage />),
       guarded("operations/recordings", VIEW_OPERATIONS, <RecordingsPage />),

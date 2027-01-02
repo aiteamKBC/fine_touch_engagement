@@ -32,6 +32,7 @@ import {
 } from "../../features/calls/api";
 import { ButtonSpinner, useLang, useNow } from "../../features/calls/components";
 import { businessNowInput, formatDateTime, fromBusinessInput } from "../../lib/format";
+import { RecordLink } from "../../features/crm/drill";
 
 export const SHORTCUTS: Partial<Record<Outcome, string>> = {
   interested: "6",
@@ -160,13 +161,13 @@ export function OutcomePanel({
                   {t("outcome.continueInWorkspace")}
                 </Link>
               )}
-              <Link
-                to={`/crm/customers/${recorded.customer_id}`}
+              <RecordLink
+                to={{ kind: "customer", id: recorded.customer_id }}
                 className="ui-btn-secondary"
-                data-testid="outcome-open-customer"
+                testId="outcome-open-customer"
               >
                 {t("outcome.openCustomer")}
-              </Link>
+              </RecordLink>
             </p>
           )}
         </div>

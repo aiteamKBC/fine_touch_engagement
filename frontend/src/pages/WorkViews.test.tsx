@@ -403,3 +403,142 @@ describe("agent page without a telephone service", () => {
     expect(screen.getByTestId("agent-new-conversation")).toHaveAttribute("href", "/crm/workspace");
   });
 });
+
+describe("online store payments to verify", () => {
+  const row = (extra: Record<string, unknown>) => ({
+    payment_key: "shopify:payment:kent_legacy:1",
+    sale_key: "shopify:kent_legacy:1",
+    channel_code: "shopify",
+    source_system: "shopify",
+    kind: "payment",
+    source_status: "success",
+    payment_status: "paid",
+    is_collected: true,
+    amount_basis: "payment_record",
+    amount: "3200.00",
+    currency: "EGP",
+    method: "manual",
+    occurred_at: "2025-06-03T08:00:00Z",
+    occurred_date: "2025-06-03",
+    sale_reference: "#1074",
+    verification: "recorded_unverified",
+    needs_verification: true,
+    ...extra,
+  });
+
+  it("filters by store and explains manual store payments", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi(
+      ["orders.verify_payments", "business.view_sales", "business.confirm_payments"],
+      (call) =>
+        call.path === "/api/v1/crm/channels/"
+          ? undefined
+          : call.path === "/api/v1/crm/payments/"
+            ? {
+                status: 200,
+                body: { count: 1, page: 1, page_size: 25, summary: {}, results: [row({})] },
+              }
+            : undefined,
+      "super_admin",
+    );
+    // The channel list of this test names the stores (the default mock has none).
+    const fetchMock = vi.mocked(fetch);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      const url = new URL(typeof input === "string" ? input : input.toString(), "http://test");
+      if (url.pathname === "/api/v1/crm/channels/")
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              channels: [
+                { code: "kent_wnl", name_en: "Kent WNL", name_ar: "كنت WNL" },
+                {
+                  code: "shopify",
+                  name_en: "Shopify – Historical",
+                  name_ar: "Shopify – السجل التاريخي",
+                },
+              ],
+            }),
+            { status: 200 },
+          ),
+        );
+      return base(input, init);
+    });
+    const payments = () =>
+      fetchMock.mock.calls
+        .map(([input]) => new URL(String(input), "http://test"))
+        .filter((url) => url.pathname === "/api/v1/crm/payments/");
+    renderApp("/finance/verify?tab=website");
+    const table = await screen.findByTestId("website-queue");
+    expect(table).toHaveTextContent("Manual payment");
+    expect(table).toHaveTextContent("Recorded by the store; no approved verification method");
+    expect(table).not.toHaveTextContent("Verified by the payment provider only");
+    expect(screen.getByRole("tab", { name: "Online store payments" })).toBeInTheDocument();
+    expect(payments().at(-1)!.searchParams.get("channel")).toBe("websites");
+
+    await user.click(screen.getByRole("button", { name: /^Data source:/ }));
+    await user.click(await screen.findByRole("option", { name: "Shopify – Historical" }));
+    await waitFor(() => expect(payments().at(-1)!.searchParams.get("channel")).toBe("shopify"));
+    expect(payments().at(-1)!.searchParams.get("basis")).toBe("to_verify");
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("sends a closed store's manual payments to the order, and no other store's", async () => {
+    mockApi(
+      [
+        "orders.verify_payments",
+        "business.view_sales",
+        "business.confirm_payments",
+        "shopify.view_reports",
+      ],
+      (call) =>
+        call.path === "/api/v1/shopify/history/stores/"
+          ? {
+              status: 200,
+              body: {
+                stores: [
+                  {
+                    ref: "kent_legacy",
+                    name_ar: "المتجر السابق",
+                    name_en: "Former store",
+                    currency: "EGP",
+                    status: "closed",
+                    batches: 1,
+                    imported_at: "2027-01-01T10:00:00Z",
+                    held_orders: 0,
+                    linked_orders: 0,
+                  },
+                ],
+              },
+            }
+          : call.path === "/api/v1/crm/payments/"
+            ? {
+                status: 200,
+                body: {
+                  count: 2,
+                  page: 1,
+                  page_size: 25,
+                  summary: {},
+                  results: [
+                    row({}),
+                    row({
+                      payment_key: "shopify:payment:live_store:2",
+                      sale_key: "shopify:live_store:2",
+                      sale_reference: "#2002",
+                    }),
+                  ],
+                },
+              }
+            : undefined,
+      "super_admin",
+    );
+    renderApp("/finance/verify?tab=website");
+    const table = await screen.findByTestId("website-queue");
+    const [closed, trading] = within(table).getAllByRole("row").slice(1);
+    await waitFor(() =>
+      expect(closed).toHaveTextContent("Open the order and verify the payment with its evidence"),
+    );
+    expect(closed).toHaveTextContent("Manual payment");
+    expect(trading).toHaveTextContent("Recorded by the store; no approved verification method");
+  });
+});

@@ -710,3 +710,56 @@ class DataDeletionStatusView(APIView):
         if data is None:
             raise NotFound()
         return _ok(data)
+
+
+class ChannelStatusView(APIView):
+    """Business view of each platform (Digital Channels, 2027-01-01): whether an account is
+    connected and receiving, whether replies can be sent, and the conversations the user may see
+    (assigned ones for employees, all for supervisors). Read-only; no identifiers, credentials or
+    technical diagnostics (those stay on the channels administration)."""
+
+    permission_classes = [p.CanUseInbox | p.CanManageChannels | p.CanViewMarketing]
+
+    def get(self, request):
+        from django.db.models import Count, Max, Q
+
+        from apps.messaging.models import ChannelAccount, Conversation
+
+        user = request.user
+        sending = registry.sending_available()
+        provider_on = registry.provider_code() != "disabled"
+        visible = None
+        if p.sees_all(user):
+            visible = Conversation.objects.all()
+        elif p.can_use_inbox(user):
+            visible = Conversation.objects.filter(assigned_to_id=user.pk)
+        platforms = []
+        for platform in v.PLATFORMS:
+            accounts = ChannelAccount.objects.filter(platform=platform)
+            active = accounts.filter(status=v.ACCOUNT_ACTIVE, receive_enabled=True)
+            if provider_on and active.exists():
+                state = "connected"
+            elif accounts.exists():
+                state = "not_active"
+            else:
+                state = "not_connected"
+            channels = [c for c in v.CHANNELS if v.platform_of(c) == platform]
+            row = {
+                "platform": platform,
+                "channels": channels,
+                "state": state,
+                "accounts": accounts.count(),
+                "sending_available": bool(sending and active.filter(sending_enabled=True).exists()),
+                "conversations": None,
+            }
+            if visible is not None:
+                row["conversations"] = visible.filter(channel__in=channels).aggregate(
+                    total=Count("pk"),
+                    open=Count("pk", filter=Q(status__in=v.ACTIVE_STATUSES)),
+                    awaiting_reply=Count(
+                        "pk", filter=Q(status__in=v.ACTIVE_STATUSES, awaiting_reply=True)
+                    ),
+                    last_message_at=Max("last_message_at"),
+                )
+            platforms.append(row)
+        return _ok({"platforms": platforms, "provider_connected": provider_on})

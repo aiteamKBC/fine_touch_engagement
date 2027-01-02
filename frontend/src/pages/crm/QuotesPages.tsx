@@ -767,7 +767,7 @@ function OpportunityDocumentsCard({
         ...docs.quotations.map((d) => ({
           id: d.id,
           number: d.number,
-          path: `/crm/quotations/${d.id}`,
+          target: { kind: "quotation" as const, id: d.id },
           kind: t("orders.nav.quotations"),
           badge: <CodeBadge group="quotationStatus" code={d.status} />,
           created: d.created_at,
@@ -775,7 +775,7 @@ function OpportunityDocumentsCard({
         ...docs.reservations.map((d) => ({
           id: d.id,
           number: d.number,
-          path: `/crm/reservations/${d.id}`,
+          target: { kind: "reservation" as const, id: d.id },
           kind: t("orders.nav.reservations"),
           badge: <CodeBadge group="reservationStatus" code={d.status} />,
           created: d.created_at,
@@ -783,7 +783,7 @@ function OpportunityDocumentsCard({
         ...docs.orders.map((d) => ({
           id: d.id,
           number: d.number,
-          path: `/crm/orders/${d.id}`,
+          target: { kind: "order" as const, id: d.id },
           kind: t("orders.nav.orders"),
           badge: <CodeBadge group="orderStatus" code={d.status} />,
           created: d.created_at,
@@ -820,9 +820,9 @@ function OpportunityDocumentsCard({
             {rows.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center gap-3">
                 <span className="text-fg-muted">{row.kind}</span>
-                <Link to={row.path} className="ui-link">
+                <RecordLink to={row.target}>
                   <bdi dir="ltr">{row.number}</bdi>
-                </Link>
+                </RecordLink>
                 {row.badge}
                 <DateText value={row.created} />
               </li>

@@ -63,6 +63,12 @@ import { OpportunityDetailView, QuoteDetailView } from "./QuotesPages";
 import { IdentityReviewItem, SuggestionItem } from "./ReviewPages";
 import { PaymentDetailView, SaleDetailView, useMethodLabel } from "./SalesPages";
 import { unrecognised } from "../../lib/labels";
+import { CheckoutDetailView } from "../shopify/CheckoutDetail";
+import { ShopifyHistoryOrderView } from "../shopify/ShopifyHistoryPage";
+import { CaseDetailView } from "./CasesPages";
+import { OrderDetailView } from "./OrdersPages";
+import { QuotationDetailView } from "./QuotationsPages";
+import { ReservationDetailView } from "./ReservationsPages";
 
 const PAGE_SIZE = 25;
 const NO_LAYERS: DrillTarget[] = [];
@@ -92,6 +98,12 @@ const RECORD_KINDS = new Set([
   "quote",
   "payment",
   "opportunity",
+  "checkout",
+  "order",
+  "quotation",
+  "reservation",
+  "case",
+  "shopifyOrder",
   "call",
   "user",
   "audit",
@@ -215,6 +227,12 @@ export function DrillProvider({
     quote: t("crm.quotes.details"),
     payment: t("crm.payments.details"),
     opportunity: t("crm.opportunities.details"),
+    checkout: t("shopify.checkouts.detail.title"),
+    order: t("orders.orders.details"),
+    quotation: t("orders.quotations.details"),
+    reservation: t("orders.reservations.details"),
+    case: t("orders.cases.details"),
+    shopifyOrder: t("shopifyHistory.detail.title"),
     call: t("history.details"),
     user: t("users.details"),
     audit: t("audit.details"),
@@ -298,6 +316,18 @@ function DrillContent({ target }: { target: DrillTarget }) {
       return <PaymentDetailView paymentKey={target.key} />;
     case "opportunity":
       return <OpportunityDetailView opportunityId={target.id} />;
+    case "checkout":
+      return <CheckoutDetailView checkoutKey={target.key} />;
+    case "order":
+      return <OrderDetailView orderId={target.id} layout="drawer" />;
+    case "quotation":
+      return <QuotationDetailView quotationId={target.id} layout="drawer" />;
+    case "reservation":
+      return <ReservationDetailView reservationId={target.id} layout="drawer" />;
+    case "case":
+      return <CaseDetailView caseId={target.id} layout="drawer" />;
+    case "shopifyOrder":
+      return <ShopifyHistoryOrderView orderKey={target.key} layout="drawer" />;
     case "call":
       return <CallDrawerView callId={target.id} scope={target.scope} />;
     case "user":

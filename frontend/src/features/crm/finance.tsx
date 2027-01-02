@@ -73,6 +73,14 @@ export function FinancialClassBadge({
   );
 }
 
+/**
+ * Reasons of a figure not already stated on the figure shown before it (net collections after
+ * gross collections): each warning is read once (presentation only, 2027-01-01).
+ */
+export function newReasons(reasons: string[] | undefined, shown: string[] | undefined) {
+  return reasons?.filter((reason) => !(shown ?? []).includes(reason));
+}
+
 /** "Incomplete" marker with the reasons as its accessible description. */
 export function Incomplete({ reasons }: { reasons: string[] | undefined }) {
   const { t } = useTranslation();
@@ -148,7 +156,7 @@ export function FinancialFigures({ figures }: { figures: AllFigures }) {
           <Value
             value={figures.net_collections_value}
             currency={collections}
-            reasons={flags.net_collections_value}
+            reasons={newReasons(flags.net_collections_value, flags.gross_collections_value)}
           />
         }
         icon={HandCoins}
@@ -252,7 +260,7 @@ export function CollectionFigures({ figures }: { figures: PaymentFigures }) {
           <Value
             value={figures.net_collections_value}
             currency={currency}
-            reasons={flags.net_collections_value}
+            reasons={newReasons(flags.net_collections_value, flags.gross_collections_value)}
           />
         }
         icon={HandCoins}

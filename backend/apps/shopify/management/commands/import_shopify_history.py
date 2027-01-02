@@ -26,6 +26,11 @@ Owner-approved historical recognition of fulfilled orders of the closed store (S
     ... --recognise --confirm-database <name>                  (preview, read-only)
     ... --recognise --apply --approval "..." --confirm-database <name>
     ... --void-recognition --reason "..." --approval "..." --confirm-database <name>
+
+Owner-approved acceptance of the payments recorded in the closed store's exports (SH-17):
+    ... --accept-payments --confirm-database <name>            (preview, read-only, digest)
+    ... --accept-payments --apply --plan-digest <digest> --approval "..." --confirm-database <name>
+    ... --void-acceptance --reason "..." --approval "..." --confirm-database <name>
 """
 
 from __future__ import annotations
@@ -39,6 +44,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
 from apps.core.errors import DomainError
+from apps.shopify import history_acceptance as ha
 from apps.shopify import history_import as hi
 from apps.shopify import vocabulary as v
 
@@ -75,6 +81,8 @@ class Command(BaseCommand):
         parser.add_argument("--recognise", action="store_true")
         parser.add_argument("--apply", action="store_true")
         parser.add_argument("--void-recognition", action="store_true")
+        parser.add_argument("--accept-payments", action="store_true")
+        parser.add_argument("--void-acceptance", action="store_true")
         parser.add_argument("--reason", default="")
 
     # --- helpers -----------------------------------------------------------------------------
@@ -108,6 +116,8 @@ class Command(BaseCommand):
                 return self._reconcile(options)
             if options["recognise"] or options["void_recognition"]:
                 return self._recognition(options)
+            if options["accept_payments"] or options["void_acceptance"]:
+                return self._acceptance(options)
             return self._plan(options)
         except DomainError as exc:
             raise CommandError(f"refused: {exc.code}") from exc
@@ -245,6 +255,35 @@ class Command(BaseCommand):
         return self._out(
             hi.recognise(
                 ref, approval_reference=options["approval"], actor_reference=options["actor"]
+            )
+        )
+
+    def _acceptance(self, options) -> None:
+        self._confirm_database(options)
+        ref = options["store_ref"]
+        if options["void_acceptance"]:
+            return self._out(
+                ha.void(
+                    ref,
+                    reason=options["reason"],
+                    approval_reference=options["approval"],
+                    actor_reference=options["actor"],
+                )
+            )
+        if not options["apply"]:
+            with transaction.atomic(), connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION READ ONLY")
+                self._out(ha.preview(ref))
+            self.stdout.write(
+                "Preview only: nothing was written (--apply --plan-digest --approval records)."
+            )
+            return None
+        return self._out(
+            ha.accept(
+                ref,
+                plan_digest=options["plan_digest"],
+                approval_reference=options["approval"],
+                actor_reference=options["actor"],
             )
         )
 
